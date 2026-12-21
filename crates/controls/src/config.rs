@@ -1540,6 +1540,41 @@ WheelUp = SNIPER_ZOOM_IN_SECONDARY
     }
 
     #[test]
+    fn r12_uses_shared_native_melee_timing_and_context_throw() {
+        let ini = include_str!("../../../config/truekeys-custom-v1.5-candidate-r12.ini");
+        for (text, heavy, throw) in [(String::from(ini), "N", "V"),
+            (ini.replace("N = tap(0-1000)", "J = tap(0-1000)").replace("V = key:Mouse1", "K = key:Mouse1"), "J", "K")] {
+            let (c, notes) = Config::parse(&text);
+            assert!(notes.is_empty(), "{notes:?}");
+            let code = |name| key_code(name).unwrap();
+            let aim = c.chain("foot", true);
+            let melee = c.with_layer(aim.clone(), "melee_timing");
+            let light = &c.lookup(&melee, code("Mouse1")).unwrap()[0];
+            let strong = &c.lookup(&melee, code(heavy)).unwrap()[0];
+            assert_eq!(light.window, (0,100));
+            assert_eq!(strong.window, (0,1000));
+            assert!(light.tap && strong.tap);
+            assert!(matches!(light.what, What::Key(k) if k == code("F23")));
+            assert!(matches!(strong.what, What::Key(k) if k == code("F23")));
+            assert!(c.keybind.iter().any(|(a,k)| a == "MELEE_ATTACK_HEAVY" && *k == code("F23")));
+            assert!(c.keybind.iter().any(|(a,k)| a == "THROW_CANCEL" && *k == code("X")));
+            for section in ["carried_aim", "carried_throw", "throw_target"] {
+                let chain = c.with_layer(aim.clone(), section);
+                let targets = c.lookup(&chain, code(throw)).unwrap();
+                assert_eq!(targets.len(), 1);
+                assert!(matches!(targets[0].what, What::Key(k) if k == code("Mouse1")));
+                assert!(c.lookup(&chain, code("N")).unwrap().is_empty());
+            }
+            let native = c.lookup(&aim, code("N")).unwrap();
+            assert!(matches!(native[0].what, What::Key(k) if k == code("F19")));
+            let defense = c.with_layer(aim, "melee_defense");
+            let space = c.lookup(&defense, code("Space")).unwrap();
+            assert!(space.iter().any(|t| matches!(t.what, What::Key(k) if k == code("Space"))));
+            assert!(!space.iter().any(|t| matches!(t.what, What::Key(k) if k == code("F1"))));
+        }
+    }
+
+    #[test]
     fn r11_defense_separates_jump_without_changing_other_melee() {
         let ini = include_str!("../../../config/truekeys-custom-v1.5-candidate-r11.ini");
         for (text, space_name) in [(String::from(ini), "Space"), (ini.replace("Space =", "J ="), "J")] {

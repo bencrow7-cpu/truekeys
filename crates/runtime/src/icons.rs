@@ -306,6 +306,28 @@ pub fn shop_hint_key(action: &str, tabs: bool, tab_keys: [u16; 2]) -> Option<u16
 
 /// The key a `layer:` section that is on binds to `action` (the first of `layers` that does).
 pub fn layer_key_for_action(cfg: &Config, layers: &[&str], action: &str) -> Option<u16> {
+    if cfg.has_section("melee_timing") {
+        // R12 uses the same native X action for the two attack durations; show N
+        // for explicitly heavy labels, and the V alias for the native throw/context action.
+        if layers.contains(&"melee_timing") && matches!(action, "MELEE_ATTACK_HEAVY" | "MELEE_GRAPPLE_ATTACK_HEAVY") {
+            if let Some(section) = cfg.sections.iter().find(|s| s.name == "melee_timing") {
+                if let Some((key, _)) = section.binds.iter().find(|(_, ts)| ts.iter().any(|t| t.tap && t.window.1 >= 900)) {
+                    return Some(*key);
+                }
+            }
+        }
+        if matches!(action, "ATTACK" | "CONTEXT_RT") {
+            if let Some((_, alias)) = cfg.keybind.iter().find(|(a, _)| a == "ATTACK") {
+                for n in ["context_attack", "carried_throw", "carried_aim", "throw_target"] {
+                    if layers.contains(&n) {
+                        if let Some(key) = cfg.sections.iter().find(|s| s.name == n)
+                            .and_then(|s| s.binds.iter().find(|(_, ts)| ts.iter().any(|t| matches!(t.what, What::Key(k) if k == *alias))))
+                            .map(|(k, _)| *k) { return Some(key); }
+                    }
+                }
+            }
+        }
+    }
     let native_alias = cfg.keybind.iter().find(|(n, _)| n == action)
         .map(|&(_, k)| k).filter(|&k| function_alias(cfg, k));
     layers.iter().find_map(|name| {

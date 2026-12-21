@@ -87,6 +87,7 @@ impl Hints {
             };
             if MOUSE_HINTS.contains(&label.as_str()) {
                 add("melee");
+                if cfg.has_section("melee_timing") { add("melee_timing"); }
             }
             // R8 watches the actual carried-item and throw-cancel prompts, even
             // if the configured disposal key has no melee alias to protect.
@@ -162,6 +163,12 @@ impl Hints {
     /// implies a carried object. Both prompts can be refreshed by visible widgets.
     pub fn carried_hint(&self, now: u64) -> bool {
         self.0.lock().iter().any(|h| h.source == "carried_aim" && fresh(h.seen, now))
+    }
+
+    // ATTACK is shared by contextual actions; only the caller's positively known
+    // neutral empty-hand state may use this hint. It is not a globally unique door ID.
+    pub fn context_attack(&self, now: u64) -> bool {
+        self.0.lock().iter().any(|h| h.source == "melee" && h.label == "ATTACK" && fresh(h.seen, now))
     }
 
     fn for_button<T>(
@@ -250,7 +257,7 @@ impl Presses {
     /// A recognized contextual prompt has suppressed the extra melee alias.
     /// The custom exclusive-melee path must also permit the native mouse input.
     pub fn guards_mouse_melee(&self, code: u16) -> bool {
-        self.0.iter().any(|guard| guard.code == code && guard.source == "melee")
+        self.0.iter().any(|guard| guard.code == code && matches!(guard.source, "melee" | "melee_timing"))
     }
 
     // A held native Drop stays with the game. Defer just its extra melee

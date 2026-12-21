@@ -431,6 +431,8 @@ mod game {
         picker_open: bool,
         picker_scan_at: u64,
         key_taps: Vec<(u16, u64, u64)>,
+        r12_attack_pulse: Option<(u16, u64, u64)>,
+        r12_v_latched: bool,
         /// Settings `<` / `>` and slider steps still to press (menu.rs), and when the next may go.
         shop_hints: (bool, bool),
         shop_scan_at: u64,
@@ -911,6 +913,8 @@ mod game {
             self.keys = cfg.keys();
             self.tap_hold.clear();
             self.carried_aim = Default::default();
+            self.r12_v_latched = false;
+            if let Some(pulse) = self.r12_attack_pulse.take() { self.key_taps.retain(|t| *t != pulse); }
             if self.cfg.has_section("melee_heavy") {
                 if let Some(alias) = self.cfg.keybind.iter().find(|(a, _)| a == "MELEE_ATTACK_HEAVY").map(|(_, c)| *c) {
                     self.key_taps.retain(|&(c, _, _)| c != alias);
@@ -2181,6 +2185,7 @@ mod game {
         let r9 = k.cfg.has_section("melee_heavy");
         let r10 = k.cfg.has_section("melee_native");
         let r11 = r10 && k.cfg.has_section("melee_defense");
+        let r12 = r11 && k.cfg.has_section("melee_timing");
         let carry_v2 = r9 || r10;
         let heavy_alias = if r9 { k.cfg.keybind.iter().find(|(a, _)| a == "MELEE_ATTACK_HEAVY").map(|(_, c)| *c) } else { None };
         let fine_aim_alias = k.cfg.fine_aim_toggle_alias();
@@ -2492,8 +2497,13 @@ mod game {
         let carry_context = r8 && state == "foot" && aim && !phone_here && !wheel_key
             && watch_interactions && combat_context && !layers.iter().any(|n| n == "radio");
         let carry_hint = r8 && runtime::INTERACTIONS.carried_hint(now);
-        let consume_down = k.cfg.keybind.iter().any(|(a, c)|
-            matches!(a.as_str(), "ATTACK" | "THROW_CANCEL" | "ID_2AB") && held.contains(c));
+        let throw_down = r12 && held.iter().any(|&key| {
+            let chain = k.cfg.with_layer(Vec::new(), "carried_aim");
+            k.cfg.lookup(&chain, key).is_some_and(|ts| ts.iter().any(|t|
+                matches!(t.what, What::Key(c) if k.cfg.keybind.iter().any(|(a, kc)| *kc == c && a == "ATTACK"))))
+        });
+        let consume_down = throw_down || k.cfg.keybind.iter().any(|(a, c)|
+            (matches!(a.as_str(), "THROW_CANCEL" | "ID_2AB") || (!r12 && a == "ATTACK")) && held.contains(c));
         let attack_down = k.cfg.keybind.iter().any(|(a, c)| a == "ATTACK" && held.contains(c));
         let observed = confirmed_throwable && close_range == crate::weapons::CloseRange::ObservedThrowable;
         // R9 can carry positive evidence across the transition from an observed
@@ -2519,6 +2529,9 @@ mod game {
             && !carry_hint && !carried && (ordinary_melee || knife_melee);
         let melee_lockon = r9 && ordinary_melee && aim && watch_interactions && !carry_hint && k.cfg.has_section("melee_lockon");
         let melee_native = r10 && ordinary_melee && aim && watch_interactions && !carry_hint;
+        let timed_melee = r12 && watch_interactions && combat_context && !confirmed_firearm
+            && !carry_hint && !carried && !layers.iter().any(|n| n == "radio") && (ordinary_melee || knife_melee);
+        let timed_attack_down = timed_melee && held.iter().any(|&key| k.cfg.binds_in("melee_timing", key));
         // R11: split only the native JUMP action from the A-button defense group.
         // An empty hand alone is not proof of an active fight. Only explicit
         // aim, attack or grapple opts in; don't turn normal walking into defense.
@@ -2536,9 +2549,9 @@ mod game {
         let was_defending = defense_held && defense_alias.is_some_and(|c| k.virt_down.contains(&c))
             && !jump_alias.is_some_and(|c| k.virt_down.contains(&c));
         let melee_defense = r11 && ordinary_melee && watch_interactions && !carry_hint && !carried
-            && !layers.iter().any(|n| n == "radio") && (if defense_held { was_defending } else { aim || attack_down || grapple_down });
+            && !layers.iter().any(|n| n == "radio") && (if defense_held { was_defending } else { aim || attack_down || grapple_down || timed_attack_down });
 
-        let carried_throw = carry_v2 && carried && attack_down && k.cfg.has_section("carried_throw");
+        let carried_throw = carry_v2 && carried && (if r12 { throw_down } else { attack_down }) && k.cfg.has_section("carried_throw");
         // Put it behind any toggled UI layer: radio, wheel and other contexts retain priority.
         // The new layer only owns RMB, while [aim_throw] still owns LMB.
         if targeted_throw {
@@ -2569,6 +2582,21 @@ mod game {
         }
         if melee_defense {
             layers.insert(0, String::from("melee_defense"));
+        }
+        // Insert after melee_native so N's explicit empty aim binding does not mask it.
+        if timed_melee { layers.push(String::from("melee_timing")); }
+        let context_attack = r12 && hand_empty && !aim && watch_interactions && combat_context
+            && !carry_hint && !carried && !phone_here && !wheel_key
+            && runtime::INTERACTIONS.context_attack(now);
+        // V cannot turn into grapple/firearm strike when a context disappears mid-press.
+        if !throw_down { k.r12_v_latched = false; }
+        if throw_down && (carried || targeted_throw || context_attack) { k.r12_v_latched = true; }
+        if context_attack { layers.push(String::from("context_attack")); }
+        if r12 && k.r12_v_latched && !(carried || targeted_throw || context_attack) {
+            layers.push(String::from("throw_release"));
+        }
+        if r12 && confirmed_firearm && watch_interactions && combat_context && !wheel_key && !phone_here && !carry_hint {
+            layers.insert(0, String::from("firearm_strike"));
         }
         // The world map, the lockpick minigames and the cue ball have sections of their own, as layers.
         for (on, n) in [(on_map, "map"), (lockpick, "minigame"), (pool_ball, "pool_ball"), (pool_cue, "pool_cue")] {
@@ -2622,6 +2650,14 @@ mod game {
             && !phone_here && !radio && combat_context && !wheel_key
             && now.saturating_sub(k.wheel_key_ms) >= 300;
         let fine_aim_context = scoped_aim && confirmed_firearm;
+        let r12_timing_live = timed_melee && !context_attack && !radio && !phone_here && !wheel_key
+            && now.saturating_sub(k.wheel_key_ms) >= 300 && focus.is_some() && !pad_mode;
+        if let Some(pulse) = k.r12_attack_pulse {
+            if !r12_timing_live || hand_changed || now >= pulse.2 {
+                k.key_taps.retain(|t| *t != pulse);
+                k.r12_attack_pulse = None;
+            }
+        }
         let heavy_context = heavy_melee && !radio && !phone_here && !wheel_key
             && now.saturating_sub(k.wheel_key_ms) >= 300;
         if let Some(alias) = heavy_alias {
@@ -2786,6 +2822,8 @@ mod game {
                     }
                 }
             }
+            let timing_source = r12 && k.cfg.lookup_with_source(&chain, code)
+                .is_some_and(|(source, _)| source == "melee_timing");
             let Some(targets) = k.interaction_presses.lookup(&k.cfg, &chain, code) else { continue };
             if pressed {
                 new_presses.push((code, targets.to_vec()));
@@ -2823,6 +2861,17 @@ mod game {
                         let shoulder = r7 && k.cfg.keybind.iter().any(|(a, key)| a == "SWITCH_SHOULDER" && key == c);
                         let fine = fine_pulse_alias == Some(*c);
                         let heavy = heavy_alias == Some(*c);
+                        if timing_source && k.cfg.keybind.iter().any(|(a, key)| a == "MELEE_ATTACK" && key == c) {
+                            // Shared X timing: do not merge two physical presses into one long attack.
+                            if r12_timing_live && k.r12_attack_pulse.is_none() {
+                                let gap = if k.virt_down.contains(c) { 40 } else { 0 };
+                                let pulse = (*c, on + gap, off + gap);
+                                k.r12_attack_pulse = Some(pulse);
+                                k.key_taps.push(pulse);
+                                k.log.line(&alloc::format!("R12 TIMED MELEE: {} {}ms", config::key_name(code), off.saturating_sub(on)));
+                            }
+                            continue;
+                        }
                         if (!shoulder || scoped_aim) && (!fine || fine_aim_context) && (!heavy || heavy_context) {
                             k.key_taps.push((*c, on, off));
                             if fine {
@@ -2947,7 +2996,7 @@ mod game {
         // weapon is equipped outside aim, a mouse key explicitly bound by [melee] replaces its
         // native ATTACK/DRAW_WEAPON input, rather than also throwing the weapon.
         let layer_binds = |c: u16| layers.iter().any(|n| {
-            (n != "melee" || (exclusive_melee && !k.interaction_presses.guards_mouse_melee(c)))
+            (if n == "melee_timing" { !k.interaction_presses.guards_mouse_melee(c) } else { n != "melee" || (exclusive_melee && !k.interaction_presses.guards_mouse_melee(c)) })
                 && k.cfg.binds_in(n, c)
         }) || (wheel_open && k.cfg.binds_in("wheel", c));
         // The open pressure meter at zero: a held button that natively presses a pressure action is
@@ -2999,11 +3048,13 @@ mod game {
         virt.dedup();
         if r6 && state == "foot" && k.cfg.log {
             let attack_key = k.cfg.keybind.iter().find(|(a, _)| a == "ATTACK").map(|(_, c)| *c);
-            let new_input = held.iter().any(|c| (Some(*c) == attack_key || Some(*c) == k.cfg.aim_key)
+            let new_input = held.iter().any(|c| (Some(*c) == attack_key || Some(*c) == k.cfg.aim_key || (r12 && throw_down && k.cfg.binds_in("carried_aim", *c)))
                 && !k.down.get(c).copied().unwrap_or(false));
             if new_input {
                 let keys: Vec<String> = virt.iter().map(|&c| config::key_name(c)).collect();
-                if r11 {
+                if r12 {
+                    k.log.line(&alloc::format!("R12 INPUT ROUTE: carried={carried}; carrying_throw={carried_throw}; V_throw={throw_down}; target_aim={targeted_throw}; timed_melee={timed_melee}; defense={melee_defense}; native={keys:?}"));
+                } else if r11 {
                     k.log.line(&alloc::format!("R11 INPUT ROUTE: carried={carried}; carry_hint={carry_hint}; carrying_throw={carried_throw}; hand_empty={hand_empty}; target_aim={targeted_throw}; class={close_range:?}; firearm={confirmed_firearm}; combat={combat}; melee_native={melee_native}; defense={melee_defense}; native={keys:?}"));
                 } else if r10 {
                     k.log.line(&alloc::format!("R10 INPUT ROUTE: carried={carried}; carry_hint={carry_hint}; carrying_throw={carried_throw}; hand_empty={hand_empty}; target_aim={targeted_throw}; class={close_range:?}; firearm={confirmed_firearm}; combat={combat}; melee_native={melee_native}; native={keys:?}"));
@@ -4179,6 +4230,8 @@ mod game {
                 picker_open: false,
                 picker_scan_at: 0,
                 key_taps: Vec::new(),
+                r12_attack_pulse: None,
+                r12_v_latched: false,
                 shop_hints: (false, false),
                 shop_scan_at: 0,
                 shop_throttle_key: None,
