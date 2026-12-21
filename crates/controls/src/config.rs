@@ -1540,6 +1540,30 @@ WheelUp = SNIPER_ZOOM_IN_SECONDARY
     }
 
     #[test]
+    fn r13_isolates_v_and_grapple_turn_without_changing_fine_aim() {
+        let ini = include_str!("../../../config/truekeys-custom-v1.5-candidate-r13.ini");
+        for (text, turn) in [(String::from(ini), "C"), (ini.replace("C = MELEE_GRAPPLE_TURN", "J = MELEE_GRAPPLE_TURN"), "J")] {
+            let (c, notes) = Config::parse(&text);
+            assert!(notes.is_empty(), "{notes:?}");
+            let code = |name| key_code(name).unwrap();
+            let foot = c.chain("foot", false);
+            let targets = c.lookup(&foot, code("V")).unwrap();
+            assert!(!targets.iter().any(|t| matches!(t.what, What::Key(k) if k == code("F23"))));
+            let armed = c.with_layer(foot.clone(), "armed_melee");
+            let a = c.lookup(&armed, code("V")).unwrap();
+            assert_eq!(a.len(), 1);
+            assert!(matches!(a[0].what, What::Key(k) if k == code("V")));
+            let grap = c.with_layer(foot, "grapple_active");
+            assert!(c.lookup(&grap, code(turn)).unwrap().iter().any(|t| matches!(&t.what, What::Action(n, _, _) if n == "MELEE_GRAPPLE_TURN")));
+            assert!(!c.keybind.iter().any(|(a,_)| a == "MELEE_GRAPPLE_TURN"));
+            let aim = c.chain("foot", true);
+            assert!(c.lookup(&aim, code("N")).unwrap().iter().any(|t| matches!(t.what, What::Key(k) if k == code("F19"))));
+            let timing = c.with_layer(aim, "melee_timing");
+            assert_eq!(c.lookup(&timing, code("N")).unwrap()[0].window, (0,1000));
+        }
+    }
+
+    #[test]
     fn r12_uses_shared_native_melee_timing_and_context_throw() {
         let ini = include_str!("../../../config/truekeys-custom-v1.5-candidate-r12.ini");
         for (text, heavy, throw) in [(String::from(ini), "N", "V"),

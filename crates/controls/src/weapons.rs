@@ -231,6 +231,43 @@ pub fn item_dump(base: usize, guid: (u64, u64), out: &mut Vec<String>) {
     }
 }
 
+/// R13: a live equipped GUID can be omitted by the selectable inventory scan
+/// (e.g. duplicated model or unavailable slot config). Read only the already
+/// verified weapon info for that exact GUID, never guess from a previous hand.
+/// Type 2 is the observed bullet firearm; projectile knives remain excluded.
+pub fn equipped_bullet_weapon(base: usize, guid: (u64, u64)) -> bool {
+    let Some(inv) = component(base, 0x26) else { return false };
+    let tab = r64(r64(inv + 0x18) + 0x10);
+    if !ptr(tab) { return false; }
+    let groups = r32(tab + 0x60) as usize;
+    let table = r64(tab + 0x68);
+    if groups == 0 || groups > 1024 || !groups.is_power_of_two() || !ptr(table) { return false; }
+    const GROUP: usize = 0x190;
+    let Some(raw) = copy(table, groups * GROUP) else { return false };
+    let rd64 = |o: usize| u64::from_le_bytes(raw[o..o + 8].try_into().unwrap_or([0; 8]));
+    for g in 0..groups {
+        for i in 0..16 {
+            if raw[g * GROUP + i] & 0x80 != 0 { continue; }
+            let e = g * GROUP + 0x10 + i * 0x18;
+            if (rd64(e), rd64(e + 8)) != guid { continue; }
+            let at = rd64(e + 16) as usize;
+            if !ptr(at) { return false; }
+            let eq = r64(at + 0x78);
+            if !ptr(eq) { return false; }
+            let def = r64(eq + 0x28);
+            if !ptr(def) { return false; }
+            let info = r64(def + 0x10);
+            return ptr(info) && bullet_metadata(r32(info + 0x20), r32(info + 0x370));
+        }
+    }
+    false
+}
+
+fn bullet_metadata(weapon: u32, fire_type: u32) -> bool {
+    weapon != 0 && weapon != UNARMED && weapon != DUAL_USE_KNIFE
+        && !OBSERVED_AIM_THROW.contains(&weapon) && fire_type == 2
+}
+
 /// The six loadout places (hands, holsters, back) for the log: `-` when empty.
 pub fn loadout_line(base: usize) -> String {
     match Loadout::read(base) {
@@ -648,6 +685,15 @@ mod tests {
 
     fn item(key: u8, w: u32) -> Item {
         Item { guid: (u64::from(w), 1), key, weapon: w, ammo: 0, firearm: false, slots: [0; 6], nslots: 1, def40: 0 }
+    }
+
+    #[test]
+    fn r13_bullet_metadata_excludes_empty_knife_and_throwables() {
+        assert!(bullet_metadata(0x5952603e, 2));
+        assert!(!bullet_metadata(0, 2));
+        assert!(!bullet_metadata(DUAL_USE_KNIFE, 2));
+        assert!(!bullet_metadata(OBSERVED_AIM_THROW[0], 2));
+        assert!(!bullet_metadata(0x5952603e, 3));
     }
 
     #[test]

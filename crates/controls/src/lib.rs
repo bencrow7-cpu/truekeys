@@ -2186,6 +2186,8 @@ mod game {
         let r10 = k.cfg.has_section("melee_native");
         let r11 = r10 && k.cfg.has_section("melee_defense");
         let r12 = r11 && k.cfg.has_section("melee_timing");
+        let r13 = r12 && k.cfg.has_section("armed_melee") && k.cfg.has_section("grapple_active");
+        hooks::learn::set_tracking(hooks::learn::GRAPPLE_READS, r13 && watch_interactions);
         let carry_v2 = r9 || r10;
         let heavy_alias = if r9 { k.cfg.keybind.iter().find(|(a, _)| a == "MELEE_ATTACK_HEAVY").map(|(_, c)| *c) } else { None };
         let fine_aim_alias = k.cfg.fine_aim_toggle_alias();
@@ -2229,6 +2231,10 @@ mod game {
                                 k.log.line(&l);
                             }
                             f = k.slots.firearm(g);
+                            if r13 && f.is_none() && crate::weapons::equipped_bullet_weapon(base, g) {
+                                f = Some(true);
+                                k.log.line("R13 HAND: exact equipped GUID bullet metadata (inventory fallback)");
+                            }
                         }
                         if let Some(f) = f {
                             k.hand = Some((g, f));
@@ -2585,7 +2591,18 @@ mod game {
         }
         // Insert after melee_native so N's explicit empty aim binding does not mask it.
         if timed_melee { layers.push(String::from("melee_timing")); }
-        let context_attack = r12 && hand_empty && !aim && watch_interactions && combat_context
+        let grapple_active = r13 && ordinary_melee && hand_empty && watch_interactions && combat_context
+            && !carry_hint && !carried && !phone_here && !wheel_key
+            && !layers.iter().any(|n| n == "radio")
+            && (0x141..=0x145).any(|id| hooks::learn::read_within(id, 8));
+        // Empty-hand grapple remains unchanged. V with a positively identified held melee
+        // object is a contextual action only; aimed throw layers retain priority.
+        if r13 && !hand_empty && !confirmed_firearm && (confirmed_throwable || confirmed_combat || carry_hint)
+            && !targeted_throw && !carried && watch_interactions && combat_context && !phone_here && !wheel_key {
+            layers.push(String::from("armed_melee"));
+        }
+        if grapple_active { layers.push(String::from("grapple_active")); }
+        let context_attack = r12 && (hand_empty || (r13 && !confirmed_firearm && (confirmed_combat || confirmed_throwable))) && !aim && watch_interactions && combat_context
             && !carry_hint && !carried && !phone_here && !wheel_key
             && runtime::INTERACTIONS.context_attack(now);
         // V cannot turn into grapple/firearm strike when a context disappears mid-press.
@@ -2865,17 +2882,20 @@ mod game {
                             // Shared X timing: do not merge two physical presses into one long attack.
                             if r12_timing_live && k.r12_attack_pulse.is_none() {
                                 let gap = if k.virt_down.contains(c) { 40 } else { 0 };
-                                let pulse = (*c, on + gap, off + gap);
+                                // The normal 1000 ms attack remains intact. In a positively read grapple,
+                                // shorten only the heavy press to reduce the hold-to-choke transition.
+                                let end = if grapple_active && off.saturating_sub(on) >= 900 { on + 450 } else { off };
+                                let pulse = (*c, on + gap, end + gap);
                                 k.r12_attack_pulse = Some(pulse);
                                 k.key_taps.push(pulse);
-                                k.log.line(&alloc::format!("R12 TIMED MELEE: {} {}ms", config::key_name(code), off.saturating_sub(on)));
+                                k.log.line(&alloc::format!("{} TIMED MELEE: {} {}ms grapple={grapple_active}", if r13 { "R13" } else { "R12" }, config::key_name(code), end.saturating_sub(on)));
                             }
                             continue;
                         }
                         if (!shoulder || scoped_aim) && (!fine || fine_aim_context) && (!heavy || heavy_context) {
                             k.key_taps.push((*c, on, off));
                             if fine {
-                                k.log.line(&alloc::format!("{} FINE AIM pulse {}ms", if r11 { "R11" } else if r10 { "R10" } else if r9 { "R9" } else { "R8" }, off.saturating_sub(on)));
+                                k.log.line(&alloc::format!("{} FINE AIM pulse {}ms", if r13 { "R13" } else if r11 { "R11" } else if r10 { "R10" } else if r9 { "R9" } else { "R8" }, off.saturating_sub(on)));
                             }
                             if heavy {
                                 k.log.line(&alloc::format!("R9 HEAVY pulse {}ms; class={close_range:?}; lockon={melee_lockon}", off.saturating_sub(on)));
@@ -3052,7 +3072,9 @@ mod game {
                 && !k.down.get(c).copied().unwrap_or(false));
             if new_input {
                 let keys: Vec<String> = virt.iter().map(|&c| config::key_name(c)).collect();
-                if r12 {
+                if r13 {
+                    k.log.line(&alloc::format!("R13 INPUT ROUTE: gun={confirmed_firearm}; carried={carried}; carrying_throw={carried_throw}; context_attack={context_attack}; target_aim={targeted_throw}; timed_melee={timed_melee}; grapple={grapple_active}; defense={melee_defense}; native={keys:?}"));
+                } else if r12 {
                     k.log.line(&alloc::format!("R12 INPUT ROUTE: carried={carried}; carrying_throw={carried_throw}; V_throw={throw_down}; target_aim={targeted_throw}; timed_melee={timed_melee}; defense={melee_defense}; native={keys:?}"));
                 } else if r11 {
                     k.log.line(&alloc::format!("R11 INPUT ROUTE: carried={carried}; carry_hint={carry_hint}; carrying_throw={carried_throw}; hand_empty={hand_empty}; target_aim={targeted_throw}; class={close_range:?}; firearm={confirmed_firearm}; combat={combat}; melee_native={melee_native}; defense={melee_defense}; native={keys:?}"));
