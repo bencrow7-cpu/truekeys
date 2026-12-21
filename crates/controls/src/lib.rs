@@ -52,6 +52,8 @@ mod radiomenu;
 mod cable;
 mod confine;
 mod device;
+mod interaction;
+mod prompt_widgets;
 mod native_host;
 mod phone_call;
 #[cfg(not(test))]
@@ -549,8 +551,11 @@ mod game {
         /// weapons.rs: the right hand's item and whether it is a firearm; [melee] is in front.
         hand: Option<((u64, u64), bool)>,
         hand_raw: Option<Option<(u64, u64)>>,
+        carried_aim: crate::weapons::CarriedAim,
+        hand_classification: Option<crate::weapons::CloseRange>,
         hand_dumped: Vec<(u64, u64)>,
         melee: bool,
+        interaction_presses: crate::interaction::Presses,
         pool_shot: bool,
         pool_cue: bool,
         pool_stick: crate::pool::Cue,
@@ -600,8 +605,10 @@ mod game {
         menu_on: bool,
         menu_dumps: u32,
         phone_on: bool,
-        /// The phone shows and no call is on: the mouse is the phone's.
+        /// The phone shows and no call is on: clicks and wheel use `[menu]`.
         phone_browsed: bool,
+        /// Relative mouse-movement navigation was active on the previous tick.
+        phone_nav_was: bool,
         phone_call: crate::phone_call::PhoneCall,
         phone_call_on: bool,
         /// Mouse buttons (left, right) still down from browsing the phone.
@@ -903,6 +910,22 @@ mod game {
             self.write_status();
             self.keys = cfg.keys();
             self.tap_hold.clear();
+            self.carried_aim = Default::default();
+            if self.cfg.has_section("melee_heavy") {
+                if let Some(alias) = self.cfg.keybind.iter().find(|(a, _)| a == "MELEE_ATTACK_HEAVY").map(|(_, c)| *c) {
+                    self.key_taps.retain(|&(c, _, _)| c != alias);
+                }
+            }
+            if self.cfg.has_section("carried_aim") {
+                if let Some(alias) = self.cfg.keybind.iter().find(|(a, _)| a == "ACCURATE_AIM").map(|(_, c)| *c) {
+                    self.key_taps.retain(|&(c, _, _)| c != alias);
+                }
+            }
+            if let Some(alias) = self.cfg.fine_aim_toggle_alias() {
+                Config::clear_native_toggle(&mut self.toggled, alias);
+            }
+            self.interaction_presses.reload(&cfg);
+            runtime::INTERACTIONS.configure(&cfg, &self.hashes);
             self.map_pan_keys = cfg.map_pan_keys();
             self.shop_prev_key = cfg.shop_prev_tab_key();
             self.atm_amount_keys = cfg.atm_amount_keys();
@@ -1957,6 +1980,11 @@ mod game {
         // SAFETY: the supported image is mapped at `base`; plain reads of the game's player data.
         let (own_pad, in_vehicle, driver, kind) = unsafe { play_state(base) };
         let state = state_name(&k.cfg, own_pad, in_vehicle, driver, kind);
+        let watch_interactions = state == "foot" && !pad_mode && focus.is_some();
+        runtime::WATCH_INTERACTIONS.store(watch_interactions, Ordering::Relaxed);
+        if !watch_interactions {
+            runtime::INTERACTIONS.clear();
+        }
         // The trigger pressure note, once per load into the world.
         // SAFETY: as above.
         let world = unsafe { !((base + LOCAL_PLAYER) as *const *const u8).read().is_null() };
@@ -2143,10 +2171,29 @@ mod game {
         // A firearm in the right hand (weapons.rs): read every tick on foot, so holstering and the
         // game's own equips count. An item not among the carried weapons yet reads them again.
         let mut gun = false;
+        let mut close_range = crate::weapons::CloseRange::Other;
+        let mut confirmed_combat = false;
+        let mut confirmed_throwable = false;
+        let mut hand_changed = false;
+        let mut confirmed_firearm = false;
+        let mut hand_empty = false;
+        let r8 = k.cfg.has_section("carried_aim");
+        let r9 = k.cfg.has_section("melee_heavy");
+        let r10 = k.cfg.has_section("melee_native");
+        let carry_v2 = r9 || r10;
+        let heavy_alias = if r9 { k.cfg.keybind.iter().find(|(a, _)| a == "MELEE_ATTACK_HEAVY").map(|(_, c)| *c) } else { None };
+        let fine_aim_alias = k.cfg.fine_aim_toggle_alias();
+        let r7 = r8 || fine_aim_alias.is_some();
+        let fine_pulse_alias = if r8 {
+            k.cfg.keybind.iter().find(|(a, _)| a == "ACCURATE_AIM").map(|(_, c)| *c)
+        } else { None };
         if k.weapons_ok && state == "foot" && base != 0 {
             let raw = crate::weapons::in_hand(base);
+            hand_empty = raw == Some(None);
             if raw != k.hand_raw {
+                hand_changed = true;
                 k.hand_raw = raw;
+                k.hand_classification = None;
                 let what = raw.flatten().map_or_else(|| String::from("empty"), |g| alloc::format!("{} (gun: {:?})", k.slots.describe(g), k.slots.firearm(g)));
                 let l = alloc::format!("HAND right hand: {} | loadout: {}", if raw.is_none() { String::from("unreadable") } else { what }, crate::weapons::loadout_line(base));
                 k.log.line(&l);
@@ -2166,7 +2213,12 @@ mod game {
                 Some(Some(g)) => {
                     if k.hand.map(|h| h.0) != Some(g) {
                         let mut f = k.slots.firearm(g);
-                        if f.is_none() && now.saturating_sub(k.slots.synced_ms) >= 250 {
+                        // R7: if the physical aim button just went down, resolve a newly
+                        // equipped, unknown item before routing the first aim frame.
+                        // Once per press; otherwise retain the existing sync throttle.
+                        let initial_aim = r7 && k.cfg.aim_key.is_some_and(|a|
+                            held.contains(&a) && !k.down.get(&a).copied().unwrap_or(false));
+                        if f.is_none() && (initial_aim || now.saturating_sub(k.slots.synced_ms) >= 250) {
                             if let Some(l) = k.slots.sync(base, now) {
                                 k.log.line(&l);
                             }
@@ -2180,6 +2232,27 @@ mod game {
                 }
                 Some(None) => k.hand = None,
                 None => gun = k.hand.is_some_and(|h| h.1),
+            }
+            // Use the live hand GUID, or the already cached hand on a transient unreadable frame.
+            // Never use a stale cached item when a different readable GUID is in the hand.
+            if let Some(g) = raw.unwrap_or_else(|| k.hand.map(|h| h.0)) {
+                close_range = k.slots.close_range(g);
+            }
+            confirmed_combat = close_range.confirmed_combat(raw.map(|hand| hand.is_none()));
+            confirmed_throwable = close_range.targeted_throw(raw.is_some_and(|hand| hand.is_some()));
+            confirmed_firearm = raw.is_some_and(|hand| hand.is_some()) && gun
+                && close_range == crate::weapons::CloseRange::Other;
+            // Report after inventory synchronization too: the hand GUID can be stable
+            // while an initially unknown definition becomes classified on a later tick.
+            if k.hand_classification != Some(close_range) {
+                k.hand_classification = Some(close_range);
+                let hand = match raw {
+                    Some(Some(g)) => k.slots.describe(g),
+                    Some(None) => String::from("empty"),
+                    None => String::from("unreadable (possible cached class)"),
+                };
+                k.log.line(&alloc::format!("R5 HAND ROUTE: {hand}; class={close_range:?}; melee_when_aimed={}; melee_when_unaimed={}",
+                    close_range.melee_layer(gun, true), close_range.melee_layer(gun, false)));
             }
         }
         if pool_shot != k.pool_shot {
@@ -2210,7 +2283,7 @@ mod game {
         }
         let phone_sensitivity = k.cfg.mouse.phone_navigation_sensitivity;
         let phone_was = k.phone_browsed;
-        if phone_sensitivity == 0.0 || focus.is_none() || !own_pad || minigame {
+        if focus.is_none() || !own_pad || minigame || pad_mode {
             k.phone_on = false;
             k.phone_scan_at = 0;
         } else if now >= k.phone_scan_at {
@@ -2224,15 +2297,30 @@ mod game {
             k.phone_call_on = call;
             k.log.line(if call { "PHONE in a call: the mouse is the camera's" } else { "PHONE call over" });
         }
-        let phone_here = k.phone_on && !call;
+        let phone_mode = crate::phone_navigation::PhoneMode::from_state(k.phone_on, call, phone_sensitivity);
+        let phone_here = phone_mode.browsed;
+        let phone_nav = phone_mode.motion_nav;
+        if phone_here != k.phone_browsed {
+            k.log.line(if phone_here {
+                "PHONE open: clicks and wheel use [menu]"
+            } else {
+                "PHONE closed"
+            });
+        }
         k.phone_browsed = phone_here;
         // A click that started the call (or put the phone away) is no attack: its button counts
-        // again once let go.
+        // again once let go. Leftover scroll notches from browsing the phone don't switch weapons.
         for (down, code) in k.phone_buttons.iter_mut().zip([0x01, 0x02]) {
             *down = held.contains(&code) && (phone_here || *down);
             if *down && !phone_here {
                 held.retain(|&c| c != code);
             }
+        }
+        if phone_was && !phone_here {
+            held.retain(|&code| !matches!(code, config::WHEEL_UP | config::WHEEL_DOWN));
+            k.wheel_queue = 0;
+            k.wheel_until = [0; 2];
+            k.wheel_next = 0;
         }
         let shop_ready = focus.is_some() && matches!(state, "foot" | "car") && !minigame && !phone_here;
         let prev_tab = k.shop_prev_key;
@@ -2288,19 +2376,20 @@ mod game {
             k.phone_accept_until = now + k.cfg.tap_ms;
         }
         k.phone_click_down = phone_click;
-        let phone_motion = if phone_here {
+        let phone_motion = if phone_nav {
             camera::NATIVE_ON.store(false, Ordering::Release);
             Some(camera::take())
         } else {
-            if phone_was {
+            if k.phone_nav_was {
                 k.phone_navigation = Default::default();
                 let _ = camera::take();
             }
             None
         };
+        k.phone_nav_was = phone_nav;
         let phone_nav_key = phone_motion.and_then(|(dx, dy)| {
             let other_input = held.iter().any(|&code| matches!(code,
-                0x01 | 0x02 | 0x0D | 0x25..=0x28 | 0xA2 | config::WHEEL_UP | config::WHEEL_DOWN));
+                0x01 | 0x02 | 0x0D | 0x20 | 0x25..=0x28 | 0xA2 | config::WHEEL_UP | config::WHEEL_DOWN));
             k.phone_navigation.update(now, dx, dy, phone_sensitivity, !phone_was || other_input)
         });
         let phone_menu = phone_here.then(|| k.cfg.chain("menu", false));
@@ -2378,17 +2467,85 @@ mod game {
                 }
             }
         }
-        // [melee]: on foot while no firearm is in hand (unarmed, a melee weapon, a throwable), behind
-        // every other layer. Its left button adds the punches to the native one (which keeps
-        // pressing); with a gun out the native left button only shoots. Not while the wheel or the
-        // phone has the mouse.
-        let melee = state == "foot" && !gun && !wheel_key && !phone_here && k.cfg.has_section("melee");
+        // The normal no-gun layer also covers the dual-use knife outside aim; while aimed,
+        // the knife keeps native ATTACK so it can be thrown. Ordinary close-range weapons
+        // remain melee both ways. The wheel and phone retain their existing priorities.
+        // R8 needs the visible carry hint before selecting the aim and melee layers.
+        if r8 && watch_interactions {
+            let pressed = held.iter().any(|c| !k.down.get(c).copied().unwrap_or(false));
+            runtime::refresh_interaction_widgets(now, pressed || k.interaction_presses.awaiting_release());
+        }
+        // Only a candidate that defines [melee_combat] opts into R4.
+        // Do not guess that unknown items are fists, or reuse a stale hand after a failed read.
+        // Keep native trigger input for known minigame/pressure contexts and all menus.
+        // The additional R6 layer is an explicit opt-in; older INIs retain the R5 route.
+        let r6 = k.cfg.has_section("throw_target");
+        // A script-trigger gauge/prompt (e.g. a gym or drill) can appear before the
+        // pressure meter is activated. Do not expand combat exclusivity into that window.
+        let script_hint = runtime::trigger_hint_ms();
+        let extra_context = cable_watch || k.rings.up || k.split.levels.is_some()
+            || (script_hint != 0 && now.saturating_sub(script_hint) < crate::meter::HINT_MS);
+        let combat_context = !minigame && !pool_ball && !pool_cue && !pool_shot && !k.fishing_active
+            && !k.pressure_held && !k.cfg.pressure_key.is_some_and(|key| held.contains(&key))
+            && !(r6 && extra_context);
+        let carry_context = r8 && state == "foot" && aim && !phone_here && !wheel_key
+            && watch_interactions && combat_context && !layers.iter().any(|n| n == "radio");
+        let carry_hint = r8 && runtime::INTERACTIONS.carried_hint(now);
+        let consume_down = k.cfg.keybind.iter().any(|(a, c)|
+            matches!(a.as_str(), "ATTACK" | "THROW_CANCEL" | "ID_2AB") && held.contains(c));
+        let attack_down = k.cfg.keybind.iter().any(|(a, c)| a == "ATTACK" && held.contains(c));
+        let observed = confirmed_throwable && close_range == crate::weapons::CloseRange::ObservedThrowable;
+        // R9 can carry positive evidence across the transition from an observed
+        // item GUID to the empty weapon hand. The completed press still clears it.
+        let hinted_carry = k.carried_aim.step(carry_context && (hand_empty || (carry_v2 && observed)),
+            carry_hint || (carry_v2 && observed), consume_down);
+        // Recognized non-firearm objects get the contextual LT path too; the
+        // known knife keeps R7's successful pure AIM path byte-for-byte.
+        let carried = carry_context && (hinted_carry ||
+            observed);
+        let melee = state == "foot" && close_range.melee_layer(gun, aim)
+            && !wheel_key && !phone_here && k.cfg.has_section("melee") && !carried;
+        let combat = melee && confirmed_combat && k.cfg.has_section("melee_combat") && combat_context;
+        let targeted_throw = r6 && state == "foot" && aim && confirmed_throwable
+            && !wheel_key && !phone_here && combat_context && !carried;
+        let exclusive_melee = melee && close_range.exclusive_melee(aim, combat, r6);
+        // Only a confirmed melee hand may use N for heavy strikes. No unknown
+        // item, carried-object prompt, or aimed knife can opt in.
+        let ordinary_melee = combat && (hand_empty || close_range == crate::weapons::CloseRange::Melee);
+        let knife_melee = melee && !aim && confirmed_throwable
+            && close_range == crate::weapons::CloseRange::ThrowableMelee;
+        let heavy_melee = r9 && watch_interactions && combat_context && !confirmed_firearm
+            && !carry_hint && !carried && (ordinary_melee || knife_melee);
+        let melee_lockon = r9 && ordinary_melee && aim && watch_interactions && !carry_hint && k.cfg.has_section("melee_lockon");
+        let melee_native = r10 && ordinary_melee && aim && watch_interactions && !carry_hint;
+        let carried_throw = carry_v2 && carried && attack_down && k.cfg.has_section("carried_throw");
+        // Put it behind any toggled UI layer: radio, wheel and other contexts retain priority.
+        // The new layer only owns RMB, while [aim_throw] still owns LMB.
+        if targeted_throw {
+            layers.insert(0, String::from("throw_target"));
+        }
+        if carried {
+            layers.insert(0, String::from(if carried_throw { "carried_throw" } else { "carried_aim" }));
+        }
         if melee != k.melee {
             k.melee = melee;
-            k.log.line(if melee { "MELEE no firearm in hand: [melee] in front (left click punches / swings)" } else { "MELEE firearm in hand: left click only shoots" });
+            k.log.line(if melee { "MELEE [melee] in front (left click punches / swings)" } else { "MELEE native attack: no automatic melee layer" });
         }
         if melee {
             layers.insert(0, String::from("melee"));
+        }
+        if combat {
+            // Only V comes from this layer; the original melee LMB remains the source for PR214.
+            layers.insert(1, String::from("melee_combat"));
+        }
+        if melee_lockon {
+            layers.insert(0, String::from("melee_lockon"));
+        }
+        if heavy_melee {
+            layers.insert(0, String::from("melee_heavy"));
+        }
+        if melee_native {
+            layers.insert(0, String::from("melee_native"));
         }
         // The world map, the lockpick minigames and the cue ball have sections of their own, as layers.
         for (on, n) in [(on_map, "map"), (lockpick, "minigame"), (pool_ball, "pool_ball"), (pool_cue, "pool_cue")] {
@@ -2415,11 +2572,12 @@ mod game {
         // Held keys' layers, looked up with the toggled ones in front (a layer's key can name
         // another layer, e.g. [radio] Mouse2 = layer:radio_tabs).
         let layer_keys: Vec<u16> = held.iter().copied().filter(|&c| !(phone_here && phone_mouse(c)) && !k.talk_shut.contains(&c)).collect();
-        let (with_held, held_layers) = k.cfg.with_held_layers(chain, &layers, &layer_keys);
+        let (with_held, held_layers) = k.cfg.with_combat_held_layers(chain, &layers, &layer_keys, combat);
         chain = with_held;
         layers.extend(held_layers);
         // The radio menu's episode list has a section of its own (radiomenu.rs).
         let radio = layers.iter().any(|n| n == "radio");
+        if radio { k.carried_aim = Default::default(); }
         hooks::learn::set_tracking(hooks::learn::RADIO_READS, radio);
         // Scroll notches still waiting when the menu closes were for the menu: they don't switch
         // weapons after it.
@@ -2434,6 +2592,42 @@ mod game {
             chain = k.cfg.with_layer(chain, "radio_episodes");
             layers.push(String::from("radio_episodes"));
         }
+        // A scoped toggle belongs only to a live on-foot firearm aim session.
+        // Releasing aim, changing hand (including a failed read), opening UI,
+        // losing focus, or leaving combat must release the alias immediately.
+        let scoped_aim = state == "foot" && aim && focus.is_some() && !pad_mode
+            && !phone_here && !radio && combat_context && !wheel_key
+            && now.saturating_sub(k.wheel_key_ms) >= 300;
+        let fine_aim_context = scoped_aim && confirmed_firearm;
+        let heavy_context = heavy_melee && !radio && !phone_here && !wheel_key
+            && now.saturating_sub(k.wheel_key_ms) >= 300;
+        if let Some(alias) = heavy_alias {
+            if !heavy_context || hand_changed {
+                k.key_taps.retain(|&(c, _, _)| c != alias);
+            }
+        }
+        if let Some(alias) = fine_aim_alias {
+            if (!fine_aim_context || hand_changed) && Config::clear_native_toggle(&mut k.toggled, alias) {
+                k.log.line("R7 FINE AIM reset (aim, hand or context changed)");
+            }
+        }
+        if let Some(alias) = fine_pulse_alias {
+            if !fine_aim_context || hand_changed {
+                k.key_taps.retain(|&(c, _, _)| c != alias);
+            }
+        }
+        if r7 {
+            // Prevent an in-flight shoulder pulse persisting into menus/other contexts.
+            if !scoped_aim {
+                if let Some(key) = k.cfg.keybind.iter().find(|(a, _)| a == "SWITCH_SHOULDER").map(|(_, c)| *c) {
+                    k.key_taps.retain(|&(c, _, _)| c != key);
+                }
+            }
+        }
+        let toggle_allowed = |t: &Target| {
+            fine_aim_context || !fine_aim_alias.is_some_and(|alias|
+                matches!(t.what, What::Key(key) if key == alias))
+        };
         runtime::set_layers(&layers);
         let frame = hooks::learn::next_frame();
         if k.learn_map_state != state {
@@ -2550,21 +2744,34 @@ mod game {
             k.scope_zoom = Default::default();
         }
         k.scope_zooming = zooming;
+        if watch_interactions && !r8 {
+            let pressed = held.iter().any(|c| !k.down.get(c).copied().unwrap_or(false));
+            runtime::refresh_interaction_widgets(now, pressed || k.interaction_presses.awaiting_release());
+        }
         for &code in &held {
             if phone_here && phone_mouse(code) {
                 continue;
             }
-            let Some(targets) = k.cfg.lookup(&chain, code) else { continue };
             let pressed = !k.down.get(&code).copied().unwrap_or(false);
+            if pressed && watch_interactions {
+                if let Some(label) = k.interaction_presses.press(&k.cfg, &chain, &runtime::INTERACTIONS, code, now) {
+                    if k.interaction_presses.awaiting_release_for(code) {
+                        host::log::line(format_args!("truekeys: {label} prompt, melee only on short release"));
+                    } else {
+                        host::log::line(format_args!("truekeys: {label} prompt, guarding against extra melee until release"));
+                    }
+                }
+            }
+            let Some(targets) = k.interaction_presses.lookup(&k.cfg, &chain, code) else { continue };
             if pressed {
                 new_presses.push((code, targets.to_vec()));
-                if targets.iter().any(|t| t.toggle) {
+                if targets.iter().any(|t| t.toggle && toggle_allowed(t)) {
                     if let Some(i) = k.toggled.iter().position(|(c, _)| *c == code) {
                         k.toggled.remove(i);
                         let l = alloc::format!("TOGGLE {} off", config::key_name(code));
                         k.log.line(&l);
                     } else {
-                        k.toggled.push((code, targets.iter().filter(|t| t.toggle).cloned().collect()));
+                        k.toggled.push((code, targets.iter().filter(|t| t.toggle && toggle_allowed(t)).cloned().collect()));
                         let l = alloc::format!("TOGGLE {} on", config::key_name(code));
                         k.log.line(&l);
                     }
@@ -2587,7 +2794,21 @@ mod game {
                     (What::Pad(p), false) => pad(*p, &mut buttons, &mut lt, &mut rt, &mut stick),
                     (What::Pad(p), true) if pressed => k.pad_taps.push((*p, on, off)),
                     (What::Key(c), false) => virt.push(*c),
-                    (What::Key(c), true) if pressed => k.key_taps.push((*c, on, off)),
+                    (What::Key(c), true) if pressed => {
+                        // R7 shoulder pulses only fire during a live aiming context.
+                        let shoulder = r7 && k.cfg.keybind.iter().any(|(a, key)| a == "SWITCH_SHOULDER" && key == c);
+                        let fine = fine_pulse_alias == Some(*c);
+                        let heavy = heavy_alias == Some(*c);
+                        if (!shoulder || scoped_aim) && (!fine || fine_aim_context) && (!heavy || heavy_context) {
+                            k.key_taps.push((*c, on, off));
+                            if fine {
+                                k.log.line(&alloc::format!("{} FINE AIM pulse {}ms", if r10 { "R10" } else if r9 { "R9" } else { "R8" }, off.saturating_sub(on)));
+                            }
+                            if heavy {
+                                k.log.line(&alloc::format!("R9 HEAVY pulse {}ms; class={close_range:?}; lockon={melee_lockon}", off.saturating_sub(on)));
+                            }
+                        }
+                    }
                     (What::Weapon(op), _) if pressed => weapon_ops.push(*op),
                     _ => {}
                 }
@@ -2605,6 +2826,15 @@ mod game {
                 }
             }
         }
+        // The native key has been down from the start, so the game times Drop
+        // itself. Only a quick release may add the configured kick alias.
+        let drop_chain = (watch_interactions && !phone_here && !wheel_key && !minigame)
+            .then_some(chain.as_slice());
+        if let Some(alias) = k.interaction_presses.finish_frame(&k.cfg, drop_chain,
+            &runtime::INTERACTIONS, &held, now) {
+            k.key_taps.push((alias, now, now + k.cfg.tap_ms));
+            host::log::line(format_args!("truekeys: hold prompt, short release, sending melee tap"));
+        }
         let tap_hold_held: Vec<u16> = held.iter().copied().filter(|&c| !(phone_here && phone_mouse(c))).collect();
         let tap_hold_step = k.tap_hold.step(
             now,
@@ -2613,7 +2843,7 @@ mod game {
             focus.is_some(),
             &tap_hold_held,
             |c| k.down.get(&c).copied().unwrap_or(false),
-            |c| k.cfg.lookup(&chain, c),
+            |c| k.interaction_presses.lookup(&k.cfg, &chain, c),
         );
         for t in &tap_hold_step.held {
             match &t.what {
@@ -2689,8 +2919,13 @@ mod game {
         // Nor while the weapon wheel is open (and a moment after its key is let go): its clicks
         // pick items, they don't also shoot or aim behind it.
         let wheel_open = wheel_key || now.saturating_sub(k.wheel_key_ms) < 300;
-        // [melee] only adds to the native left button (its other actions: photos, minigames, the gym).
-        let layer_binds = |c: u16| layers.iter().any(|n| n != "melee" && k.cfg.binds_in(n, c)) || (wheel_open && k.cfg.binds_in("wheel", c));
+        // Unarmed and gadgets keep the original additive [melee] behavior. When a close-range
+        // weapon is equipped outside aim, a mouse key explicitly bound by [melee] replaces its
+        // native ATTACK/DRAW_WEAPON input, rather than also throwing the weapon.
+        let layer_binds = |c: u16| layers.iter().any(|n| {
+            (n != "melee" || (exclusive_melee && !k.interaction_presses.guards_mouse_melee(c)))
+                && k.cfg.binds_in(n, c)
+        }) || (wheel_open && k.cfg.binds_in("wheel", c));
         // The open pressure meter at zero: a held button that natively presses a pressure action is
         // let go for the game (a real release), and pressed again when the meter comes back up. The
         // same at the bottom of a rep (the meter came down and turns back up), briefly: the way up
@@ -2720,6 +2955,13 @@ mod game {
                 && !(phone_here && phone_mouse(c)) {
                 if at_zero(c) {
                     let_go = true;
+                    // Moving AIM to its own native alias must not leave it
+                    // pressed when the original pressure trigger is released.
+                    if r7 && Some(c) == k.cfg.aim_key {
+                        if let Some(alias) = k.cfg.keybind.iter().find(|(a, _)| a == "AIM").map(|(_, key)| *key) {
+                            virt.retain(|&key| key != alias);
+                        }
+                    }
                     continue;
                 }
                 virt.push(c);
@@ -2731,16 +2973,72 @@ mod game {
         }
         virt.sort_unstable();
         virt.dedup();
+        if r6 && state == "foot" && k.cfg.log {
+            let attack_key = k.cfg.keybind.iter().find(|(a, _)| a == "ATTACK").map(|(_, c)| *c);
+            let new_input = held.iter().any(|c| (Some(*c) == attack_key || Some(*c) == k.cfg.aim_key)
+                && !k.down.get(c).copied().unwrap_or(false));
+            if new_input {
+                let keys: Vec<String> = virt.iter().map(|&c| config::key_name(c)).collect();
+                if r10 {
+                    k.log.line(&alloc::format!("R10 INPUT ROUTE: carried={carried}; carry_hint={carry_hint}; carrying_throw={carried_throw}; hand_empty={hand_empty}; target_aim={targeted_throw}; class={close_range:?}; firearm={confirmed_firearm}; combat={combat}; melee_native={melee_native}; native={keys:?}"));
+                } else if r9 {
+                    k.log.line(&alloc::format!("R9 INPUT ROUTE: carried={carried}; carry_hint={carry_hint}; carrying_throw={carried_throw}; hand_empty={hand_empty}; target_aim={targeted_throw}; class={close_range:?}; firearm={confirmed_firearm}; combat={combat}; melee_lockon={melee_lockon}; native={keys:?}"));
+                } else if r8 {
+                    k.log.line(&alloc::format!("R8 INPUT ROUTE: carried={carried}; carry_hint={carry_hint}; hand_empty={hand_empty}; target_aim={targeted_throw}; class={close_range:?}; firearm={confirmed_firearm}; combat={combat}; native={keys:?}"));
+                } else if r7 {
+                    k.log.line(&alloc::format!("R7 INPUT ROUTE: target_aim={targeted_throw}; class={close_range:?}; firearm={confirmed_firearm}; combat={combat}; exclusive_melee={exclusive_melee}; native={keys:?}"));
+                } else {
+                    k.log.line(&alloc::format!("R6 INPUT ROUTE: target_aim={targeted_throw}; combat={combat}; exclusive_melee={exclusive_melee}; native={keys:?}"));
+                }
+            }
+        }
+        if r10 && k.cfg.log && watch_interactions && !radio && !wheel_key && combat_context
+            && !carried && !carry_hint && (ordinary_melee || knife_melee) {
+            let walk = k.cfg.walk_keys();
+            let direct = |key| k.cfg.keybind.iter().any(|(a, c)| *c == key
+                && matches!(a.as_str(), "ATTACK" | "MELEE_BLOCK" | "MELEE_COUNTER" | "SPRINT" | "MELEE_GRAPPLE_TURN"));
+            let melee_alias = |key| k.cfg.keybind.iter().any(|(a, c)| *c == key
+                && matches!(a.as_str(), "MELEE_ATTACK" | "MELEE_GRAPPLE" | "MELEE_BLOCK" | "MELEE_COUNTER" | "MELEE_GRAPPLE_TURN"));
+            let relevant = |key| walk.contains(&Some(key)) || k.cfg.aim_key == Some(key) || direct(key)
+                || k.cfg.lookup(&chain, key).is_some_and(|ts| ts.iter().any(|t|
+                    matches!(t.what, What::Key(c) if melee_alias(c))));
+            let changes: Vec<String> = k.keys.iter().copied()
+                .filter(|&key| relevant(key) && (held.contains(&key) != k.down.get(&key).copied().unwrap_or(false)))
+                .map(|key| alloc::format!("{}:{}", config::key_name(key), if held.contains(&key) { "down" } else { "up" }))
+                .collect();
+            if !changes.is_empty() {
+                let active: Vec<String> = held.iter().copied().filter(|&key| relevant(key)).map(config::key_name).collect();
+                let native: Vec<String> = virt.iter().copied().map(config::key_name).collect();
+                k.log.line(&alloc::format!("R10 MELEE INPUT: class={close_range:?}; aim={aim}; edges={changes:?}; held={active:?}; native={native:?}"));
+            }
+        }
         if k.kb_dev < 32 {
             // SAFETY: the game's own event queue function, with the attached keyboard's id.
+            // R9: for a carried object only, release the removed lock-on
+            // (or finished attack) before pressing the newly enabled input.
+            // Do not change event ordering for existing firearm/vehicle/UI routes.
+            let carry_order = carry_v2 && carried && !radio;
+            let carry_attack = k.cfg.keybind.iter().find(|(a, _)| a == "ATTACK").map(|(_, c)| *c);
+            let carry_lock = k.cfg.keybind.iter().find(|(a, _)| a == "INTERACT_LOCKON").map(|(_, c)| *c);
+            let early_release = |c| carry_order && (Some(c) == carry_attack || Some(c) == carry_lock);
             unsafe {
+                for &c in &k.virt_down {
+                    if early_release(c) && !virt.contains(&c) {
+                        push_key(base, k.kb_dev, c, false);
+                    }
+                }
                 for &c in &virt {
-                    if !k.virt_down.contains(&c) {
+                    if !k.virt_down.contains(&c) && !(carry_order && Some(c) == carry_attack) {
+                        push_key(base, k.kb_dev, c, true);
+                    }
+                }
+                if let Some(c) = carry_attack {
+                    if carry_order && virt.contains(&c) && !k.virt_down.contains(&c) {
                         push_key(base, k.kb_dev, c, true);
                     }
                 }
                 for &c in &k.virt_down {
-                    if !virt.contains(&c) {
+                    if !early_release(c) && !virt.contains(&c) {
                         push_key(base, k.kb_dev, c, false);
                     }
                 }
@@ -2800,7 +3098,7 @@ mod game {
 
         // The mouse (only for the game's own window, not in menus that took the pad).
         let wheel_now = wheel_held || k.ids.wheel.is_some_and(|id| values.contains_key(&id));
-        let live = focus.is_some() && state != "menu" && !phone_here && !pad_mode;
+        let live = focus.is_some() && state != "menu" && !phone_nav && !pad_mode;
         let play_cursor = focus.is_some() && state != "menu";
         let menu_blocks_look = k.picker_open || shop_accept;
         let native = k.cfg.mouse.camera == CameraMode::Native && crate::LOOK_HOOKED.load(Ordering::Relaxed);
@@ -2818,7 +3116,7 @@ mod game {
         // opens it while held): the mouse's up / down sets the meter (up = more) and nothing else
         // gets the mouse meanwhile. The meter shows on screen while it is open.
         // Fishing uses Alt for the fast reel rate and owns it while the line is out.
-        let pressure_live = live && !k.fishing_active && !meditation;
+        let pressure_live = live && !phone_here && !k.fishing_active && !meditation;
         // The safe drill, by what the game reads (meter.rs): watched while the triggers are in use
         // or asked for, and told only once the game has had the time to read everything it does.
         let hint_ms = runtime::trigger_hint_ms();
@@ -3575,11 +3873,16 @@ mod game {
             }
             k.log.line(&l);
         }
-        // F11 / F8 (devtools.rs).
+        // Configurable diagnostic dump/record keys (devtools.rs).
         {
-            // LarpCity uses F7 to toggle first-person view.
-            let f11 = focus.is_some() && table.0[0x7A] & KEY_DOWN != 0;
-            let f8 = focus.is_some() && table.0[0x77] & KEY_DOWN != 0;
+            let diag_down = |key: Option<u16>| {
+                focus.is_some() && key.is_some_and(|c| {
+                    table.0.get(usize::from(c)).is_some_and(|b| *b & KEY_DOWN != 0)
+                        || (matches!(c, 0x21..=0x28 | 0x2D | 0x2E) && host::os::async_key_down(i32::from(c)))
+                })
+            };
+            let f11 = diag_down(k.cfg.diagnostic_dump_key);
+            let f8 = diag_down(k.cfg.diagnostic_record_key);
             let hashes = &k.hashes;
             let name_of = |h: u32| hashes.iter().position(|&x| x == h).map_or_else(|| alloc::format!("{h:#010x}"), table_name);
             let names = &k.names;
@@ -3899,8 +4202,11 @@ mod game {
                 pool_ball: false,
                 hand: None,
                 hand_raw: None,
+                carried_aim: Default::default(),
+                hand_classification: None,
                 hand_dumped: Vec::new(),
                 melee: false,
+                interaction_presses: Default::default(),
                 pool_shot: false,
                 pool_cue: false,
                 pool_stick: Default::default(),
@@ -3941,6 +4247,7 @@ mod game {
                 menu_dumps: 0,
                 phone_on: false,
                 phone_browsed: false,
+                phone_nav_was: false,
                 phone_call: Default::default(),
                 phone_call_on: false,
                 phone_buttons: [false; 2],
@@ -4009,6 +4316,40 @@ mod game {
         use core::sync::atomic::{AtomicBool, AtomicU64};
 
         static SHOP_HINTS: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
+
+        pub(super) static INTERACTIONS: crate::interaction::Hints = crate::interaction::Hints::new();
+        pub(super) static WATCH_INTERACTIONS: AtomicBool = AtomicBool::new(false);
+        static WIDGETS: host::lock::Lock<crate::prompt_widgets::Widgets> =
+            host::lock::Lock::new(crate::prompt_widgets::Widgets::new());
+
+        pub fn remember_interaction_widget(widget: usize, vtable: usize, token: &str) {
+            if INTERACTIONS.watches(token) {
+                WIDGETS.lock().remember(widget, vtable);
+            }
+        }
+
+        pub(super) fn refresh_interaction_widgets(now: u64, force: bool) {
+            static LAST_REFRESH: AtomicU64 = AtomicU64::new(0);
+            if !force && now.saturating_sub(LAST_REFRESH.load(Ordering::Relaxed)) < 50 {
+                return;
+            }
+            // Copy the addresses under the lock. Never block the UI while reading them.
+            let widgets = *WIDGETS.lock();
+            LAST_REFRESH.store(now, Ordering::Relaxed);
+            widgets.visit(host::os::read_memory, |token| INTERACTIONS.observe(token, now));
+        }
+
+        pub fn watch_interactions() -> bool {
+            WATCH_INTERACTIONS.load(Ordering::Relaxed)
+        }
+
+        pub fn note_interaction_hint(token: &str) {
+            INTERACTIONS.observe(token, sys::now_ms());
+        }
+
+        pub fn note_interaction_icons(token: &str, ring: bool) {
+            INTERACTIONS.observe_icons(token, sys::now_ms(), ring);
+        }
 
         pub(crate) fn set_shop_hints(tabs: bool, accept: bool, throttle: Option<u16>) {
             SHOP_HINTS.store(u32::from(tabs) | (u32::from(accept) << 1) | (u32::from(throttle.unwrap_or(0)) << 2), Ordering::Relaxed);

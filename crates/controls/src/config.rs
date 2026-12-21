@@ -162,7 +162,7 @@ pub struct Mouse {
     /// The plug-in's own menu pointer (when the host hides the cursor): share of the window per
     /// mouse count, x 1920.
     pub menu_pointer_speed: f32,
-    /// Relative phone navigation. 0 leaves the phone's input alone.
+    /// Relative phone navigation. 0 keeps keyboard/wheel navigation only (clicks and wheel still use `[menu]`).
     pub phone_navigation_sensitivity: f32,
     /// Vehicles: the follow camera's auto-center (camera.rs): 0 on (the game's), 1 off, 2 auto
     /// (held for a moment after the mouse moves).
@@ -230,7 +230,10 @@ pub struct Config {
     pub map_cursor_speed: f32,
     /// The world map: mouse counts the left button may move and still be a click (a waypoint), not a drag.
     pub map_click_slop: i32,
-    /// F8 recordings also watch the equipped weapon with hardware watchpoints (devtools.rs).
+    /// Diagnostic keys; None disables that shortcut. Legacy files keep their F-key defaults.
+    pub diagnostic_dump_key: Option<u16>,
+    pub diagnostic_record_key: Option<u16>,
+    /// Recordings also watch the equipped weapon with hardware watchpoints (devtools.rs).
     pub write_watch: bool,
     /// The world map: a drag moves the map the other way / the wheel zooms the other way.
     pub map_drag_invert: bool,
@@ -263,7 +266,7 @@ pub struct Config {
 
 impl Default for Config {
     fn default() -> Self {
-        Config { sections: Vec::new(), aim_key: None, tap_ms: 120, hold_ms: 220, wheel_ms: 120, wheel_gap_ms: 130, host_pad: HostPad::Auto, log: false, log_reads: false, pressure_key: Some(0xA4), pressure_counts: 500.0, pressure_note: true, vodka: false, pressure_actions: Vec::new(), map_pan_speed: 600.0, map_cursor_speed: 1.0, map_click_slop: 30, write_watch: false, map_drag_invert: false, map_wheel_invert: false, write_actions: Vec::new(), snap_action: None, caller_action: None, watch_action: None, scan_action: None, rebind: Vec::new(), memscan_action: None, rebind_copy: Vec::new(), native_actions: Vec::new(), keybind: Vec::new(), kinds: Vec::new(), mouse: Mouse::default() }
+        Config { sections: Vec::new(), aim_key: None, tap_ms: 120, hold_ms: 220, wheel_ms: 120, wheel_gap_ms: 130, host_pad: HostPad::Auto, log: false, log_reads: false, pressure_key: Some(0xA4), pressure_counts: 500.0, pressure_note: true, vodka: false, pressure_actions: Vec::new(), map_pan_speed: 600.0, map_cursor_speed: 1.0, map_click_slop: 30, diagnostic_dump_key: key_code("F11"), diagnostic_record_key: key_code("F8"), write_watch: false, map_drag_invert: false, map_wheel_invert: false, write_actions: Vec::new(), snap_action: None, caller_action: None, watch_action: None, scan_action: None, rebind: Vec::new(), memscan_action: None, rebind_copy: Vec::new(), native_actions: Vec::new(), keybind: Vec::new(), kinds: Vec::new(), mouse: Mouse::default() }
     }
 }
 
@@ -658,9 +661,19 @@ impl Config {
 
     fn option(&mut self, key: &str, value: &str) -> Result<(), String> {
         let ms = || value.parse::<u64>().map_err(|_| alloc::format!("{key}: expected milliseconds"));
+        // Diagnostics poll the physical keyboard table (not wheel notches or mouse buttons).
+        let diagnostic_key = || -> Result<Option<u16>, String> {
+            if value.is_empty() {
+                return Ok(None);
+            }
+            key_code(value).filter(|&c| c < 0x100 && !is_mouse_button(c)).map(Some)
+                .ok_or_else(|| alloc::format!("{key}: expected keyboard key, not {value}"))
+        };
         match key {
             "aim_key" if value.is_empty() => self.aim_key = None,
             "aim_key" => self.aim_key = Some(key_code(value).ok_or_else(|| alloc::format!("unknown key {value}"))?),
+            "diagnostic_dump_key" => self.diagnostic_dump_key = diagnostic_key()?,
+            "diagnostic_record_key" => self.diagnostic_record_key = diagnostic_key()?,
             "tap_ms" => self.tap_ms = ms()?,
             "hold_ms" => self.hold_ms = ms()?,
             "wheel_ms" => self.wheel_ms = ms()?,
@@ -902,6 +915,17 @@ impl Config {
         }
     }
 
+    /// R4: a confirmed melee combat state leaves [melee] ahead of [aim].
+    /// Do not put aim_throw on the active chain; all other held layers are unchanged.
+    pub fn with_combat_held_layers(&self, chain: Vec<usize>, on: &[String], held: &[u16], combat: bool) -> (Vec<usize>, Vec<String>) {
+        if !combat {
+            return self.with_held_layers(chain, on, held);
+        }
+        let mut skip = on.to_vec();
+        skip.push(String::from("aim_throw"));
+        self.with_held_layers(chain, &skip, held)
+    }
+
     /// The mouse button of `down` (held for the game now) that `key` would let go of by opening
     /// [talk], whose clicks are the replies. Only that layer: the radio menu's Mouse2 is meant to
     /// take over a button that is already held.
@@ -918,6 +942,30 @@ impl Config {
             chain.insert(0, i);
         }
         chain
+    }
+
+    /// R7 opt-in: a native accurate-aim alias explicitly toggled in [aim].
+    /// Older INIs (and a remapped hold-to-aim configuration) keep legacy behavior.
+    pub fn fine_aim_toggle_alias(&self) -> Option<u16> {
+        let alias = self.keybind.iter().find(|(action, _)| action == "ACCURATE_AIM")?.1;
+        self.sections[self.index("aim")?].binds.iter()
+            .any(|(_, targets)| targets.iter().any(|t| t.toggle
+                && matches!(t.what, What::Key(k) if k == alias)))
+            .then_some(alias)
+    }
+
+    /// Reset just the scoped native toggle, never unrelated toggles such as radio.
+    pub fn clear_native_toggle(toggled: &mut Vec<(u16, Vec<Target>)>, alias: u16) -> bool {
+        let mut removed = false;
+        toggled.retain_mut(|(_, ts)| {
+            ts.retain(|t| {
+                let remove = t.toggle && matches!(t.what, What::Key(k) if k == alias);
+                removed |= remove;
+                !remove
+            });
+            !ts.is_empty()
+        });
+        removed
     }
 
     /// Whether the file has a section `name`.
@@ -963,9 +1011,13 @@ impl Config {
 
     /// What `key` does with the sections in `chain` (None: no section names it).
     pub fn lookup<'a>(&'a self, chain: &[usize], key: u16) -> Option<&'a [Target]> {
+        self.lookup_with_source(chain, key).map(|(_, targets)| targets)
+    }
+
+    pub fn lookup_with_source(&self, chain: &[usize], key: u16) -> Option<(&str, &[Target])> {
         for &i in chain {
             if let Some((_, t)) = self.sections[i].binds.iter().find(|(c, _)| *c == key) {
-                return Some(t);
+                return Some((&self.sections[i].name, t));
             }
         }
         None
@@ -1265,6 +1317,24 @@ WheelUp = SNIPER_ZOOM_IN_SECONDARY
     }
 
     #[test]
+    fn diagnostic_keys_follow_the_ini() {
+        let (old, notes) = Config::parse("");
+        assert!(notes.is_empty());
+        assert_eq!(old.diagnostic_dump_key, key_code("F11"));
+        assert_eq!(old.diagnostic_record_key, key_code("F8"));
+        let (c, notes) = Config::parse("[options]\ndiagnostic_dump_key = End\ndiagnostic_record_key = Home\n");
+        assert!(notes.is_empty(), "{notes:?}");
+        assert_eq!(c.diagnostic_dump_key, key_code("End"));
+        assert_eq!(c.diagnostic_record_key, key_code("Home"));
+        let (custom, notes) = Config::parse("[options]\ndiagnostic_dump_key = I\ndiagnostic_record_key =\n");
+        assert!(notes.is_empty(), "{notes:?}");
+        assert_eq!(custom.diagnostic_dump_key, key_code("I"));
+        assert_eq!(custom.diagnostic_record_key, None);
+        let (_, notes) = Config::parse("[options]\ndiagnostic_dump_key = WheelUp\ndiagnostic_record_key = Mouse1\n");
+        assert_eq!(notes.len(), 2, "{notes:?}");
+    }
+
+    #[test]
     fn timed_taps_parse() {
         let (c, notes) = Config::parse("[car]\nPeriod = tap(0-700):JUMP tap(450-570):DIVE tap:JUMP\n");
         assert!(notes.is_empty(), "{notes:?}");
@@ -1467,6 +1537,305 @@ WheelUp = SNIPER_ZOOM_IN_SECONDARY
             assert!(t.iter().any(|t| matches!(t.what, What::Key(k) if k == key_code("F23").unwrap())));
         }
         assert!(c.lookup(&c.chain("car", false), r).is_none());
+    }
+
+    #[test]
+    fn r10_native_melee_restores_shared_x_and_directional_inputs() {
+        let text = include_str!("../../../config/truekeys-custom-v1.5-candidate-r10.ini");
+        for (ini, aim_name, up_name) in [(String::from(text), "Mouse2", "W"),
+            (text.replace("Mouse2", "Mouse5").replace("\nW = @LS_UP", "\nU = @LS_UP"), "Mouse5", "U")] {
+            let (c, notes) = Config::parse(&ini);
+            assert!(notes.is_empty(), "{notes:?}");
+            let code = |name| key_code(name).unwrap();
+            let f23 = code("F23");
+            let native: Vec<&str> = c.keybind.iter().filter(|(_, k)| *k == f23).map(|(a, _)| a.as_str()).collect();
+            assert_eq!(native.len(), 9);
+            assert!(native.contains(&"MELEE_ATTACK_HEAVY"));
+            assert!(native.contains(&"MELEE_GRAPPLE_ATTACK_HEAVY"));
+            assert!(!c.keybind.iter().any(|(_, k)| *k == code("F8")));
+            let aliases = |chain: &[usize], key| -> Vec<u16> {
+                c.lookup(chain, key).unwrap_or_default().iter().filter_map(|t|
+                    match t.what { What::Key(k) => Some(k), _ => None }).collect()
+            };
+            let m2 = code(aim_name);
+            assert_eq!(c.aim_key, Some(m2));
+            let aim = c.chain("foot", true);
+            let fine = c.lookup(&aim, code("N")).unwrap();
+            assert_eq!(aliases(&aim, code("N")), vec![code("F19")]);
+            assert!(fine[0].tap && fine[0].window == (0,100));
+            assert!(aliases(&c.chain("foot", false), code("N")).is_empty());
+            let chain = c.with_layer(c.with_layer(c.with_layer(aim, "melee"), "melee_combat"), "melee_native");
+            let (chain, layers) = c.with_combat_held_layers(chain, &[String::from("melee_native")], &[m2], true);
+            assert!(!layers.iter().any(|n| n == "aim_throw"));
+            assert_eq!(aliases(&chain, m2), vec![m2,code("F4"),code("F11")]);
+            assert!(c.lookup(&chain, code("N")).unwrap_or_default().is_empty());
+            assert_eq!(aliases(&chain, code("Mouse1")), vec![f23]);
+            assert!(!c.lookup(&chain, code("Mouse1")).unwrap()[0].tap);
+            assert_eq!(aliases(&chain, code("V")), vec![code("V"),code("F12")]);
+            assert_eq!(c.walk_keys(), [Some(code(up_name)), Some(code("S")), Some(code("A")), Some(code("D"))]);
+            for (name, action) in [(up_name,"MELEE_GRAPPLE_MOVE_UP"), ("S","MELEE_GRAPPLE_MOVE_DOWN"),
+                ("A","MELEE_GRAPPLE_MOVE_LEFT"), ("D","MELEE_GRAPPLE_MOVE_RIGHT")] {
+                assert!(c.lookup(&chain, code(name)).unwrap().iter().any(|t|
+                    matches!(&t.what, What::Action(n, _, _) if n == action)));
+            }
+        }
+    }
+
+    #[test]
+    fn r9_heavy_melee_and_fine_aim_are_distinct_and_follow_layout() {
+        let text = include_str!("../../../config/truekeys-custom-v1.5-candidate-r9.ini");
+        for (ini, aim_name, n_name) in [(String::from(text), "Mouse2", "N"),
+            (text.replace("Mouse2", "Mouse5").replace("\nN =", "\nJ ="), "Mouse5", "J")] {
+            let (c, notes) = Config::parse(&ini);
+            assert!(notes.is_empty(), "{notes:?}");
+            let n = key_code(n_name).unwrap();
+            let m2 = key_code(aim_name).unwrap();
+            let f8 = key_code("F8").unwrap();
+            let f19 = key_code("F19").unwrap();
+            let f23 = key_code("F23").unwrap();
+            let f11 = key_code("F11").unwrap();
+            let f4 = key_code("F4").unwrap();
+            let heavy: Vec<&str> = c.keybind.iter().filter(|(_, k)| *k == f8).map(|(a, _)| a.as_str()).collect();
+            assert_eq!(heavy.len(), 2);
+            assert!(heavy.contains(&"MELEE_ATTACK_HEAVY"));
+            assert!(heavy.contains(&"MELEE_GRAPPLE_ATTACK_HEAVY"));
+            assert!(!c.keybind.iter().any(|(a, k)| *k == f23 && a.ends_with("_HEAVY")));
+            assert_eq!(c.aim_key, Some(m2));
+            let aliases = |chain: &[usize], code| -> Vec<u16> {
+                c.lookup(chain, code).unwrap_or_default().iter().filter_map(|t|
+                    match t.what { What::Key(k) => Some(k), _ => None }).collect()
+            };
+            assert!(aliases(&c.chain("foot", false), n).is_empty());
+            let fine = c.lookup(&c.chain("foot", true), n).unwrap();
+            assert_eq!(fine.len(), 1);
+            assert!(fine[0].tap && fine[0].window == (0,100));
+            assert_eq!(aliases(&c.chain("foot", true), n), vec![f19]);
+            let chain = c.with_layer(c.with_layer(c.with_layer(c.chain("foot", true), "melee"), "melee_combat"), "melee_lockon");
+            let chain = c.with_layer(chain, "melee_heavy");
+            assert_eq!(aliases(&chain, n), vec![f8]);
+            assert!(c.lookup(&chain, n).unwrap()[0].tap);
+            assert_eq!(aliases(&chain, m2), vec![m2, f11]);
+            assert_eq!(aliases(&chain, key_code("Mouse1").unwrap()), vec![f23]);
+            assert_eq!(aliases(&chain, key_code("V").unwrap()), vec![key_code("V").unwrap(), key_code("F12").unwrap()]);
+            assert_eq!(aliases(&c.chain("foot", true), m2), vec![f4, f11]);
+            assert!(!c.keybind.iter().any(|(_, k)| ["F2","F3","F7"].iter().any(|name| Some(*k)==key_code(name))));
+        }
+    }
+
+    #[test]
+    fn r9_carried_lockon_is_distinct_from_throw_and_knife() {
+        let (c, notes) = Config::parse(include_str!("../../../config/truekeys-custom-v1.5-candidate-r9.ini"));
+        assert!(notes.is_empty(), "{notes:?}");
+        let m2 = key_code("Mouse2").unwrap();
+        let m1 = key_code("Mouse1").unwrap();
+        let f4 = key_code("F4").unwrap();
+        let f11 = key_code("F11").unwrap();
+        for (layer, expected) in [
+            ("carried_aim", vec![m2,f4,f11]), ("carried_throw", vec![m2,f4]), ("throw_target", vec![f4])] {
+            let chain = c.with_layer(c.chain("foot", true), layer);
+            let (chain, layers) = c.with_combat_held_layers(chain, &[String::from(layer)], &[m2], false);
+            assert!(layers.iter().any(|n| n == "aim_throw"));
+            let aliases = |code| -> Vec<u16> {
+                c.lookup(&chain, code).unwrap_or_default().iter().filter_map(|t|
+                    match t.what { What::Key(k) => Some(k), _ => None }).collect()
+            };
+            assert_eq!(aliases(m2), expected);
+            assert_eq!(aliases(m1), vec![m1]);
+            if layer != "throw_target" {
+                assert!(aliases(key_code("N").unwrap()).is_empty());
+            }
+        }
+    }
+
+    #[test]
+    fn r8_carry_route_and_fine_aim_follow_remapped_layout() {
+        let text = include_str!("../../../config/truekeys-custom-v1.5-candidate-r8.ini");
+        for (ini, aim_name, fine_name) in [
+            (String::from(text), "Mouse2", "N"),
+            (text.replace("Mouse2", "Mouse5").replace("N = tap(0-65)", "J = tap(0-65)"), "Mouse5", "J"),
+        ] {
+            let (c, notes) = Config::parse(&ini);
+            assert!(notes.is_empty(), "{notes:?}");
+            let m2 = key_code(aim_name).unwrap();
+            let m1 = key_code("Mouse1").unwrap();
+            let v = key_code("V").unwrap();
+            let n = key_code(fine_name).unwrap();
+            let f4 = key_code("F4").unwrap();
+            let f11 = key_code("F11").unwrap();
+            let f19 = key_code("F19").unwrap();
+            let aliases = |chain: &[usize], code| -> Vec<u16> {
+                c.lookup(chain, code).unwrap_or_default().iter().filter_map(|t|
+                    match t.what { What::Key(k) => Some(k), _ => None }).collect()
+            };
+            assert_eq!(c.aim_key, Some(m2));
+            assert_eq!(c.fine_aim_toggle_alias(), None);
+            let fine = c.lookup(&c.chain("foot", true), n).unwrap();
+            assert_eq!(fine.len(), 1);
+            assert!(fine[0].tap && !fine[0].toggle && fine[0].window == (0, 65));
+            assert!(matches!(fine[0].what, What::Key(k) if k == f19));
+            assert_eq!(aliases(&c.chain("foot", true), m2), vec![f4, f11]);
+            for (layer, aim_aliases) in [("carried_aim", vec![m2, f4]), ("throw_target", vec![f4])] {
+                let chain = c.with_layer(c.chain("foot", true), layer);
+                let (chain, layers) = c.with_combat_held_layers(chain, &[String::from(layer)], &[m2], false);
+                assert!(layers.iter().any(|n| n == "aim_throw"));
+                assert_eq!(aliases(&chain, m2), aim_aliases);
+                assert_eq!(aliases(&chain, m1), vec![m1]);
+                if layer == "carried_aim" {
+                    assert_eq!(aliases(&chain, v), vec![v]);
+                }
+            }
+        }
+        let (fallback, notes) = Config::parse(&text.replace("tap(0-65):key:F19", "toggle:key:F19"));
+        assert!(notes.is_empty(), "{notes:?}");
+        assert_eq!(fallback.fine_aim_toggle_alias(), key_code("F19"));
+    }
+
+    #[test]
+    fn r7_throw_pure_aim_and_normal_rmb_preserve_native_bindings() {
+        let text = include_str!("../../../config/truekeys-custom-v1.5-candidate-r7.ini");
+        for (ini, aim_name) in [(String::from(text), "Mouse2"), (text.replace("Mouse2", "Mouse5"), "Mouse5")] {
+            let (c, notes) = Config::parse(&ini);
+            assert!(notes.is_empty(), "{notes:?}");
+            let m2 = key_code(aim_name).unwrap();
+            let m1 = key_code("Mouse1").unwrap();
+            let f4 = key_code("F4").unwrap();
+            let f11 = key_code("F11").unwrap();
+            assert_eq!(c.aim_key, Some(m2));
+            let only_aim: Vec<&str> = c.keybind.iter().filter(|(_, k)| *k == f4).map(|(a, _)| a.as_str()).collect();
+            assert_eq!(only_aim, vec!["AIM"]);
+            assert!(c.keybind.iter().any(|(a, k)| a == "CONTEXT_LT" && *k == m2));
+            let aliases = |chain: &[usize], code| -> Vec<u16> {
+                c.lookup(chain, code).unwrap_or_default().iter().filter_map(|t|
+                    match t.what { What::Key(k) => Some(k), _ => None }).collect()
+            };
+            for state in ["foot", "car", "passenger"] {
+                assert_eq!(aliases(&c.chain(state, true), m2), vec![f4, f11]);
+            }
+            let chain = c.with_layer(c.chain("foot", true), "throw_target");
+            let on = vec![String::from("throw_target")];
+            let (chain, layers) = c.with_combat_held_layers(chain, &on, &[m2], false);
+            assert!(layers.iter().any(|n| n == "aim_throw"));
+            assert_eq!(aliases(&chain, m2), vec![f4]);
+            assert_eq!(aliases(&chain, m1), vec![m1]);
+            assert!(aliases(&c.with_layer(chain, "radio"), m2).is_empty());
+            assert!(aliases(&c.with_wheel(c.chain("foot", true)), m2).is_empty());
+        }
+    }
+
+    #[test]
+    fn r7_fine_aim_toggle_and_shoulder_pulse_are_contextual() {
+        let text = include_str!("../../../config/truekeys-custom-v1.5-candidate-r7.ini");
+        let (c, notes) = Config::parse(text);
+        assert!(notes.is_empty(), "{notes:?}");
+        let n = key_code("N").unwrap();
+        let y = key_code("Y").unwrap();
+        let q = key_code("Q").unwrap();
+        let f19 = key_code("F19").unwrap();
+        let f16 = key_code("F16").unwrap();
+        assert_eq!(c.fine_aim_toggle_alias(), Some(f19));
+        let shot = c.lookup(&c.chain("foot", true), y).unwrap();
+        assert_eq!(shot.len(), 1);
+        assert!(shot[0].tap && !shot[0].toggle && matches!(shot[0].what, What::Key(k) if k == f16));
+        assert!(c.lookup(&c.chain("foot", false), y).unwrap().is_empty());
+        assert!(c.lookup(&c.chain("car", false), y).unwrap().iter().any(|t|
+            matches!(t.what, What::Key(k) if k == key_code("F5").unwrap())));
+        let fine = c.lookup(&c.chain("foot", true), n).unwrap().to_vec();
+        assert_eq!(fine.len(), 1);
+        assert!(fine[0].toggle && !fine[0].tap && matches!(fine[0].what, What::Key(k) if k == f19));
+        assert!(c.lookup(&c.chain("foot", false), n).unwrap().is_empty());
+        let radio = c.lookup(&c.chain("car", false), q).unwrap().to_vec();
+        let mut active = vec![(n, fine), (q, radio.clone())];
+        assert!(Config::clear_native_toggle(&mut active, f19));
+        assert_eq!(active.len(), 1);
+        assert_eq!(active[0].0, q);
+        assert_eq!(active[0].1.len(), radio.len());
+        assert!(!Config::clear_native_toggle(&mut active, f19));
+        let (legacy, _) = Config::parse(include_str!("../../../config/truekeys-custom-v1.5-candidate-r6.ini"));
+        assert_eq!(legacy.fine_aim_toggle_alias(), None);
+        // Follow the actual native alias and remapped fine aim key; no hardcoded N/F19.
+        let (remap, notes) = Config::parse(&text.replace("F19", "F8").replace("N = toggle:", "J = toggle:"));
+        assert!(notes.is_empty(), "{notes:?}");
+        assert_eq!(remap.fine_aim_toggle_alias(), key_code("F8"));
+    }
+
+    #[test]
+    fn r6_targeted_throw_isolates_only_npc_lockon_and_strafe() {
+        let text = include_str!("../../../config/truekeys-custom-v1.5-candidate-r6.ini");
+        // Resolve from the INI; the new layer also follows a remapped aim button.
+        for (ini, aim_name) in [(String::from(text), "Mouse2"), (text.replace("Mouse2", "Mouse5"), "Mouse5")] {
+            let (c, notes) = Config::parse(&ini);
+            assert!(notes.is_empty(), "{notes:?}");
+            let m1 = key_code("Mouse1").unwrap();
+            let m2 = key_code(aim_name).unwrap();
+            let f11 = key_code("F11").unwrap();
+            let f23 = key_code("F23").unwrap();
+            assert_eq!(c.aim_key, Some(m2));
+            for (action, key) in [("AIM", m2), ("INTERACT_LOCKON", f11), ("MELEE_STRAFE", f11), ("ATTACK", m1)] {
+                let mapped: Vec<u16> = c.keybind.iter().filter(|(a, _)| a == action).map(|(_, k)| *k).collect();
+                assert_eq!(mapped, vec![key], "{action}");
+            }
+            let holds = |chain: &[usize], button, alias| c.lookup(chain, button).unwrap_or_default()
+                .iter().any(|t| matches!(t.what, What::Key(k) if k == alias) && !t.tap && !t.hold && !t.short && !t.toggle);
+            // Normal aim, melee lock-on and vehicles continue to send the companion.
+            for state in ["foot", "car", "passenger"] {
+                assert!(holds(&c.chain(state, true), m2, f11), "{state}");
+            }
+            let chain = c.with_layer(c.chain("foot", true), "throw_target");
+            let on = vec![String::from("throw_target")];
+            let (chain, layers) = c.with_combat_held_layers(chain, &on, &[m2], false);
+            assert!(layers.iter().any(|n| n == "aim_throw"));
+            assert!(holds(&chain, m2, m2));
+            assert!(!holds(&chain, m2, f11));
+            assert!(holds(&chain, m1, m1));
+            assert!(!holds(&chain, m1, f23));
+            // Radio controls override the isolation layer, not the reverse.
+            let radio = c.with_layer(chain.clone(), "radio");
+            assert!(!holds(&radio, m2, f11) && !holds(&radio, m2, m2));
+            assert!(!holds(&c.with_wheel(c.chain("foot", true)), m2, f11));
+            assert!(!holds(&c.chain("menu", false), m2, f11));
+            // Both aimed and unaimed combat retain a real held melee input (not a tap),
+            // and V continues to grapple independently of F23.
+            let v = key_code("V").unwrap();
+            let f12 = key_code("F12").unwrap();
+            for aim in [false, true] {
+                let on = vec![String::from("melee"), String::from("melee_combat")];
+                let chain = c.with_layer(c.with_layer(c.chain("foot", aim), "melee"), "melee_combat");
+                let (chain, _) = c.with_combat_held_layers(chain, &on, &[m2], true);
+                assert!(holds(&chain, m1, f23) && !holds(&chain, m1, m1));
+                assert!(holds(&chain, v, f12) && !holds(&chain, v, f23));
+            }
+        }
+    }
+
+    #[test]
+    fn r4_candidate_preserves_native_hold_and_independent_grapple() {
+        let (c, notes) = Config::parse(include_str!("../../../config/truekeys-custom-v1.5-candidate-r4.ini"));
+        assert!(notes.is_empty(), "{notes:?}");
+        let m1 = key_code("Mouse1").unwrap();
+        let m2 = key_code("Mouse2").unwrap();
+        let v = key_code("V").unwrap();
+        let f23 = key_code("F23").unwrap();
+        let f12 = key_code("F12").unwrap();
+        let on = vec![String::from("melee"), String::from("melee_combat")];
+        let chain = c.with_layer(c.with_layer(c.chain("foot", true), "melee"), "melee_combat");
+        let (combat, layers) = c.with_combat_held_layers(chain, &on, &[m2], true);
+        assert!(!layers.iter().any(|s| s == "aim_throw"));
+        let attack = c.lookup(&combat, m1).unwrap();
+        assert_eq!(attack.len(), 1);
+        assert!(matches!(attack[0].what, What::Key(k) if k == f23));
+        assert!(!attack[0].tap && !attack[0].short && !attack[0].hold && !attack[0].toggle);
+        let grapple = c.lookup(&combat, v).unwrap();
+        assert!(grapple.iter().any(|t| matches!(t.what, What::Key(k) if k == f12)));
+        assert!(!grapple.iter().any(|t| matches!(t.what, What::Key(k) if k == f23)));
+        let fallback = c.with_layer(c.chain("foot", true), "melee");
+        let (fallback, layers) = c.with_combat_held_layers(fallback, &[String::from("melee")], &[m2], false);
+        assert!(layers.iter().any(|s| s == "aim_throw"));
+        assert!(matches!(c.lookup(&fallback, m1).unwrap()[0].what, What::Key(k) if k == m1));
+        assert!(c.lookup(&fallback, v).unwrap().iter().any(|t| matches!(t.what, What::Key(k) if k == f23)));
+        // Space and C are still the game's native defensive/turn actions, not macros.
+        for (action, key) in [("MELEE_BLOCK", "Space"), ("MELEE_COUNTER", "Space"), ("MELEE_GRAPPLE_TURN", "C")] {
+            assert!(c.keybind.iter().any(|(a,k)| a == action && *k == key_code(key).unwrap()));
+        }
     }
 
     #[test]

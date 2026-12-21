@@ -208,15 +208,20 @@ pub fn key_for(cfg: &Config, state: &str, pad: Pad, name: &str) -> Option<u16> {
     primary(state, name).iter().find_map(|action| key_for_action(cfg, state, action))
 }
 
-/// Keys no keyboard has (F13-F24): the ini uses them as go-betweens (`F13 = FRONTEND_LB` in
-/// [native], `Q = key:F13` in [menu]).
-fn spare(code: u16) -> bool {
+/// F13-F24 are reserved go-betweens. F1-F12 are also aliases when a different configured
+/// physical key sends them: e.g. [native] F5 = VEH_HEADLIGHT_NEXT, [vehicle] Y = key:F5.
+/// Do not show those aliases as physical F-keys, but keep a genuinely direct F-key binding.
+fn function_alias(cfg: &Config, code: u16) -> bool {
     (0x7C..=0x87).contains(&code)
+        || ((0x70..=0x7B).contains(&code) && cfg.sections.iter().any(|s| {
+            s.binds.iter().any(|(physical, targets)| *physical != code
+                && targets.iter().any(|t| matches!(&t.what, What::Key(k) if *k == code)))
+        }))
 }
 
 /// The key the player presses for `action` (no `INPUT_`) in `state`: a key a section binds to it
 /// (the state's own sections, then its aim and wheel layers), else the action's [native] key, or
-/// the key that presses that one when it is a spare key. None for an axis (a key pushes it the
+/// the key that presses that one when it is a function-key alias. None for an axis (a key pushes it the
 /// other way too): those keep the stick picture.
 pub fn key_for_action(cfg: &Config, state: &str, action: &str) -> Option<u16> {
     let plain = cfg.chain(state, false);
@@ -256,7 +261,7 @@ pub fn key_for_action(cfg: &Config, state: &str, action: &str) -> Option<u16> {
             }
         }
     }
-    if !spare(native) {
+    if !function_alias(cfg, native) {
         return Some(native);
     }
     chains.iter().find_map(|keys| hit(keys, &|w| matches!(w, What::Key(k) if *k == native)))
@@ -301,12 +306,16 @@ pub fn shop_hint_key(action: &str, tabs: bool, tab_keys: [u16; 2]) -> Option<u16
 
 /// The key a `layer:` section that is on binds to `action` (the first of `layers` that does).
 pub fn layer_key_for_action(cfg: &Config, layers: &[&str], action: &str) -> Option<u16> {
+    let native_alias = cfg.keybind.iter().find(|(n, _)| n == action)
+        .map(|&(_, k)| k).filter(|&k| function_alias(cfg, k));
     layers.iter().find_map(|name| {
         let i = cfg.sections.iter().position(|s| s.name == *name)?;
         cfg.sections[i]
             .binds
             .iter()
-            .find(|(_, ts)| ts.iter().any(|t| matches!(&t.what, What::Action(n, _, v) if n == action && *v > 0.0)))
+            .find(|(_, ts)| ts.iter().any(|t|
+                matches!(&t.what, What::Action(n, _, v) if n == action && *v > 0.0)
+                    || matches!(&t.what, What::Key(k) if Some(*k) == native_alias)))
             .map(|&(c, _)| c)
     })
 }
@@ -553,6 +562,63 @@ mod tests {
         assert_eq!(layer_key_for_action(&c, &on, "HUD_QUICK_SELECT_AUDIO_SELECTION_NEXT"), Some(crate::config::WHEEL_DOWN));
         assert_eq!(nested_layer_key_for_action(&c, &on, "HUD_QUICK_SELECT_RIGHT_AXIS_Y"), Some((0x02, crate::config::WHEEL_DOWN)));
         assert_eq!(nested_layer_key_for_action(&c, &[], "HUD_QUICK_SELECT_RIGHT_AXIS_Y"), None);
+    }
+
+    #[test]
+    fn low_function_aliases_display_regular_keys() {
+        // A real, unaliased F7 remains F7; the headlight uses a short aliased F5.
+        // Remapped bindings must follow the physical key, not a hardcoded key name.
+        let (c, notes) = Config::parse("[native]\nF5 = VEH_HEADLIGHT_NEXT\nF7 = OPEN_PHOTO_MODE\nF6 = LOOK_BEHIND\nF9 = EMOTE_GREET\n[common]\nLCtrl = key:F6\n[foot]\nI = key:F9\n[vehicle]\nK = tap:key:F5\n[car : vehicle]\nLCtrl =\n");
+        assert!(notes.is_empty(), "{notes:?}");
+        assert_eq!(key_for_action(&c, "car", "VEH_HEADLIGHT_NEXT"), key_code("K"));
+        assert_eq!(key_for_action(&c, "foot", "OPEN_PHOTO_MODE"), key_code("F7"));
+        assert_eq!(key_for_action(&c, "foot", "EMOTE_GREET"), key_code("I"));
+        assert_eq!(key_for_action(&c, "foot", "LOOK_BEHIND"), key_code("LCtrl"));
+        assert_eq!(key_for_action(&c, "car", "LOOK_BEHIND"), None);
+        assert_eq!(key_for_action(&c, "foot", "VEH_HEADLIGHT_NEXT"), None);
+    }
+
+    #[test]
+    fn custom_v1_prompts_follow_user_confirmed_layout() {
+        let (c, notes) = Config::parse(include_str!("../../../config/truekeys-custom-baseline-v1.ini"));
+        assert!(notes.is_empty(), "{notes:?}");
+        for (state, action, key) in [
+            ("foot", "ID_2A5", "E"), ("foot", "ID_2B6", "E"),
+            ("car", "ID_2A5", "E"), ("car", "ID_2B6", "E"), ("car", "VEH_HEADLIGHT_NEXT", "Y"),
+            ("foot", "EMOTE_GREET", "E"), ("foot", "REVIVE", "E"),
+            ("foot", "EMOTE_TAUNT", "Q"), ("foot", "MELEE_GRAPPLE", "V"),
+            ("foot", "INTERACT_LOCKON_Y", "Mouse3"), ("foot", "LOOK_BEHIND", "LCtrl"),
+            ("car", "VEH_CAR_BOOST", "LCtrl"), ("foot", "NEXT_CAMERA", "RBracket"),
+            ("foot", "ACCURATE_AIM", "N"), ("foot", "SWITCH_SHOULDER", "Y"),
+            ("foot", "SNIPER_ZOOM_IN_SECONDARY", "WheelUp"), ("menu", "GAME_MENU_TAB_LEFT", "Q"),
+        ] {
+            assert_eq!(key_for_action(&c, state, action), key_code(key), "{state}: {action}");
+        }
+        assert_eq!(layer_key_for_action(&c, &["melee"], "MELEE_ATTACK"), key_code("Mouse1"));
+        assert_eq!(c.diagnostic_dump_key, key_code("End"));
+        assert_eq!(c.diagnostic_record_key, key_code("Home"));
+    }
+
+    #[test]
+    fn r7_new_aliases_keep_player_facing_prompts() {
+        let (c, notes) = Config::parse(include_str!("../../../config/truekeys-custom-v1.5-candidate-r7.ini"));
+        assert!(notes.is_empty(), "{notes:?}");
+        for (action, key) in [("AIM", "Mouse2"), ("INTERACT_LOCKON", "Mouse2"),
+            ("MELEE_STRAFE", "Mouse2"), ("ACCURATE_AIM", "N"), ("SWITCH_SHOULDER", "Y")] {
+            assert_eq!(key_for_action(&c, "foot", action), key_code(key), "{action}");
+        }
+        assert_eq!(layer_key_for_action(&c, &["throw_target"], "AIM"), key_code("Mouse2"));
+        assert_eq!(key_for_action(&c, "car", "VEH_HEADLIGHT_NEXT"), key_code("Y"));
+    }
+
+    #[test]
+    fn r6_lockon_prompts_show_the_mouse_not_the_internal_alias() {
+        let (c, notes) = Config::parse(include_str!("../../../config/truekeys-custom-v1.5-candidate-r6.ini"));
+        assert!(notes.is_empty(), "{notes:?}");
+        for a in ["AIM", "INTERACT_LOCKON", "MELEE_STRAFE"] {
+            assert_eq!(key_for_action(&c, "foot", a), key_code("Mouse2"), "{a}");
+        }
+        assert_eq!(key_for_action(&c, "foot", "INTERACT_LOCKON_VEH"), Some(key_code("Up").unwrap()));
     }
 
     #[test]
