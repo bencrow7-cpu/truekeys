@@ -31,7 +31,12 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          if ($env:GITHUB_REF_NAME -notmatch '^trukey-candidate-(r[0-9]+)
+          if ($env:GITHUB_REF_NAME -notmatch '^trukey-candidate-(r[0-9]+)$') { throw 'Expected a numbered candidate branch' }
+          $candidate = $Matches[1]
+          $ini = "config/truekeys-custom-v1.5-candidate-$candidate.ini"
+          if (!(Test-Path $ini -PathType Leaf)) { throw "Candidate configuration missing: $ini" }
+          "TRUKEY_CANDIDATE=$candidate" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+      - name: Test candidate and build matching runtime and installer
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
@@ -43,7 +48,7 @@ jobs:
           python tools/build_icon_library.py
           Check-Exit
           # Only on the ephemeral runner, after tests: embed this candidate as the installer's default.
-          $candidateIni = "config/truekeys-custom-v1.5-candidate-$env:TRUKEY_CANDIDATE.ini"
+          $candidateIni = "config/truekeys-custom-v1.5-candidate-${env:TRUKEY_CANDIDATE}.ini"
           Copy-Item $candidateIni config/truekeys.ini -Force
           Push-Location installer
           try {
@@ -79,55 +84,6 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: trukey-${{ env.TRUKEY_CANDIDATE }}-windows-x64-ready
-          path: custom-windows/
-          if-no-files-found: error
-          retention-days: 30
-) { throw 'Expected a numbered candidate branch' }
-          $candidate = $Matches[1]
-          $ini = "config/truekeys-custom-v1.5-candidate-$candidate.ini"
-          if (!(Test-Path $ini -PathType Leaf)) { throw "Candidate configuration missing: $ini" }
-          "TRUKEY_CANDIDATE=$candidate" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
-      - name: Test candidate and build matching runtime and installer
-        shell: pwsh
-        run: |
-          $ErrorActionPreference = 'Stop'
-          function Check-Exit { if ($LASTEXITCODE -ne 0) { throw "Build step failed: $LASTEXITCODE" } }
-          cargo test --target x86_64-pc-windows-msvc -p truekeys-controls -p truekeys-runtime
-          Check-Exit
-          cargo build --release -p truekeys-runtime --features standin --target-dir target/standin
-          Check-Exit
-          python tools/build_icon_library.py
-          Check-Exit
-          Push-Location installer
-          try {
-            $env:CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER = 'link.exe'
-            cargo build --release --target x86_64-pc-windows-msvc
-            Check-Exit
-          } finally { Pop-Location; Remove-Item Env:CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER -ErrorAction SilentlyContinue }
-          New-Item -ItemType Directory -Path custom-windows -Force | Out-Null
-          Copy-Item target/standin/x86_64-pc-windows-msvc/release/truekeys_runtime.dll custom-windows/truekeys.dll
-          Copy-Item installer/target/x86_64-pc-windows-msvc/release/truekeys.exe custom-windows/
-          Copy-Item config/truekeys-custom-v1.5-candidate-r10.ini custom-windows/
-          Copy-Item LICENSE custom-windows/LICENSE.txt
-          Copy-Item THIRD-PARTY.md custom-windows/THIRD-PARTY.txt
-          @('Install using the matching DLL and installer, then apply the included R10 INI in place of the stock configuration.', 'Back up the previous DLL and INI together. Gameplay validation remains pending.') | Set-Content custom-windows/INSTALL.txt
-      - name: Verify package binaries and matching configuration
-        shell: pwsh
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $candidate = 'r10'
-          $dist = 'custom-windows'
-          foreach ($f in @('truekeys.exe','truekeys.dll',"truekeys-custom-v1.5-candidate-$candidate.ini")) {
-            $p = Join-Path $dist $f
-            if (!(Test-Path $p -PathType Leaf) -or (Get-Item $p).Length -eq 0) { throw "Missing or empty $f" }
-          }
-          $ini = "truekeys-custom-v1.5-candidate-$candidate.ini"
-          if ((Get-FileHash "config/$ini").Hash -ne (Get-FileHash "$dist/$ini").Hash) { throw 'Candidate INI differs from source' }
-          @("Commit: $env:GITHUB_SHA", "Run: $env:GITHUB_RUN_ID", "Candidate: $candidate", "Gameplay verification: pending") | Set-Content "$dist/BUILD-PROVENANCE.txt"
-          Get-ChildItem $dist -File | Get-FileHash -Algorithm SHA256 | ForEach-Object { "$($_.Hash)  $(Split-Path $_.Path -Leaf)" } | Set-Content "$dist/SHA256SUMS.txt"
-      - uses: actions/upload-artifact@v4
-        with:
-          name: trukey-v1.5-r10-windows-x64
           path: custom-windows/
           if-no-files-found: error
           retention-days: 30
