@@ -324,7 +324,23 @@ impl Presses {
         let (label, source, hold) = hints.for_button(code, source, now, |h| {
             (h.label.clone(), h.source, h.hold(now))
         })?;
-        let (alias, filtered) = without_melee(cfg, source, targets)?;
+        let (alias, mut filtered) = without_melee(cfg, source, targets)?;
+        // R11: restore the old native X tap for a positively observed shove/X
+        // context, never for a normal grapple, cancellation, carry or firearm.
+        // A short pulse avoids continuing melee after the prompt is consumed.
+        let kick = cfg.has_section("melee_defense")
+            && matches!(source, "foot" | "melee_combat")
+            && matches!(label.as_str(), "SHOVE" | "CONTEXT_X")
+            && !hold
+            && cfg.keybind.iter().any(|(a, k)| *k == code && a == "SHOVE");
+        if kick {
+            filtered.retain(|t| !matches!(t.what, What::Key(c)
+                if cfg.keybind.iter().any(|(a, k)| *k == c && a == "MELEE_GRAPPLE")));
+            if let Some((_, key)) = cfg.keybind.iter().find(|(a, _)| a == "MELEE_ATTACK") {
+                filtered.push(Target { what: What::Key(*key), tap: true, short: false,
+                    hold: false, window: (0, 0), toggle: false });
+            }
+        }
         self.0.push(Guard {
             code,
             source,
@@ -399,6 +415,36 @@ mod tests {
         let legacy = configured(&older);
         legacy.observe("INPUT_THROW_CANCEL", 1100);
         assert!(!legacy.carried_hint(1101));
+    }
+
+    #[test]
+    fn r11_context_tap_only_for_fresh_kick_prompt_keeps_other_routes() {
+        let (cfg, notes) = Config::parse(include_str!("../../../config/truekeys-custom-v1.5-candidate-r11.ini"));
+        assert!(notes.is_empty(), "{notes:?}");
+        let v = key_code("V").unwrap();
+        let f23 = key_code("F23").unwrap();
+        let chain = cfg.with_layer(cfg.with_layer(cfg.chain("foot", true), "melee"), "melee_combat");
+        let hints = configured(&cfg);
+        for label in ["SHOVE", "CONTEXT_X"] {
+            let mut keys = Presses::default();
+            hints.clear();
+            assert!(keys.press(&cfg, &chain, &hints, v, 100).is_none());
+            assert!(alias(keys.lookup(&cfg, &chain, v).unwrap(), "F12"));
+            hints.observe(&alloc::format!("INPUT_{label}"), 200);
+            assert_eq!(keys.press(&cfg, &chain, &hints, v, 201).as_deref(), Some(label));
+            let guarded = keys.lookup(&cfg, &chain, v).unwrap();
+            assert!(alias(guarded, "V"));
+            assert!(!alias(guarded, "F12"));
+            assert!(guarded.iter().any(|t| t.what == What::Key(f23) && t.tap));
+            assert_eq!(keys.finish_frame(&cfg, Some(&chain), &hints, &[], 202), None);
+            assert!(alias(keys.lookup(&cfg, &chain, v).unwrap(), "F12"));
+        }
+        hints.clear();
+        hints.observe("INPUT_THROW_CANCEL", 300);
+        let mut keys = Presses::default();
+        assert_eq!(keys.press(&cfg, &chain, &hints, v, 301).as_deref(), Some("THROW_CANCEL"));
+        let guarded = keys.lookup(&cfg, &chain, v).unwrap();
+        assert!(alias(guarded, "V") && !alias(guarded, "F12") && !alias(guarded, "F23"));
     }
 
     #[test]

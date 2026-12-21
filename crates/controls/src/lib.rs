@@ -2180,6 +2180,7 @@ mod game {
         let r8 = k.cfg.has_section("carried_aim");
         let r9 = k.cfg.has_section("melee_heavy");
         let r10 = k.cfg.has_section("melee_native");
+        let r11 = r10 && k.cfg.has_section("melee_defense");
         let carry_v2 = r9 || r10;
         let heavy_alias = if r9 { k.cfg.keybind.iter().find(|(a, _)| a == "MELEE_ATTACK_HEAVY").map(|(_, c)| *c) } else { None };
         let fine_aim_alias = k.cfg.fine_aim_toggle_alias();
@@ -2518,6 +2519,25 @@ mod game {
             && !carry_hint && !carried && (ordinary_melee || knife_melee);
         let melee_lockon = r9 && ordinary_melee && aim && watch_interactions && !carry_hint && k.cfg.has_section("melee_lockon");
         let melee_native = r10 && ordinary_melee && aim && watch_interactions && !carry_hint;
+        // R11: split only the native JUMP action from the A-button defense group.
+        // An empty hand alone is not proof of an active fight. Only explicit
+        // aim, attack or grapple opts in; don't turn normal walking into defense.
+        let grapple_down = r11 && held.iter().any(|&key| {
+            let chain = k.cfg.with_layer(Vec::new(), "melee_combat");
+            k.cfg.lookup(&chain, key).is_some_and(|ts| ts.iter().any(|t|
+                matches!(t.what, What::Key(c) if k.cfg.keybind.iter().any(|(a, k)| *k == c && a == "MELEE_GRAPPLE"))))
+        });
+        let defense_alias = k.cfg.keybind.iter().find(|(a, _)| a == "MELEE_BLOCK").map(|(_, c)| *c);
+        let jump_alias = k.cfg.keybind.iter().find(|(a, _)| a == "JUMP").map(|(_, c)| *c);
+        let defense_held = r11 && held.iter().any(|&key| k.cfg.binds_in("melee_defense", key)
+            && k.down.get(&key).copied().unwrap_or(false));
+        // Keep a held defensive press on its original route through an attack
+        // release within live melee; don't introduce a jump in the middle.
+        let was_defending = defense_held && defense_alias.is_some_and(|c| k.virt_down.contains(&c))
+            && !jump_alias.is_some_and(|c| k.virt_down.contains(&c));
+        let melee_defense = r11 && ordinary_melee && watch_interactions && !carry_hint && !carried
+            && !layers.iter().any(|n| n == "radio") && (if defense_held { was_defending } else { aim || attack_down || grapple_down });
+
         let carried_throw = carry_v2 && carried && attack_down && k.cfg.has_section("carried_throw");
         // Put it behind any toggled UI layer: radio, wheel and other contexts retain priority.
         // The new layer only owns RMB, while [aim_throw] still owns LMB.
@@ -2546,6 +2566,9 @@ mod game {
         }
         if melee_native {
             layers.insert(0, String::from("melee_native"));
+        }
+        if melee_defense {
+            layers.insert(0, String::from("melee_defense"));
         }
         // The world map, the lockpick minigames and the cue ball have sections of their own, as layers.
         for (on, n) in [(on_map, "map"), (lockpick, "minigame"), (pool_ball, "pool_ball"), (pool_cue, "pool_cue")] {
@@ -2755,6 +2778,7 @@ mod game {
             let pressed = !k.down.get(&code).copied().unwrap_or(false);
             if pressed && watch_interactions {
                 if let Some(label) = k.interaction_presses.press(&k.cfg, &chain, &runtime::INTERACTIONS, code, now) {
+                    if r11 { k.log.line(&alloc::format!("R11 CONTEXT: {} prompt={label}", config::key_name(code))); }
                     if k.interaction_presses.awaiting_release_for(code) {
                         host::log::line(format_args!("truekeys: {label} prompt, melee only on short release"));
                     } else {
@@ -2802,7 +2826,7 @@ mod game {
                         if (!shoulder || scoped_aim) && (!fine || fine_aim_context) && (!heavy || heavy_context) {
                             k.key_taps.push((*c, on, off));
                             if fine {
-                                k.log.line(&alloc::format!("{} FINE AIM pulse {}ms", if r10 { "R10" } else if r9 { "R9" } else { "R8" }, off.saturating_sub(on)));
+                                k.log.line(&alloc::format!("{} FINE AIM pulse {}ms", if r11 { "R11" } else if r10 { "R10" } else if r9 { "R9" } else { "R8" }, off.saturating_sub(on)));
                             }
                             if heavy {
                                 k.log.line(&alloc::format!("R9 HEAVY pulse {}ms; class={close_range:?}; lockon={melee_lockon}", off.saturating_sub(on)));
@@ -2979,7 +3003,9 @@ mod game {
                 && !k.down.get(c).copied().unwrap_or(false));
             if new_input {
                 let keys: Vec<String> = virt.iter().map(|&c| config::key_name(c)).collect();
-                if r10 {
+                if r11 {
+                    k.log.line(&alloc::format!("R11 INPUT ROUTE: carried={carried}; carry_hint={carry_hint}; carrying_throw={carried_throw}; hand_empty={hand_empty}; target_aim={targeted_throw}; class={close_range:?}; firearm={confirmed_firearm}; combat={combat}; melee_native={melee_native}; defense={melee_defense}; native={keys:?}"));
+                } else if r10 {
                     k.log.line(&alloc::format!("R10 INPUT ROUTE: carried={carried}; carry_hint={carry_hint}; carrying_throw={carried_throw}; hand_empty={hand_empty}; target_aim={targeted_throw}; class={close_range:?}; firearm={confirmed_firearm}; combat={combat}; melee_native={melee_native}; native={keys:?}"));
                 } else if r9 {
                     k.log.line(&alloc::format!("R9 INPUT ROUTE: carried={carried}; carry_hint={carry_hint}; carrying_throw={carried_throw}; hand_empty={hand_empty}; target_aim={targeted_throw}; class={close_range:?}; firearm={confirmed_firearm}; combat={combat}; melee_lockon={melee_lockon}; native={keys:?}"));
@@ -3009,7 +3035,11 @@ mod game {
             if !changes.is_empty() {
                 let active: Vec<String> = held.iter().copied().filter(|&key| relevant(key)).map(config::key_name).collect();
                 let native: Vec<String> = virt.iter().copied().map(config::key_name).collect();
-                k.log.line(&alloc::format!("R10 MELEE INPUT: class={close_range:?}; aim={aim}; edges={changes:?}; held={active:?}; native={native:?}"));
+                if r11 {
+                    k.log.line(&alloc::format!("R11 MELEE INPUT: class={close_range:?}; aim={aim}; defense={melee_defense}; edges={changes:?}; held={active:?}; native={native:?}"));
+                } else {
+                    k.log.line(&alloc::format!("R10 MELEE INPUT: class={close_range:?}; aim={aim}; edges={changes:?}; held={active:?}; native={native:?}"));
+                }
             }
         }
         if k.kb_dev < 32 {

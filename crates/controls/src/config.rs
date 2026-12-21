@@ -1540,6 +1540,31 @@ WheelUp = SNIPER_ZOOM_IN_SECONDARY
     }
 
     #[test]
+    fn r11_defense_separates_jump_without_changing_other_melee() {
+        let ini = include_str!("../../../config/truekeys-custom-v1.5-candidate-r11.ini");
+        for (text, space_name) in [(String::from(ini), "Space"), (ini.replace("Space =", "J ="), "J")] {
+            let (c, notes) = Config::parse(&text);
+            assert!(notes.is_empty(), "{notes:?}");
+            let code = |name| key_code(name).unwrap();
+            let lookup = |action: &str| c.keybind.iter().filter(|(a, _)| a == action).map(|(_, k)| *k).collect::<Vec<_>>();
+            assert_eq!(lookup("JUMP"), vec![code("F1")]);
+            assert_eq!(lookup("MELEE_BLOCK"), vec![code("F8")]);
+            assert_eq!(lookup("MELEE_COUNTER"), vec![code("F8")]);
+            let foot = c.chain("foot", false);
+            let defense = c.with_layer(c.with_layer(c.with_layer(foot.clone(), "melee"), "melee_combat"), "melee_defense");
+            let keys = |chain: &[usize], key| c.lookup(chain, key).unwrap_or_default().iter()
+                .filter_map(|t| match t.what { What::Key(k) => Some(k), _ => None }).collect::<Vec<_>>();
+            assert_eq!(keys(&foot, code(space_name)), vec![code("F1"),code("F8")]);
+            assert_eq!(keys(&defense, code(space_name)), vec![code("F8")]);
+            assert_eq!(keys(&defense, code("Mouse1")), vec![code("F23")]);
+            assert_eq!(keys(&defense, code("V")), vec![code("V"), code("F12")]);
+            assert_eq!(lookup("MELEE_ATTACK_HEAVY"), vec![code("F23")]);
+            assert_eq!(lookup("MELEE_GRAPPLE_ATTACK_HEAVY"), vec![code("F23")]);
+            assert!(keys(&c.chain("car", false), code(space_name)).is_empty());
+        }
+    }
+
+    #[test]
     fn r10_native_melee_restores_shared_x_and_directional_inputs() {
         let text = include_str!("../../../config/truekeys-custom-v1.5-candidate-r10.ini");
         for (ini, aim_name, up_name) in [(String::from(text), "Mouse2", "W"),
