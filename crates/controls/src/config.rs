@@ -1540,6 +1540,47 @@ WheelUp = SNIPER_ZOOM_IN_SECONDARY
     }
 
     #[test]
+    fn r23_only_restores_direct_strafe_during_locked_on_grapple_initiation() {
+        let ini = include_str!("../../../config/truekeys-custom-v1.5-candidate-r23.ini");
+        let old_ini = include_str!("../../../config/truekeys-custom-v1.5-candidate-r22.ini");
+        // Ensure every mapping outside the one override remains identical, including
+        // native aliases, tap/hold timing, defense, throwing, firearms and minigames.
+        let mappings = |source: &str| source.lines().map(strip_comment).map(str::trim)
+            .filter(|line| !line.is_empty()).map(String::from).collect::<Vec<_>>();
+        let old = mappings(old_ini);
+        let current = mappings(ini);
+        assert_eq!(current.len(), old.len());
+        let differences = old.iter().zip(&current).enumerate().filter(|(_, (a, b))| a != b).collect::<Vec<_>>();
+        assert_eq!(differences.len(), 1);
+        let (index, (before, after)) = differences[0];
+        assert_eq!(old[index - 1], "[grapple_press_lockon : -]");
+        assert_eq!(before, "Mouse2 = key:Mouse2 key:F4 key:F11");
+        assert_eq!(after, "Mouse2 = key:Mouse2 key:F4 key:F11 MELEE_STRAFE");
+        let (c, notes) = Config::parse(ini);
+        assert!(notes.is_empty(), "{notes:?}");
+        let (r19, _) = Config::parse(include_str!("../../../config/truekeys-custom-v1.5-candidate-r19.ini"));
+        let code = |name| key_code(name).unwrap();
+        let initiating = c.with_layer(c.chain("foot", true), "grapple_press");
+        let aimed = c.with_layer(initiating, "grapple_press_lockon");
+        let route = c.lookup(&aimed, code("Mouse2")).unwrap();
+        let r19_route = r19.lookup(&r19.with_layer(r19.chain("foot", true), "combat_lockon"), code("Mouse2")).unwrap();
+        assert_eq!(alloc::format!("{route:?}"), alloc::format!("{r19_route:?}"));
+        assert_eq!(route.len(), 4);
+        assert_eq!(route.iter().filter(|t| matches!(&t.what, What::Action(a, _, v) if a == "MELEE_STRAFE" && *v == 1.0) && !t.tap && !t.hold && !t.short && !t.toggle).count(), 1);
+        assert!(!route.iter().any(|t| matches!(t.what, What::Key(k) if k == code("NumMul"))));
+        let (_, section) = c.lookup_with_source(&aimed, code("V")).unwrap();
+        assert!(section.iter().any(|t| matches!(t.what, What::Key(k) if k == code("F12"))));
+        // Remapping the physical grapple-initiation aim override remains possible.
+        let remap_ini = ini.replace("\r\n", "\n").replace(
+            "[grapple_press_lockon : -]\n# R23: R19's direct MELEE_STRAFE action, not R21's native NumMul alias.\nMouse2 =",
+            "[grapple_press_lockon : -]\nJ =");
+        let (remap, notes) = Config::parse(&remap_ini);
+        assert!(notes.is_empty(), "{notes:?}");
+        assert!(remap.binds_in("grapple_press_lockon", code("J")));
+        assert!(!remap.binds_in("grapple_press_lockon", code("Mouse2")));
+    }
+
+    #[test]
     fn r22_restores_r13_shared_native_x_and_lockon_preserving_release() {
         let ini = include_str!("../../../config/truekeys-custom-v1.5-candidate-r22.ini");
         let (c, notes) = Config::parse(ini);
