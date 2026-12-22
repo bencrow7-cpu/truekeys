@@ -128,6 +128,49 @@ impl CarriedAim {
     }
 }
 
+/// One explicit follow-up press, within the same combat route only.
+#[derive(Default)]
+pub struct AttackBuffer {
+    scope: u8,
+    pending: Option<(u16, u64)>,
+}
+
+impl AttackBuffer {
+    pub fn sync(&mut self, scope: u8, reset: bool) -> bool {
+        let changed = reset || scope != self.scope;
+        if changed || scope == 0 { self.pending = None; }
+        self.scope = scope;
+        changed
+    }
+    pub fn offer(&mut self, key: u16, duration: u64) -> bool {
+        if self.scope == 0 || self.pending.is_some() { return false; }
+        self.pending = Some((key, duration));
+        true
+    }
+    pub fn take(&mut self) -> Option<(u16, u64)> { self.pending.take() }
+}
+
+#[cfg(test)]
+#[test]
+fn r15_attack_buffer_is_bounded_and_context_scoped() {
+    let mut b = AttackBuffer::default();
+    assert!(!b.offer(1, 100));
+    assert!(b.sync(1, false));
+    assert!(b.offer(9, 450));
+    assert!(!b.offer(10, 100));
+    assert!(!b.sync(1, false));
+    assert_eq!(b.take(), Some((9, 450)));
+    assert_eq!(b.take(), None);
+    assert!(b.offer(10, 100));
+    assert!(b.sync(2, false));
+    assert_eq!(b.take(), None);
+    assert!(b.offer(10, 100));
+    assert!(b.sync(2, true));
+    assert_eq!(b.take(), None);
+    assert!(b.sync(0, false));
+    assert!(!b.offer(10, 100));
+}
+
 static BASE: AtomicUsize = AtomicUsize::new(0);
 static INSTALLED: AtomicBool = AtomicBool::new(false);
 static IN_OUR_CALL: AtomicBool = AtomicBool::new(false);

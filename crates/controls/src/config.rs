@@ -1540,6 +1540,44 @@ WheelUp = SNIPER_ZOOM_IN_SECONDARY
     }
 
     #[test]
+    fn r15_isolates_grapple_and_firearm_routes() {
+        let ini = include_str!("../../../config/truekeys-custom-v1.5-candidate-r15.ini");
+        let (c, notes) = Config::parse(ini);
+        assert!(notes.is_empty(), "{notes:?}");
+        let code = |name| key_code(name).unwrap();
+        for (name, key) in [("MELEE_ATTACK", "F23"), ("MELEE_GRAPPLE_ATTACK", "NumDiv"),
+            ("MELEE_GRAPPLE", "F12"), ("ACCURATE_AIM", "F19")] {
+            assert_eq!(c.keybind.iter().filter(|(a, _)| a == name).map(|(_, k)| *k).collect::<Vec<_>>(), vec![code(key)]);
+        }
+        assert!(!c.keybind.iter().any(|(a, _)| matches!(a.as_str(), "MELEE_GRAPPLE_RELEASE" | "MELEE_GRAPPLE_ATTACK_HOLD_ON")));
+        for key in ["F2", "F3", "F7"] {
+            assert!(!c.keybind.iter().any(|(_, k)| *k == code(key)));
+        }
+        let aim = c.chain("foot", true);
+        let gun = c.with_layer(aim.clone(), "firearm_aim");
+        assert_eq!(c.lookup(&gun, code("Mouse2")).unwrap().len(), 1);
+        assert!(matches!(c.lookup(&gun, code("Mouse2")).unwrap()[0].what, What::Key(k) if k == code("F4")));
+        assert!(matches!(c.lookup(&gun, code("N")).unwrap()[0].what, What::Key(k) if k == code("F19")));
+        let lock = c.with_layer(aim.clone(), "combat_lockon");
+        assert!(c.lookup(&lock, code("Mouse2")).unwrap().iter().any(|t| matches!(t.what, What::Key(k) if k == code("F11"))));
+        let grapple = c.with_layer(aim.clone(), "grapple_timing");
+        let release = c.lookup(&grapple, code("V")).unwrap();
+        assert_eq!(release.len(), 1);
+        assert!(release[0].tap && matches!(&release[0].what, What::Action(a, _, _) if a == "MELEE_GRAPPLE_RELEASE"));
+        let heavy = c.lookup(&grapple, code("N")).unwrap();
+        assert_eq!(heavy.len(), 1);
+        assert!(heavy[0].tap && heavy[0].window == (0,450));
+        assert!(matches!(heavy[0].what, What::Key(k) if k == code("NumDiv")));
+        assert!(c.lookup(&grapple, code("Mouse1")).unwrap().iter().any(|t| t.hold && matches!(&t.what, What::Action(a, _, _) if a == "MELEE_GRAPPLE_ATTACK_HOLD_ON")));
+        let dual = c.with_layer(c.with_layer(aim.clone(), "throw_target"), "dual_melee");
+        assert!(matches!(c.lookup(&dual, code("V")).unwrap()[0].what, What::Key(k) if k == code("Mouse1")));
+        assert_eq!(c.lookup(&dual, code("N")).unwrap()[0].window, (0,1000));
+        let remap = Config::parse(&ini.replace("N = tap(0-450):key:NumDiv", "J = tap(0-450):key:NumDiv")).0;
+        let chain = remap.with_layer(remap.chain("foot", false), "grapple_timing");
+        assert!(matches!(remap.lookup(&chain, code("J")).unwrap()[0].what, What::Key(k) if k == code("NumDiv")));
+    }
+
+    #[test]
     fn r14_restores_baseline_fine_aim_and_splits_context_routes() {
         let ini = include_str!("../../../config/truekeys-custom-v1.5-candidate-r14.ini");
         let (c, notes) = Config::parse(ini);

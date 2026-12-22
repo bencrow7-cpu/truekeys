@@ -212,7 +212,8 @@ pub fn key_for(cfg: &Config, state: &str, pad: Pad, name: &str) -> Option<u16> {
 /// physical key sends them: e.g. [native] F5 = VEH_HEADLIGHT_NEXT, [vehicle] Y = key:F5.
 /// Do not show those aliases as physical F-keys, but keep a genuinely direct F-key binding.
 fn function_alias(cfg: &Config, code: u16) -> bool {
-    (0x7C..=0x87).contains(&code)
+    (cfg.has_section("grapple_timing") && cfg.keybind.iter().any(|(a, k)| a == "MELEE_GRAPPLE_ATTACK" && *k == code))
+        || (0x7C..=0x87).contains(&code)
         || ((0x70..=0x7B).contains(&code) && cfg.sections.iter().any(|s| {
             s.binds.iter().any(|(physical, targets)| *physical != code
                 && targets.iter().any(|t| matches!(&t.what, What::Key(k) if *k == code)))
@@ -316,6 +317,14 @@ pub fn layer_key_for_action(cfg: &Config, layers: &[&str], action: &str) -> Opti
             }
         }
     }
+    if cfg.has_section("grapple_timing") && layers.contains(&"grapple_timing")
+        && action == "MELEE_GRAPPLE_ATTACK_HEAVY" {
+        if let Some(section) = cfg.sections.iter().find(|s| s.name == "grapple_timing") {
+            if let Some((key, _)) = section.binds.iter().find(|(_, ts)| ts.iter().any(|t| t.tap && t.window.1 >= 450)) {
+                return Some(*key);
+            }
+        }
+    }
     if cfg.has_section("melee_timing") {
         // R12 uses the same native X action for the two attack durations; show N
         // for explicitly heavy labels, and the V alias for the native throw/context action.
@@ -394,6 +403,14 @@ pub fn key_for_action_anywhere(cfg: &Config, action: &str) -> Option<u16> {
         .find_map(|state| key_for_action(cfg, state, action))
 }
 
+/// Some contextual prompts use the button builder instead of an action token.
+pub fn context_button_key(cfg: &Config, state: &str, door: bool, icon: u32) -> Option<u16> {
+    if cfg.has_section("grapple_timing") && state == "foot" && door && matches!(icon, 32 | 37) {
+        return layer_key_for_action(cfg, &["context_attack"], "SHOVE");
+    }
+    None
+}
+
 /// (Xbox icon number, keycap icon number) for every button with a key in `state`.
 /// `keycaps` lists the key code of keycap i (glyphs.bin order).
 pub fn icon_map(cfg: &Config, state: &str, keycaps: &[u16]) -> Vec<(u32, u32)> {
@@ -457,6 +474,22 @@ mod tests {
     }
 
     use super::*;
+
+    #[test]
+    fn r15_contextual_button_builder_uses_door_key_only_in_context() {
+        use crate::config::key_code;
+        let ini = include_str!("../../../config/truekeys-custom-v1.5-candidate-r15.ini");
+        let (cfg, notes) = Config::parse(ini);
+        assert!(notes.is_empty(), "{notes:?}");
+        assert_eq!(context_button_key(&cfg, "foot", true, 32), key_code("N"));
+        assert_eq!(context_button_key(&cfg, "foot", true, 37), key_code("N"));
+        assert_eq!(context_button_key(&cfg, "foot", false, 32), None);
+        assert_eq!(context_button_key(&cfg, "car", true, 32), None);
+        assert_eq!(context_button_key(&cfg, "foot", true, 30), None);
+        let remap = Config::parse(&ini.replace("N = key:N tap(0-1000)", "J = key:N tap(0-1000)")).0;
+        assert_eq!(context_button_key(&remap, "foot", true, 32), key_code("J"));
+        assert_eq!(layer_key_for_action(&cfg, &["grapple_timing"], "MELEE_GRAPPLE_ATTACK_HEAVY"), key_code("N"));
+    }
 
     #[test]
     fn r14_context_door_prompt_follows_heavy_key() {

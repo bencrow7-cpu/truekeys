@@ -299,7 +299,10 @@ unsafe extern "system" fn icon_list(a: usize, list: *mut u32, c: usize, d: usize
                 for idx in 0..n {
                     let id = list.add(idx).read();
                     saved[idx] = id;
-                    let to = st.map.iter().find(|(from, _)| *from == id).map_or_else(|| kbm_icon(id), |&(_, to)| to);
+                    let to = icons::context_button_key(&st.cfg, st.state, truekeys_controls::runtime::layer_on("context_attack"), id)
+                        .and_then(|key| st.keycaps.iter().position(|&k| k == key))
+                        .map(|i| icons::KEYCAP_BASE + i as u32)
+                        .unwrap_or_else(|| st.map.iter().find(|(from, _)| *from == id).map_or_else(|| kbm_icon(id), |&(_, to)| to));
                     shown[idx] = to;
                     list.add(idx).write(to);
                 }
@@ -748,6 +751,10 @@ unsafe extern "system" fn button_icon(input: u32, a: u8, b: u8) -> i32 {
     let Some(st) = guard.as_ref() else { return id };
     if st.url.is_none() {
         return id;
+    }
+    if let Some(index) = icons::context_button_key(&st.cfg, st.state, truekeys_controls::runtime::layer_on("context_attack"), id as u32)
+        .and_then(|key| st.keycaps.iter().position(|&k| k == key)) {
+        return (icons::KEYCAP_BASE + index as u32) as i32;
     }
     let Some(&(_, mut to)) = st.map.iter().find(|(from, _)| *from == id as u32) else { return kbm_icon(id as u32) as i32 };
     let state = st.state;
