@@ -89,6 +89,7 @@ impl Hints {
                 add("melee");
                 if cfg.has_section("melee_timing") { add("melee_timing"); }
             }
+            if cfg.has_section("combat_intent") && label == "SHOVE" { add("melee"); }
             // R8 watches the actual carried-item and throw-cancel prompts, even
             // if the configured disposal key has no melee alias to protect.
             if cfg.has_section("carried_aim") && matches!(label.as_str(), "ID_2AB" | "THROW_CANCEL") {
@@ -168,7 +169,7 @@ impl Hints {
     // ATTACK is shared by contextual actions; only the caller's positively known
     // neutral empty-hand state may use this hint. It is not a globally unique door ID.
     pub fn context_attack(&self, now: u64) -> bool {
-        self.0.lock().iter().any(|h| h.source == "melee" && h.label == "ATTACK" && fresh(h.seen, now))
+        self.0.lock().iter().any(|h| h.source == "melee" && matches!(h.label.as_str(), "ATTACK" | "SHOVE") && fresh(h.seen, now))
     }
 
     fn for_button<T>(

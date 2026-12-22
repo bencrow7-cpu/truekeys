@@ -306,6 +306,16 @@ pub fn shop_hint_key(action: &str, tabs: bool, tab_keys: [u16; 2]) -> Option<u16
 
 /// The key a `layer:` section that is on binds to `action` (the first of `layers` that does).
 pub fn layer_key_for_action(cfg: &Config, layers: &[&str], action: &str) -> Option<u16> {
+    if cfg.has_section("combat_intent") && layers.contains(&"context_attack")
+        && matches!(action, "ATTACK" | "SHOVE" | "CONTEXT_X" | "MELEE_ATTACK") {
+        if let Some((_, alias)) = cfg.keybind.iter().find(|(a, _)| a == "MELEE_ATTACK") {
+            if let Some((key, _)) = cfg.sections.iter().find(|s| s.name == "context_attack")
+                .and_then(|s| s.binds.iter().find(|(_, ts)| ts.iter().any(|t|
+                    matches!(t.what, What::Key(k) if k == *alias)))) {
+                return Some(*key);
+            }
+        }
+    }
     if cfg.has_section("melee_timing") {
         // R12 uses the same native X action for the two attack durations; show N
         // for explicitly heavy labels, and the V alias for the native throw/context action.
@@ -447,6 +457,20 @@ mod tests {
     }
 
     use super::*;
+
+    #[test]
+    fn r14_context_door_prompt_follows_heavy_key() {
+        use crate::config::key_code;
+        let ini = include_str!("../../../config/truekeys-custom-v1.5-candidate-r14.ini");
+        for (text, key) in [(alloc::string::String::from(ini), "N"),
+            (ini.replace("N = key:N tap(0-1000)", "J = key:N tap(0-1000)"), "J")] {
+            let (cfg, notes) = Config::parse(&text);
+            assert!(notes.is_empty(), "{notes:?}");
+            for action in ["ATTACK", "SHOVE", "CONTEXT_X", "MELEE_ATTACK"] {
+                assert_eq!(layer_key_for_action(&cfg, &["context_attack"], action), key_code(key));
+            }
+        }
+    }
 
     #[test]
     fn walk_stick_pictures_follow_the_layout() {

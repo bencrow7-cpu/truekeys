@@ -433,6 +433,7 @@ mod game {
         key_taps: Vec<(u16, u64, u64)>,
         r12_attack_pulse: Option<(u16, u64, u64)>,
         r12_v_latched: bool,
+        r14_combat_intent: bool,
         /// Settings `<` / `>` and slider steps still to press (menu.rs), and when the next may go.
         shop_hints: (bool, bool),
         shop_scan_at: u64,
@@ -914,6 +915,7 @@ mod game {
             self.tap_hold.clear();
             self.carried_aim = Default::default();
             self.r12_v_latched = false;
+            self.r14_combat_intent = false;
             if let Some(pulse) = self.r12_attack_pulse.take() { self.key_taps.retain(|t| *t != pulse); }
             if self.cfg.has_section("melee_heavy") {
                 if let Some(alias) = self.cfg.keybind.iter().find(|(a, _)| a == "MELEE_ATTACK_HEAVY").map(|(_, c)| *c) {
@@ -2187,6 +2189,7 @@ mod game {
         let r11 = r10 && k.cfg.has_section("melee_defense");
         let r12 = r11 && k.cfg.has_section("melee_timing");
         let r13 = r12 && k.cfg.has_section("armed_melee") && k.cfg.has_section("grapple_active");
+        let r14 = r13 && k.cfg.has_section("combat_intent");
         hooks::learn::set_tracking(hooks::learn::GRAPPLE_READS, r13 && watch_interactions);
         let carry_v2 = r9 || r10;
         let heavy_alias = if r9 { k.cfg.keybind.iter().find(|(a, _)| a == "MELEE_ATTACK_HEAVY").map(|(_, c)| *c) } else { None };
@@ -2500,7 +2503,7 @@ mod game {
         let combat_context = !minigame && !pool_ball && !pool_cue && !pool_shot && !k.fishing_active
             && !k.pressure_held && !k.cfg.pressure_key.is_some_and(|key| held.contains(&key))
             && !(r6 && extra_context);
-        let carry_context = r8 && state == "foot" && aim && !phone_here && !wheel_key
+        let carry_context = r8 && state == "foot" && (aim || r14) && (!r14 || !confirmed_firearm) && !phone_here && !wheel_key
             && watch_interactions && combat_context && !layers.iter().any(|n| n == "radio");
         let carry_hint = r8 && runtime::INTERACTIONS.carried_hint(now);
         let throw_down = r12 && held.iter().any(|&key| {
@@ -2508,18 +2511,18 @@ mod game {
             k.cfg.lookup(&chain, key).is_some_and(|ts| ts.iter().any(|t|
                 matches!(t.what, What::Key(c) if k.cfg.keybind.iter().any(|(a, kc)| *kc == c && a == "ATTACK"))))
         });
-        let consume_down = throw_down || k.cfg.keybind.iter().any(|(a, c)|
-            (matches!(a.as_str(), "THROW_CANCEL" | "ID_2AB") || (!r12 && a == "ATTACK")) && held.contains(c));
+        let consume_down = (throw_down && (!r14 || aim)) || k.cfg.keybind.iter().any(|(a, c)|
+            (a == "ID_2AB" || (a == "THROW_CANCEL" && (!r14 || aim))
+                || ((!r12 || (r14 && !aim)) && a == "ATTACK")) && held.contains(c));
         let attack_down = k.cfg.keybind.iter().any(|(a, c)| a == "ATTACK" && held.contains(c));
         let observed = confirmed_throwable && close_range == crate::weapons::CloseRange::ObservedThrowable;
         // R9 can carry positive evidence across the transition from an observed
         // item GUID to the empty weapon hand. The completed press still clears it.
-        let hinted_carry = k.carried_aim.step(carry_context && (hand_empty || (carry_v2 && observed)),
+        let hinted_carry = k.carried_aim.step(carry_context && (hand_empty || (carry_v2 && observed) || (r14 && carry_hint && close_range == crate::weapons::CloseRange::Other)),
             carry_hint || (carry_v2 && observed), consume_down);
-        // Recognized non-firearm objects get the contextual LT path too; the
-        // known knife keeps R7's successful pure AIM path byte-for-byte.
-        let carried = carry_context && (hinted_carry ||
-            observed);
+        // R14 uses the known knife's pure AIM route for positively identified carried items.
+        let carried_item = carry_context && (hinted_carry || observed);
+        let carried = carried_item && aim;
         let melee = state == "foot" && close_range.melee_layer(gun, aim)
             && !wheel_key && !phone_here && k.cfg.has_section("melee") && !carried;
         let combat = melee && confirmed_combat && k.cfg.has_section("melee_combat") && combat_context;
@@ -2532,11 +2535,11 @@ mod game {
         let knife_melee = melee && !aim && confirmed_throwable
             && close_range == crate::weapons::CloseRange::ThrowableMelee;
         let heavy_melee = r9 && watch_interactions && combat_context && !confirmed_firearm
-            && !carry_hint && !carried && (ordinary_melee || knife_melee);
+            && !carry_hint && !carried && (!r14 || !carried_item) && (ordinary_melee || knife_melee);
         let melee_lockon = r9 && ordinary_melee && aim && watch_interactions && !carry_hint && k.cfg.has_section("melee_lockon");
-        let melee_native = r10 && ordinary_melee && aim && watch_interactions && !carry_hint;
+        let melee_native = r10 && ordinary_melee && aim && watch_interactions && !carry_hint && (!r14 || !carried_item);
         let timed_melee = r12 && watch_interactions && combat_context && !confirmed_firearm
-            && !carry_hint && !carried && !layers.iter().any(|n| n == "radio") && (ordinary_melee || knife_melee);
+            && !carry_hint && !carried && (!r14 || !carried_item) && !layers.iter().any(|n| n == "radio") && (ordinary_melee || knife_melee);
         let timed_attack_down = timed_melee && held.iter().any(|&key| k.cfg.binds_in("melee_timing", key));
         // R11: split only the native JUMP action from the A-button defense group.
         // An empty hand alone is not proof of an active fight. Only explicit
@@ -2554,8 +2557,8 @@ mod game {
         // release within live melee; don't introduce a jump in the middle.
         let was_defending = defense_held && defense_alias.is_some_and(|c| k.virt_down.contains(&c))
             && !jump_alias.is_some_and(|c| k.virt_down.contains(&c));
-        let melee_defense = r11 && ordinary_melee && watch_interactions && !carry_hint && !carried
-            && !layers.iter().any(|n| n == "radio") && (if defense_held { was_defending } else { aim || attack_down || grapple_down || timed_attack_down });
+        let melee_defense = r11 && ordinary_melee && watch_interactions && !carry_hint && !carried && (!r14 || !carried_item)
+            && !layers.iter().any(|n| n == "radio") && (if r14 && aim { true } else if defense_held { was_defending } else { aim || attack_down || grapple_down || timed_attack_down });
 
         let carried_throw = carry_v2 && carried && (if r12 { throw_down } else { attack_down }) && k.cfg.has_section("carried_throw");
         // Put it behind any toggled UI layer: radio, wheel and other contexts retain priority.
@@ -2591,19 +2594,29 @@ mod game {
         }
         // Insert after melee_native so N's explicit empty aim binding does not mask it.
         if timed_melee { layers.push(String::from("melee_timing")); }
+        let intent_live = r14 && aim && ordinary_melee && watch_interactions
+            && !carry_hint && !carried_item && !phone_here && !wheel_key
+            && !layers.iter().any(|n| n == "radio");
+        if !intent_live {
+            k.r14_combat_intent = false;
+        } else if timed_attack_down || attack_down || grapple_down
+            || held.iter().any(|&key| k.cfg.binds_in("melee_defense", key)) {
+            k.r14_combat_intent = true;
+        }
+        if k.r14_combat_intent { layers.push(String::from("combat_intent")); }
         let grapple_active = r13 && ordinary_melee && hand_empty && watch_interactions && combat_context
-            && !carry_hint && !carried && !phone_here && !wheel_key
+            && !carry_hint && !carried && (!r14 || !carried_item) && !phone_here && !wheel_key
             && !layers.iter().any(|n| n == "radio")
             && (0x141..=0x145).any(|id| hooks::learn::read_within(id, 8));
         // Empty-hand grapple remains unchanged. V with a positively identified held melee
         // object is a contextual action only; aimed throw layers retain priority.
-        if r13 && !hand_empty && !confirmed_firearm && (confirmed_throwable || confirmed_combat || carry_hint)
+        if r13 && !confirmed_firearm && ((!hand_empty && (confirmed_throwable || confirmed_combat || carry_hint)) || (r14 && carried_item))
             && !targeted_throw && !carried && watch_interactions && combat_context && !phone_here && !wheel_key {
             layers.push(String::from("armed_melee"));
         }
         if grapple_active { layers.push(String::from("grapple_active")); }
         let context_attack = r12 && (hand_empty || (r13 && !confirmed_firearm && (confirmed_combat || confirmed_throwable))) && !aim && watch_interactions && combat_context
-            && !carry_hint && !carried && !phone_here && !wheel_key
+            && !carry_hint && !carried && (!r14 || !carried_item) && !phone_here && !wheel_key
             && runtime::INTERACTIONS.context_attack(now);
         // V cannot turn into grapple/firearm strike when a context disappears mid-press.
         if !throw_down { k.r12_v_latched = false; }
@@ -2667,7 +2680,7 @@ mod game {
             && !phone_here && !radio && combat_context && !wheel_key
             && now.saturating_sub(k.wheel_key_ms) >= 300;
         let fine_aim_context = scoped_aim && confirmed_firearm;
-        let r12_timing_live = timed_melee && !context_attack && !radio && !phone_here && !wheel_key
+        let r12_timing_live = timed_melee && (!context_attack || r14) && !radio && !phone_here && !wheel_key
             && now.saturating_sub(k.wheel_key_ms) >= 300 && focus.is_some() && !pad_mode;
         if let Some(pulse) = k.r12_attack_pulse {
             if !r12_timing_live || hand_changed || now >= pulse.2 {
@@ -2840,7 +2853,7 @@ mod game {
                 }
             }
             let timing_source = r12 && k.cfg.lookup_with_source(&chain, code)
-                .is_some_and(|(source, _)| source == "melee_timing");
+                .is_some_and(|(source, _)| source == "melee_timing" || (r14 && source == "context_attack"));
             let Some(targets) = k.interaction_presses.lookup(&k.cfg, &chain, code) else { continue };
             if pressed {
                 new_presses.push((code, targets.to_vec()));
@@ -2872,7 +2885,9 @@ mod game {
                     (What::Level(d), _) if pressed => level_step += *d,
                     (What::Pad(p), false) => pad(*p, &mut buttons, &mut lt, &mut rt, &mut stick),
                     (What::Pad(p), true) if pressed => k.pad_taps.push((*p, on, off)),
-                    (What::Key(c), false) => virt.push(*c),
+                    (What::Key(c), false) => {
+                        if !r14 || fine_pulse_alias != Some(*c) || fine_aim_context { virt.push(*c); }
+                    },
                     (What::Key(c), true) if pressed => {
                         // R7 shoulder pulses only fire during a live aiming context.
                         let shoulder = r7 && k.cfg.keybind.iter().any(|(a, key)| a == "SWITCH_SHOULDER" && key == c);
@@ -3072,7 +3087,9 @@ mod game {
                 && !k.down.get(c).copied().unwrap_or(false));
             if new_input {
                 let keys: Vec<String> = virt.iter().map(|&c| config::key_name(c)).collect();
-                if r13 {
+                if r14 {
+                    k.log.line(&alloc::format!("R14 INPUT ROUTE: gun={confirmed_firearm}; carried={carried_item}; throw={carried_throw}; door={context_attack}; intent={}; grapple={grapple_active}; defense={melee_defense}; native={keys:?}", k.r14_combat_intent));
+                } else if r13 {
                     k.log.line(&alloc::format!("R13 INPUT ROUTE: gun={confirmed_firearm}; carried={carried}; carrying_throw={carried_throw}; context_attack={context_attack}; target_aim={targeted_throw}; timed_melee={timed_melee}; grapple={grapple_active}; defense={melee_defense}; native={keys:?}"));
                 } else if r12 {
                     k.log.line(&alloc::format!("R12 INPUT ROUTE: carried={carried}; carrying_throw={carried_throw}; V_throw={throw_down}; target_aim={targeted_throw}; timed_melee={timed_melee}; defense={melee_defense}; native={keys:?}"));
@@ -3120,7 +3137,7 @@ mod game {
             // R9: for a carried object only, release the removed lock-on
             // (or finished attack) before pressing the newly enabled input.
             // Do not change event ordering for existing firearm/vehicle/UI routes.
-            let carry_order = carry_v2 && carried && !radio;
+            let carry_order = (carry_v2 && carried && !radio) || (r14 && k.r14_combat_intent);
             let carry_attack = k.cfg.keybind.iter().find(|(a, _)| a == "ATTACK").map(|(_, c)| *c);
             let carry_lock = k.cfg.keybind.iter().find(|(a, _)| a == "INTERACT_LOCKON").map(|(_, c)| *c);
             let early_release = |c| carry_order && (Some(c) == carry_attack || Some(c) == carry_lock);
@@ -4254,6 +4271,7 @@ mod game {
                 key_taps: Vec::new(),
                 r12_attack_pulse: None,
                 r12_v_latched: false,
+                r14_combat_intent: false,
                 shop_hints: (false, false),
                 shop_scan_at: 0,
                 shop_throttle_key: None,

@@ -1540,6 +1540,43 @@ WheelUp = SNIPER_ZOOM_IN_SECONDARY
     }
 
     #[test]
+    fn r14_restores_baseline_fine_aim_and_splits_context_routes() {
+        let ini = include_str!("../../../config/truekeys-custom-v1.5-candidate-r14.ini");
+        let (c, notes) = Config::parse(ini);
+        assert!(notes.is_empty(), "{notes:?}");
+        let code = |name| key_code(name).unwrap();
+        let aim = c.chain("foot", true);
+        let fine = &c.lookup(&aim, code("N")).unwrap()[0];
+        assert!(!fine.tap && !fine.toggle && !fine.hold && !fine.short);
+        assert!(matches!(fine.what, What::Key(k) if k == code("F19")));
+        for (action, key) in [("SHOVE", "N"), ("CONTEXT_X", "N"), ("THROW_CANCEL", "C"),
+            ("THROWABLE_ACTION", "X"), ("THROWABLE_TOGGLE_OVER_UNDER", "X")] {
+            assert_eq!(c.keybind.iter().filter(|(a, _)| a == action).map(|(_, k)| *k)
+                .collect::<Vec<_>>(), vec![code(key)], "{action}");
+        }
+        assert!(!c.keybind.iter().any(|(a, _)| a == "MELEE_STRAFE"));
+        for section in ["carried_aim", "carried_throw", "throw_target"] {
+            let chain = c.with_layer(aim.clone(), section);
+            let t = c.lookup(&chain, code("Mouse2")).unwrap();
+            assert_eq!(t.len(), 1);
+            assert!(matches!(t[0].what, What::Key(k) if k == code("F4")));
+            assert!(matches!(c.lookup(&chain, code("V")).unwrap()[0].what, What::Key(k) if k == code("Mouse1")));
+        }
+        let intent = c.with_layer(aim.clone(), "combat_intent");
+        let t = c.lookup(&intent, code("Mouse2")).unwrap();
+        assert!(!t.iter().any(|t| matches!(t.what, What::Key(k) if k == code("F11"))));
+        assert!(t.iter().any(|t| matches!(&t.what, What::Action(a, _, _) if a == "MELEE_STRAFE")));
+        let door = c.with_layer(c.chain("foot", false), "context_attack");
+        assert!(c.lookup(&door, code("Mouse1")).unwrap().is_empty());
+        assert!(c.lookup(&door, code("V")).unwrap().is_empty());
+        assert!(c.lookup(&door, code("N")).unwrap().iter().any(|t|
+            t.tap && t.window == (0,1000) && matches!(t.what, What::Key(k) if k == code("F23"))));
+        let remapped = Config::parse(&ini.replace("N = key:F19", "J = key:F19")).0;
+        assert!(matches!(remapped.lookup(&remapped.chain("foot", true), code("J")).unwrap()[0].what,
+            What::Key(k) if k == code("F19")));
+    }
+
+    #[test]
     fn r13_isolates_v_and_grapple_turn_without_changing_fine_aim() {
         let ini = include_str!("../../../config/truekeys-custom-v1.5-candidate-r13.ini");
         for (text, turn) in [(String::from(ini), "C"), (ini.replace("C = MELEE_GRAPPLE_TURN", "J = MELEE_GRAPPLE_TURN"), "J")] {
