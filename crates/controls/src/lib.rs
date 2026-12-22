@@ -2206,6 +2206,7 @@ mod game {
         let r16 = r15 && k.cfg.has_section("unarmed_timing") && k.cfg.has_section("unarmed_defense");
         let r19 = r16 && k.cfg.has_section("unarmed_adaptive") && k.cfg.has_section("unarmed_native_defense");
         let r18 = r16 && k.cfg.has_section("unarmed_adaptive") && (r19 || k.cfg.has_section("unarmed_guard"));
+        let r20 = r19 && k.cfg.has_section("grapple_native");
         hooks::learn::set_tracking(hooks::learn::GRAPPLE_POSITION_READS, r15 && watch_interactions);
         hooks::learn::set_tracking(hooks::learn::GRAPPLE_READS, r13 && watch_interactions);
         let carry_v2 = r9 || r10;
@@ -2663,6 +2664,7 @@ mod game {
         if grapple_active {
             layers.push(String::from("grapple_active"));
             if r15 { layers.push(String::from("grapple_timing")); }
+            if r20 { layers.push(String::from("grapple_native")); }
         }
         let context_attack = r12 && (hand_empty || (r13 && !confirmed_firearm && (confirmed_combat || confirmed_throwable))) && !aim && watch_interactions && combat_context
             && !carry_hint && !carried && (!r14 || !carried_item) && !phone_here && !wheel_key
@@ -3210,7 +3212,9 @@ mod game {
                 && !k.down.get(c).copied().unwrap_or(false));
             if new_input {
                 let keys: Vec<String> = virt.iter().map(|&c| config::key_name(c)).collect();
-                if r19 {
+                if r20 && grapple_active {
+                    k.log.line(&alloc::format!("R20 GRAPPLE ROUTE: native={keys:?}"));
+                } else if r19 {
                     k.log.line(&alloc::format!("R19 INPUT ROUTE: gun={confirmed_firearm}; carried={carried_item}; empty={hand_empty}; adaptive={unarmed_adaptive}; native_defense={r18_guard}; door={context_attack}; grapple={grapple_active}; native={keys:?}"));
                 } else if r18 {
                     k.log.line(&alloc::format!("R18 INPUT ROUTE: gun={confirmed_firearm}; carried={carried_item}; empty={hand_empty}; adaptive={unarmed_adaptive}; guard={r18_guard}; door={context_attack}; grapple={grapple_active}; native={keys:?}"));

@@ -327,6 +327,16 @@ pub fn layer_key_for_action(cfg: &Config, layers: &[&str], action: &str) -> Opti
             }
         }
     }
+    // R20 has a single physical native grapple attack key for both tap and hold.
+    // Resolve it before inherited timed melee can incorrectly advertise N.
+    if layers.contains(&"grapple_native") && action.starts_with("MELEE_GRAPPLE_ATTACK") {
+        if let Some((_, alias)) = cfg.keybind.iter().find(|(a, _)| a == "MELEE_GRAPPLE_ATTACK") {
+            return cfg.sections.iter().find(|s| s.name == "grapple_native")
+                .and_then(|s| s.binds.iter().find(|(_, ts)| ts.iter()
+                    .any(|t| matches!(t.what, What::Key(k) if k == *alias))))
+                .map(|(key, _)| *key);
+        }
+    }
     if cfg.has_section("grapple_timing") && layers.contains(&"grapple_timing")
         && action == "MELEE_GRAPPLE_ATTACK_HEAVY" {
         if let Some(section) = cfg.sections.iter().find(|s| s.name == "grapple_timing") {
@@ -484,6 +494,20 @@ mod tests {
     }
 
     use super::*;
+
+    #[test]
+    fn r20_grapple_prompt_uses_native_physical_attack_not_inherited_heavy() {
+        use crate::config::key_code;
+        let ini = include_str!("../../../config/truekeys-custom-v1.5-candidate-r20.ini");
+        let (cfg, notes) = Config::parse(ini);
+        assert!(notes.is_empty(), "{notes:?}");
+        let layers = ["melee_timing", "grapple_active", "grapple_timing", "grapple_native"];
+        let remap = Config::parse(&ini.replace("Mouse1 = key:NumDiv", "J = key:NumDiv")).0;
+        for a in ["MELEE_GRAPPLE_ATTACK", "MELEE_GRAPPLE_ATTACK_LIGHT", "MELEE_GRAPPLE_ATTACK_HEAVY", "MELEE_GRAPPLE_ATTACK_HOLD_ON"] {
+            assert_eq!(layer_key_for_action(&cfg, &layers, a), key_code("Mouse1"));
+            assert_eq!(layer_key_for_action(&remap, &layers, a), key_code("J"));
+        }
+    }
 
     #[test]
     fn r19_native_strafe_prompt_follows_physical_aim_key() {

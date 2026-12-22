@@ -1540,6 +1540,50 @@ WheelUp = SNIPER_ZOOM_IN_SECONDARY
     }
 
     #[test]
+    fn r20_native_grapple_only_changes_grapple_attacks_and_turn() {
+        let ini = include_str!("../../../config/truekeys-custom-v1.5-candidate-r20.ini");
+        let old_ini = include_str!("../../../config/truekeys-custom-v1.5-candidate-r19.ini");
+        let (c, notes) = Config::parse(ini);
+        let (old, _) = Config::parse(old_ini);
+        assert!(notes.is_empty(), "{notes:?}");
+        let code = |name| key_code(name).unwrap();
+        let chain = |cfg: &Config, aim| {
+            let active = cfg.with_layer(cfg.chain("foot", aim), "melee_timing");
+            let active = cfg.with_layer(active, "grapple_active");
+            let active = cfg.with_layer(active, "grapple_timing");
+            cfg.with_layer(active, "grapple_native")
+        };
+        for aim in [false, true] {
+            let active = chain(&c, aim);
+            let t = c.lookup(&active, code("Mouse1")).unwrap();
+            assert_eq!(t.len(), 1);
+            assert!(!t[0].tap && !t[0].hold && !t[0].short && !t[0].toggle);
+            assert!(matches!(t[0].what, What::Key(k) if k == code("NumDiv")));
+            assert!(c.lookup(&active, code("N")).unwrap().is_empty());
+            assert!(c.lookup(&active, code("C")).unwrap().is_empty());
+            let release = c.lookup(&active, code("V")).unwrap();
+            assert_eq!(release.len(), 1);
+            assert!(release[0].tap && matches!(&release[0].what, What::Action(a, _, _) if a == "MELEE_GRAPPLE_RELEASE"));
+            for action in ["MELEE_GRAPPLE_ATTACK", "MELEE_GRAPPLE_ATTACK_HOLD_ON", "MELEE_GRAPPLE_ATTACK_LIGHT", "MELEE_GRAPPLE_ATTACK_HEAVY"] {
+                assert_eq!(c.keybind.iter().filter(|(a, _)| a == action).count(), 1);
+                assert!(c.keybind.iter().any(|(a, k)| a == action && *k == code("NumDiv")));
+            }
+            for key in ["W", "A", "S", "D", "Space", "Mouse2"] {
+                assert_eq!(alloc::format!("{:?}", c.lookup(&active, code(key))), alloc::format!("{:?}", old.lookup(&chain(&old, aim), code(key))));
+            }
+        }
+        for section in ["unarmed_adaptive", "unarmed_defense", "unarmed_native_defense", "melee_timing", "firearm_aim", "dual_melee"] {
+            for key in ["Mouse1", "N", "Mouse2", "Space", "C", "V"] {
+                let a = c.with_layer(c.chain("foot", true), section);
+                let b = old.with_layer(old.chain("foot", true), section);
+                assert_eq!(alloc::format!("{:?}", c.lookup(&a, code(key))), alloc::format!("{:?}", old.lookup(&b, code(key))));
+            }
+        }
+        let remap = Config::parse(&ini.replace("Mouse1 = key:NumDiv", "J = key:NumDiv")).0;
+        assert!(matches!(remap.lookup(&chain(&remap, true), code("J")).unwrap()[0].what, What::Key(k) if k == code("NumDiv")));
+    }
+
+    #[test]
     fn r19_preserves_attacks_and_quick_dodge_with_native_sustained_defense() {
         let ini = include_str!("../../../config/truekeys-custom-v1.5-candidate-r19.ini");
         let (c, notes) = Config::parse(ini);
