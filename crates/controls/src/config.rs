@@ -1543,42 +1543,64 @@ WheelUp = SNIPER_ZOOM_IN_SECONDARY
     fn r22_restores_r13_shared_native_x_and_lockon_preserving_release() {
         // Parsing four complete configs can exceed the Windows test thread stack.
         std::thread::Builder::new().stack_size(16 * 1024 * 1024).spawn(|| {
+            use std::io::Write;
+            let mark = |msg: &str| { let _ = writeln!(std::io::stderr(), "R22 regression: {msg}"); };
+            mark("parse start");
             let ini = include_str!("../../../config/truekeys-custom-v1.5-candidate-r22.ini");
             let (c, notes) = Config::parse(ini);
             let (old, _) = Config::parse(include_str!("../../../config/truekeys-custom-v1.5-candidate-r21.ini"));
             let (r13, _) = Config::parse(include_str!("../../../config/truekeys-custom-v1.5-candidate-r13.ini"));
+            mark("assertion 10");
+            mark(&alloc::format!("parse notes: {notes:?}"));
             assert!(notes.is_empty(), "{notes:?}");
+            mark("assertion 11");
             assert!(c.has_section("grapple_shared_x"));
             let code = |name| key_code(name).unwrap();
             let family = |cfg: &Config| cfg.keybind.iter().filter(|(_, k)| *k == code("F23"))
                 .map(|(action, _)| action.clone()).collect::<Vec<_>>();
+            mark("assertion 15");
+            mark(&alloc::format!("families: {:?} {:?}", family(&c), family(&r13)));
             assert_eq!(family(&c), family(&r13));
+            mark("assertion 16");
             assert!(!c.keybind.iter().any(|(_, k)| *k == code("NumDiv")));
             for action in ["MELEE_GRAPPLE_ATTACK", "MELEE_GRAPPLE_ATTACK_HOLD_ON", "MELEE_GRAPPLE_ATTACK_LIGHT", "MELEE_GRAPPLE_ATTACK_HEAVY"] {
+                mark("assertion 18");
                 assert_eq!(c.keybind.iter().filter(|(a, _)| a == action).count(), 1);
+                mark("assertion 19");
                 assert!(c.keybind.iter().any(|(a, k)| a == action && *k == code("F23")));
             }
             let active = c.with_layer(c.with_layer(c.with_layer(c.chain("foot", true), "grapple_active"), "grapple_timing"), "grapple_native");
             let attack = c.lookup(&active, code("Mouse1")).unwrap();
+            mark("assertion 23");
             assert_eq!(attack.len(), 1);
+            mark("assertion 24");
             assert!(!attack[0].tap && !attack[0].hold && !attack[0].short);
+            mark("assertion 25");
             assert!(matches!(attack[0].what, What::Key(k) if k == code("F23")));
+            mark("assertion 26");
             assert!(c.lookup(&active, code("N")).unwrap().is_empty());
+            mark("assertion 27");
             assert!(c.lookup(&active, code("C")).unwrap().is_empty());
             let neutral = c.with_layer(c.chain("foot", false), "unarmed_adaptive");
+            mark("assertion 29");
             assert!(matches!(c.lookup(&neutral, code("Mouse1")).unwrap()[0].what, What::Key(k) if k == code("F23")));
             let old_lt = r13.with_layer(r13.chain("foot", true), "melee_native");
             let lt = c.with_layer(active.clone(), "grapple_press_lockon");
+            mark("assertion 32");
             assert_eq!(alloc::format!("{:?}", c.lookup(&lt, code("Mouse2"))), alloc::format!("{:?}", r13.lookup(&old_lt, code("Mouse2"))));
             for section in ["grapple_timing", "grapple_press", "grapple_press_cancelled", "unarmed_adaptive", "unarmed_defense", "unarmed_native_defense", "melee_timing", "firearm_aim", "dual_melee", "carried_aim", "carried_throw", "context_attack"] {
                 for key in ["Mouse1", "N", "Mouse2", "Space", "C", "V", "W", "A", "S", "D"] {
                     let a = c.with_layer(c.chain("foot", true), section);
                     let b = old.with_layer(old.chain("foot", true), section);
+                    mark("assertion 37");
+                    mark(&alloc::format!("{section}/{key}"));
                     assert_eq!(alloc::format!("{:?}", c.lookup(&a, code(key))), alloc::format!("{:?}", old.lookup(&b, code(key))));
                 }
             }
             let remap = Config::parse(&ini.replace("Mouse1 = key:F23\nN =", "J = key:F23\nN =")).0;
+            mark("assertion 41");
             assert!(remap.binds_in("grapple_native", code("J")));
+            mark("assertion 42");
             assert!(!remap.binds_in("grapple_native", code("Mouse1")));
         }).unwrap().join().unwrap();
     }
