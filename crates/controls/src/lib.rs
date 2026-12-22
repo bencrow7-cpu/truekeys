@@ -2210,6 +2210,7 @@ mod game {
         let r18 = r16 && k.cfg.has_section("unarmed_adaptive") && (r19 || k.cfg.has_section("unarmed_guard"));
         let r20 = r19 && k.cfg.has_section("grapple_native");
         let r21 = r20 && k.cfg.has_section("grapple_press") && k.cfg.has_section("grapple_press_cancelled") && k.cfg.has_section("grapple_press_lockon");
+        let r22 = r21 && k.cfg.has_section("grapple_shared_x");
         hooks::learn::set_tracking(hooks::learn::GRAPPLE_POSITION_READS, r15 && watch_interactions);
         hooks::learn::set_tracking(hooks::learn::GRAPPLE_READS, r13 && watch_interactions);
         let carry_v2 = r9 || r10;
@@ -2651,7 +2652,12 @@ mod game {
         let grapple_active = r13 && ordinary_melee && hand_empty && (!r15 || !hand_changed) && watch_interactions && combat_context
             && !carry_hint && !carried && (!r14 || !carried_item) && !phone_here && !wheel_key
             && !layers.iter().any(|n| n == "radio")
-            && (if r15 { recent_grapple && ((0x141..=0x145).any(|id| hooks::learn::read_within(id, 12))
+            && (if r22 {
+                // R13 accepted fresh grapple-attack reads directly. Retain the R19
+                // recent-initiation requirement for positioning-only evidence.
+                (0x141..=0x145).any(|id| hooks::learn::read_within(id, 8))
+                    || (recent_grapple && (0x146..=0x149).any(|id| hooks::learn::read_within(id, 25)))
+            } else if r15 { recent_grapple && ((0x141..=0x145).any(|id| hooks::learn::read_within(id, 12))
                      || (0x146..=0x149).any(|id| hooks::learn::read_within(id, 25))) }
                  else { (0x141..=0x145).any(|id| hooks::learn::read_within(id, 8)) });
         if r15 && grapple_active && ((0x141..=0x145).any(|id| hooks::learn::read_within(id, 8))
@@ -3246,7 +3252,9 @@ mod game {
                 && !k.down.get(c).copied().unwrap_or(false));
             if new_input {
                 let keys: Vec<String> = virt.iter().map(|&c| config::key_name(c)).collect();
-                if r21 && grapple_active {
+                if r22 && hand_empty {
+                    k.log.line(&alloc::format!("R22 INPUT ROUTE: grapple={grapple_active}; recent={recent_grapple}; press={:?}; aim={aim}; native={keys:?}", k.r21_grapple_press));
+                } else if r21 && grapple_active {
                     k.log.line(&alloc::format!("R21 GRAPPLE ROUTE: press={:?}; native={keys:?}", k.r21_grapple_press));
                 } else if r20 && grapple_active {
                     k.log.line(&alloc::format!("R20 GRAPPLE ROUTE: native={keys:?}"));

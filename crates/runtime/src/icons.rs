@@ -496,6 +496,20 @@ mod tests {
     use super::*;
 
     #[test]
+    fn r22_shared_x_uses_the_configured_grapple_prompt() {
+        use crate::config::key_code;
+        let ini = include_str!("../../../config/truekeys-custom-v1.5-candidate-r22.ini");
+        let (cfg, notes) = Config::parse(ini);
+        assert!(notes.is_empty(), "{notes:?}");
+        let layers = ["melee_timing", "grapple_active", "grapple_timing", "grapple_native"];
+        let remap = Config::parse(&ini.replace("Mouse1 = key:F23\nN =", "J = key:F23\nN =")).0;
+        for a in ["MELEE_GRAPPLE_ATTACK", "MELEE_GRAPPLE_ATTACK_LIGHT", "MELEE_GRAPPLE_ATTACK_HEAVY", "MELEE_GRAPPLE_ATTACK_HOLD_ON"] {
+            assert_eq!(layer_key_for_action(&cfg, &layers, a), key_code("Mouse1"));
+            assert_eq!(layer_key_for_action(&remap, &layers, a), key_code("J"));
+        }
+    }
+
+    #[test]
     fn r20_grapple_prompt_uses_native_physical_attack_not_inherited_heavy() {
         use crate::config::key_code;
         let ini = include_str!("../../../config/truekeys-custom-v1.5-candidate-r20.ini");
