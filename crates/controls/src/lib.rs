@@ -438,6 +438,7 @@ mod game {
         r15_combat_ms: u64,
         r15_grapple_ms: u64,
         r21_grapple_press: crate::weapons::GrapplePress,
+        r24_combat_since: Option<u64>,
         r18_heavy_start_hits: Option<u32>,
         r18_guard_since: Option<u64>,
         r18_guard_was: bool,
@@ -927,6 +928,7 @@ mod game {
             self.r15_combat_ms = 0;
             self.r15_grapple_ms = 0;
             self.r21_grapple_press = Default::default();
+            self.r24_combat_since = None;
             self.r18_heavy_start_hits = None;
             self.r18_guard_since = None;
             self.r18_guard_was = false;
@@ -2211,6 +2213,7 @@ mod game {
         let r20 = r19 && k.cfg.has_section("grapple_native");
         let r21 = r20 && k.cfg.has_section("grapple_press") && k.cfg.has_section("grapple_press_cancelled") && k.cfg.has_section("grapple_press_lockon");
         let r22 = r21 && k.cfg.has_section("grapple_shared_x");
+        let r24 = r22 && k.cfg.has_section("grapple_active_lockon");
         hooks::learn::set_tracking(hooks::learn::GRAPPLE_POSITION_READS, r15 && watch_interactions);
         hooks::learn::set_tracking(hooks::learn::GRAPPLE_READS, r13 && watch_interactions);
         let carry_v2 = r9 || r10;
@@ -2686,8 +2689,8 @@ mod game {
         // R21: never swap initiation into release or vice versa within a physical
         // press. A context loss cancels the owned press until the key is released.
         // Keep the prior context guards for carried items, UI and door prompts.
+        let mut r24_combat = false;
         if r21 {
-            use crate::weapons::GrapplePress;
             let fresh = held.iter().any(|&key| k.cfg.binds_in("grapple_press", key)
                 && !k.down.get(&key).copied().unwrap_or(false));
             let held_press = held.iter().any(|&key| k.cfg.binds_in("grapple_press", key));
@@ -2696,7 +2699,15 @@ mod game {
                 && !context_attack && !phone_here && !wheel_key && focus.is_some() && !pad_mode
                 && !layers.iter().any(|n| n == "radio") && !k.r12_v_latched;
             let before = k.r21_grapple_press;
-            k.r21_grapple_press.step(held_press, fresh, eligible, grapple_active);
+            if r24 {
+                // V never creates its own combat eligibility. Only prior explicit
+                // empty-hand melee input or a detected active grapple can do that.
+                r24_combat = crate::weapons::grapple_combat_window(&mut k.r24_combat_since,
+                    now, eligible, !held_press && (timed_attack_down || grapple_active));
+                k.r21_grapple_press.step_r24(held_press, fresh, eligible, grapple_active, aim, r24_combat);
+            } else {
+                k.r21_grapple_press.step(held_press, fresh, eligible, grapple_active);
+            }
             if before != k.r21_grapple_press {
                 k.log.line(&alloc::format!("R21 GRAPPLE PRESS: {:?} -> {:?}; active={grapple_active}; aim={aim}; eligible={eligible}", before, k.r21_grapple_press));
             }
@@ -2734,8 +2745,9 @@ mod game {
             match k.r21_grapple_press {
                 GrapplePress::Initiate => {
                     layers.push(String::from("grapple_press"));
-                    if aim { layers.push(String::from("grapple_press_lockon")); }
+                    if aim && !r24 { layers.push(String::from("grapple_press_lockon")); }
                 }
+                GrapplePress::LockedInitiate => layers.push(String::from("grapple_active_lockon")),
                 GrapplePress::Release => layers.push(String::from("grapple_timing")),
                 GrapplePress::Cancelled => layers.push(String::from("grapple_press_cancelled")),
                 GrapplePress::Idle => {}
@@ -3252,7 +3264,9 @@ mod game {
                 && !k.down.get(c).copied().unwrap_or(false));
             if new_input {
                 let keys: Vec<String> = virt.iter().map(|&c| config::key_name(c)).collect();
-                if r22 && hand_empty {
+                if r24 && hand_empty {
+                    k.log.line(&alloc::format!("R24 INPUT ROUTE: combat={r24_combat}; grapple={grapple_active}; press={:?}; aim={aim}; native={keys:?}", k.r21_grapple_press));
+                } else if r22 && hand_empty {
                     k.log.line(&alloc::format!("R22 INPUT ROUTE: grapple={grapple_active}; recent={recent_grapple}; press={:?}; aim={aim}; native={keys:?}", k.r21_grapple_press));
                 } else if r21 && grapple_active {
                     k.log.line(&alloc::format!("R21 GRAPPLE ROUTE: press={:?}; native={keys:?}", k.r21_grapple_press));
@@ -4458,6 +4472,7 @@ mod game {
                 r15_combat_ms: 0,
                 r15_grapple_ms: 0,
                 r21_grapple_press: Default::default(),
+                r24_combat_since: None,
                 r18_heavy_start_hits: None,
                 r18_guard_since: None,
                 r18_guard_was: false,

@@ -1540,6 +1540,40 @@ WheelUp = SNIPER_ZOOM_IN_SECONDARY
     }
 
     #[test]
+    fn r24_active_lockon_is_grapple_only_and_preserves_r22() {
+        let ini = include_str!("../../../config/truekeys-custom-v1.5-candidate-r24.ini");
+        let old_ini = include_str!("../../../config/truekeys-custom-v1.5-candidate-r22.ini");
+        let mappings = |source: &str| source.lines().map(strip_comment).map(str::trim)
+            .filter(|line| !line.is_empty()).map(String::from).collect::<Vec<_>>();
+        let mut current = mappings(ini);
+        let start = current.iter().position(|s| s == "[grapple_active_lockon : -]").unwrap();
+        current.drain(start..start+3);
+        assert_eq!(current, mappings(old_ini));
+        let (c, notes) = Config::parse(ini);
+        assert!(notes.is_empty(), "{notes:?}");
+        let code = |name| key_code(name).unwrap();
+        let chain = c.with_layer(c.chain("foot", true), "grapple_active_lockon");
+        let v = c.lookup(&chain, code("V")).unwrap();
+        assert_eq!(v.len(), 3);
+        for action in ["MELEE_GRAPPLE", "MELEE_GRAPPLE_HOLD_ON", "MELEE_GRAPPLE_AUTO_GRAB"] {
+            assert!(v.iter().any(|t| matches!(&t.what, What::Action(a, _, v) if a == action && *v == 1.0) && !t.tap && !t.short && !t.toggle));
+        }
+        let lt = c.lookup(&chain, code("Mouse2")).unwrap();
+        assert_eq!(lt.len(), 3);
+        assert!(lt.iter().any(|t| matches!(&t.what, What::Action(a, _, _) if a == "MELEE_STRAFE")));
+        assert!(!lt.iter().any(|t| matches!(t.what, What::Key(k) if k == code("F11"))));
+        let blocked = c.with_layer(c.chain("foot", true), "grapple_press_cancelled");
+        assert!(c.lookup(&blocked, code("V")).unwrap().is_empty());
+        let neutral = c.with_layer(c.chain("foot", false), "grapple_press");
+        assert!(c.lookup(&neutral, code("V")).unwrap().iter().any(|t| matches!(t.what, What::Key(k) if k == code("F12"))));
+        let remap = Config::parse(&ini.replace("V = key:V key:F12", "J = key:V key:F12").replace("V = MELEE_GRAPPLE MELEE_GRAPPLE_HOLD_ON MELEE_GRAPPLE_AUTO_GRAB", "J = MELEE_GRAPPLE MELEE_GRAPPLE_HOLD_ON MELEE_GRAPPLE_AUTO_GRAB")).0;
+        assert!(remap.binds_in("grapple_press", code("J")));
+        assert!(!remap.binds_in("grapple_press", code("V")));
+        assert!(remap.binds_in("grapple_active_lockon", code("J")));
+        assert!(!remap.binds_in("grapple_active_lockon", code("V")));
+    }
+
+    #[test]
     fn r22_restores_r13_shared_native_x_and_lockon_preserving_release() {
         let ini = include_str!("../../../config/truekeys-custom-v1.5-candidate-r22.ini");
         let (c, notes) = Config::parse(ini);

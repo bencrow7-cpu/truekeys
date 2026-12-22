@@ -221,6 +221,7 @@ pub enum GrapplePress {
     #[default]
     Idle,
     Initiate,
+    LockedInitiate,
     Release,
     Cancelled,
 }
@@ -235,6 +236,62 @@ impl GrapplePress {
             *self = if active { Self::Release } else { Self::Initiate };
         }
     }
+
+    /// R24 matches the confirmed native distinction: social lock-on is not
+    /// a grapple context. Cancel that press rather than draw a weapon.
+    pub fn step_r24(&mut self, held: bool, fresh: bool, eligible: bool, active: bool,
+        aim: bool, combat: bool) {
+        if !held {
+            *self = Self::Idle;
+        } else if *self != Self::Idle && (!eligible || (*self == Self::LockedInitiate && !aim)) {
+            *self = Self::Cancelled;
+        } else if *self == Self::Idle && fresh && eligible {
+            *self = if active { Self::Release }
+                else if !aim { Self::Initiate }
+                else if combat { Self::LockedInitiate }
+                else { Self::Cancelled };
+        }
+    }
+}
+
+/// Recent explicit unarmed attack input (not aim or an attempted grapple)
+/// is a conservative proxy for an established fight, not a game stance flag.
+pub fn grapple_combat_window(since: &mut Option<u64>, now: u64, eligible: bool,
+    combat_input: bool) -> bool {
+    if !eligible { *since = None; return false; }
+    if combat_input { *since = Some(now); }
+    since.is_some_and(|t| now.saturating_sub(t) < 5000)
+}
+
+#[cfg(test)]
+#[test]
+fn r24_grapple_requires_prior_combat_and_owns_each_press() {
+    use GrapplePress::*;
+    let mut p = Idle;
+    let mut since = None;
+    assert!(!grapple_combat_window(&mut since, 0, true, false));
+    p.step_r24(true, true, true, false, true, false);
+    assert_eq!(p, Cancelled);
+    assert!(grapple_combat_window(&mut since, 100, true, true));
+    p.step_r24(true, false, true, false, true, true);
+    assert_eq!(p, Cancelled);
+    p.step_r24(false, false, true, false, true, true);
+    p.step_r24(true, true, true, false, true, true);
+    assert_eq!(p, LockedInitiate);
+    p.step_r24(true, false, true, true, true, false);
+    assert_eq!(p, LockedInitiate);
+    p.step_r24(true, false, true, true, false, false);
+    assert_eq!(p, Cancelled);
+    p.step_r24(false, false, true, true, false, false);
+    p.step_r24(true, true, true, true, true, false);
+    assert_eq!(p, Release);
+    p.step_r24(false, false, true, false, false, false);
+    p.step_r24(true, true, true, false, false, false);
+    assert_eq!(p, Initiate);
+    assert!(!grapple_combat_window(&mut since, 5100, true, false));
+    assert!(grapple_combat_window(&mut since, 5200, true, true));
+    assert!(!grapple_combat_window(&mut since, 5201, false, false));
+    assert!(!grapple_combat_window(&mut since, 5202, true, false));
 }
 
 #[cfg(test)]
