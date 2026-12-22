@@ -437,6 +437,9 @@ mod game {
         r15_buffer: crate::weapons::AttackBuffer,
         r15_combat_ms: u64,
         r15_grapple_ms: u64,
+        r18_heavy_start_hits: Option<u32>,
+        r18_guard_since: Option<u64>,
+        r18_guard_was: bool,
         /// Settings `<` / `>` and slider steps still to press (menu.rs), and when the next may go.
         shop_hints: (bool, bool),
         shop_scan_at: u64,
@@ -922,6 +925,9 @@ mod game {
             self.r15_buffer = Default::default();
             self.r15_combat_ms = 0;
             self.r15_grapple_ms = 0;
+            self.r18_heavy_start_hits = None;
+            self.r18_guard_since = None;
+            self.r18_guard_was = false;
             if let Some(pulse) = self.r12_attack_pulse.take() { self.key_taps.retain(|t| *t != pulse); }
             if self.cfg.has_section("melee_heavy") {
                 if let Some(alias) = self.cfg.keybind.iter().find(|(a, _)| a == "MELEE_ATTACK_HEAVY").map(|(_, c)| *c) {
@@ -2198,6 +2204,7 @@ mod game {
         let r14 = r13 && k.cfg.has_section("combat_intent");
         let r15 = r14 && k.cfg.has_section("grapple_timing");
         let r16 = r15 && k.cfg.has_section("unarmed_timing") && k.cfg.has_section("unarmed_defense");
+        let r18 = r16 && k.cfg.has_section("unarmed_adaptive") && k.cfg.has_section("unarmed_guard");
         hooks::learn::set_tracking(hooks::learn::GRAPPLE_POSITION_READS, r15 && watch_interactions);
         hooks::learn::set_tracking(hooks::learn::GRAPPLE_READS, r13 && watch_interactions);
         let carry_v2 = r9 || r10;
@@ -2552,7 +2559,7 @@ mod game {
         let timed_melee = r12 && watch_interactions && combat_context && !confirmed_firearm
             && !layers.iter().any(|n| n == "radio")
             && ((!carry_hint && !carried && (!r14 || !carried_item) && (ordinary_melee || knife_melee)) || dual_melee);
-        let timed_attack_down = timed_melee && held.iter().any(|&key| k.cfg.binds_in(if r16 && hand_empty { "unarmed_timing" } else { "melee_timing" }, key));
+        let timed_attack_down = timed_melee && held.iter().any(|&key| k.cfg.binds_in(if r18 && hand_empty { "unarmed_adaptive" } else if r16 && hand_empty { "unarmed_timing" } else { "melee_timing" }, key));
         // R11: split only the native JUMP action from the A-button defense group.
         // An empty hand alone is not proof of an active fight. Only explicit
         // aim, attack or grapple opts in; don't turn normal walking into defense.
@@ -2669,8 +2676,17 @@ mod game {
             && !grapple_active && !grapple_down && !context_attack;
         let unarmed_defense = unarmed_timing && aim && melee_defense
             && held.iter().any(|&key| k.cfg.binds_in("melee_defense", key));
-        if unarmed_timing { layers.push(String::from("unarmed_timing")); }
+        let unarmed_adaptive = r18 && unarmed_timing && focus.is_some() && !pad_mode
+            && now.saturating_sub(k.wheel_key_ms) >= 300;
+        let r18_guard = crate::weapons::sustained_guard(&mut k.r18_guard_since,
+            unarmed_adaptive && unarmed_defense && !hand_changed, now);
+        if r18_guard != k.r18_guard_was {
+            k.r18_guard_was = r18_guard;
+            k.log.line(if r18_guard { "R18 GUARD: native NPC lock-on + strafe" } else { "R18 GUARD: normal defense route restored" });
+        }
+        if unarmed_timing { layers.push(String::from(if unarmed_adaptive { "unarmed_adaptive" } else { "unarmed_timing" })); }
         if unarmed_defense { layers.push(String::from("unarmed_defense")); }
+        if r18_guard { layers.push(String::from("unarmed_guard")); }
         if r12 && k.r12_v_latched && !(carried || targeted_throw || context_attack) {
             layers.push(String::from("throw_release"));
         }
@@ -2737,10 +2753,28 @@ mod game {
                 else if unarmed_defense { 6 } else if unarmed_timing { 5 } else { 4 }) + if aim { 8 } else { 0 }
         } else { 0 };
         let r15_scope_changed = r15 && k.r15_buffer.sync(r15_scope, hand_changed);
+        let heavy_hits = if unarmed_adaptive {
+            k.action_id("MELEE_ATTACK_HEAVY").and_then(|id| hooks::learn::HITS.get(id))
+                .map(|hits| hits.load(Ordering::Relaxed))
+        } else { None };
         if let Some(pulse) = k.r12_attack_pulse {
-            if !r12_timing_live || hand_changed || r15_scope_changed || now >= pulse.2 {
+            // A follow-up scheduled for the next release gap must not count a
+            // native hit from the previous pulse as acknowledgment of its own.
+            if now < pulse.1 && k.r18_heavy_start_hits.is_some() {
+                k.r18_heavy_start_hits = heavy_hits;
+            }
+            let acknowledged = k.r18_heavy_start_hits.zip(heavy_hits)
+                .is_some_and(|(before, after)| before != after);
+            let early = unarmed_adaptive && r12_timing_live && !hand_changed && !r15_scope_changed
+                && crate::weapons::adaptive_heavy_release(pulse, now, acknowledged,
+                    k.r15_buffer.ready_by(now.saturating_add(40)));
+            if !r12_timing_live || hand_changed || r15_scope_changed || now >= pulse.2 || early {
+                if early {
+                    k.log.line(&alloc::format!("R18 HEAVY: native heavy read, release at {}ms for recent follow-up", now.saturating_sub(pulse.1)));
+                }
                 k.key_taps.retain(|t| *t != pulse);
                 k.r12_attack_pulse = None;
+                k.r18_heavy_start_hits = None;
             }
         }
         if r15 && r12_timing_live && !context_attack && k.r12_attack_pulse.is_none() {
@@ -2749,7 +2783,8 @@ mod game {
                 let pulse = (key, now + 40, now + 40 + duration);
                 k.r12_attack_pulse = Some(pulse);
                 k.key_taps.push(pulse);
-                k.log.line(if unarmed_timing { "R16 BUFFER: timely follow-up started" } else { "R15 BUFFER: follow-up started" });
+                k.r18_heavy_start_hits = if unarmed_adaptive && duration >= 400 { heavy_hits } else { None };
+                k.log.line(if unarmed_adaptive { "R18 BUFFER: recent follow-up started" } else if unarmed_timing { "R16 BUFFER: timely follow-up started" } else { "R15 BUFFER: follow-up started" });
             }
         }
         let heavy_context = heavy_melee && !radio && !phone_here && !wheel_key
@@ -2919,7 +2954,7 @@ mod game {
             let timing_source = r12 && k.cfg.lookup_with_source(&chain, code)
                 .is_some_and(|(source, _)| source == "melee_timing" || (r14 && source == "context_attack")
                     || (r15 && matches!(source, "grapple_timing" | "dual_melee"))
-                    || (r16 && source == "unarmed_timing"));
+                    || (r16 && source == "unarmed_timing") || (r18 && source == "unarmed_adaptive"));
             let Some(targets) = k.interaction_presses.lookup(&k.cfg, &chain, code) else { continue };
             if pressed {
                 new_presses.push((code, targets.to_vec()));
@@ -2962,13 +2997,17 @@ mod game {
                         if timing_source && k.cfg.keybind.iter().any(|(a, key)| (a == "MELEE_ATTACK" || (r15 && a == "MELEE_GRAPPLE_ATTACK")) && key == c) {
                             // A single queued follow-up preserves real input without repeating attacks.
                             if r15 && r12_timing_live && k.r12_attack_pulse.is_some() && !context_attack {
-                                let accepted = if unarmed_timing {
+                                let accepted = if unarmed_adaptive {
+                                    // Only the newest physical request survives, and only if
+                                    // the game can accept it within the 200ms latency budget.
+                                    k.r15_buffer.offer_latest(*c, off.saturating_sub(on), now, 200)
+                                } else if unarmed_timing {
                                     // Do not queue an input if the current native press
                                     // can only release after the latency deadline.
                                     let ready = k.r12_attack_pulse.is_some_and(|p| p.2.saturating_add(40) <= now.saturating_add(200));
                                     ready && k.r15_buffer.offer_recent(*c, off.saturating_sub(on), now, 200)
                                 } else { k.r15_buffer.offer(*c, off.saturating_sub(on)) };
-                                if accepted { k.log.line(if unarmed_timing { "R16 BUFFER: follow-up queued" } else { "R15 BUFFER: follow-up queued" }); }
+                                if accepted { k.log.line(if unarmed_adaptive { "R18 BUFFER: latest physical follow-up" } else if unarmed_timing { "R16 BUFFER: follow-up queued" } else { "R15 BUFFER: follow-up queued" }); }
                                 else if unarmed_timing { k.log.line("R16 BUFFER: follow-up rejected (busy or too early)"); }
                                 continue;
                             }
@@ -2981,7 +3020,8 @@ mod game {
                                 let pulse = (*c, on + gap, end + gap);
                                 k.r12_attack_pulse = Some(pulse);
                                 k.key_taps.push(pulse);
-                                k.log.line(&alloc::format!("{} TIMED MELEE: {} {}ms grapple={grapple_active}", if unarmed_timing { "R16" } else if r15 { "R15" } else if r13 { "R13" } else { "R12" }, config::key_name(code), end.saturating_sub(on)));
+                                k.r18_heavy_start_hits = if unarmed_adaptive && end.saturating_sub(on) >= 400 { heavy_hits } else { None };
+                                k.log.line(&alloc::format!("{} TIMED MELEE: {} {}ms grapple={grapple_active}", if unarmed_adaptive { "R18" } else if unarmed_timing { "R16" } else if r15 { "R15" } else if r13 { "R13" } else { "R12" }, config::key_name(code), end.saturating_sub(on)));
                             }
                             continue;
                         }
@@ -3165,7 +3205,9 @@ mod game {
                 && !k.down.get(c).copied().unwrap_or(false));
             if new_input {
                 let keys: Vec<String> = virt.iter().map(|&c| config::key_name(c)).collect();
-                if r16 {
+                if r18 {
+                    k.log.line(&alloc::format!("R18 INPUT ROUTE: gun={confirmed_firearm}; carried={carried_item}; empty={hand_empty}; adaptive={unarmed_adaptive}; guard={r18_guard}; door={context_attack}; grapple={grapple_active}; native={keys:?}"));
+                } else if r16 {
                     k.log.line(&alloc::format!("R16 INPUT ROUTE: gun={confirmed_firearm}; carried={carried_item}; unarmed={unarmed_timing}; unarmed_defense={unarmed_defense}; door={context_attack}; grapple={grapple_active}; native={keys:?}"));
                 } else if r15 {
                     k.log.line(&alloc::format!("R15 INPUT ROUTE: gun={confirmed_firearm}; carried={carried_item}; dual={dual_melee}; door={context_attack}; lock={combat_lockon}; grapple={grapple_active}; defense={melee_defense}; native={keys:?}"));
@@ -3223,8 +3265,9 @@ mod game {
             let carry_attack = k.cfg.keybind.iter().find(|(a, _)| a == "ATTACK").map(|(_, c)| *c);
             let carry_lock = k.cfg.keybind.iter().find(|(a, _)| a == "INTERACT_LOCKON").map(|(_, c)| *c);
             let context_lt = k.cfg.keybind.iter().find(|(a, _)| a == "CONTEXT_LT").map(|(_, c)| *c);
+            let native_aim = k.cfg.keybind.iter().find(|(a, _)| a == "AIM").map(|(_, c)| *c);
             let early_release = |c| carry_order && (Some(c) == carry_attack || Some(c) == carry_lock
-                || (unarmed_defense && Some(c) == context_lt));
+                || (unarmed_defense && Some(c) == context_lt) || (r18_guard && Some(c) == native_aim));
             unsafe {
                 for &c in &k.virt_down {
                     if early_release(c) && !virt.contains(&c) {
@@ -4359,6 +4402,9 @@ mod game {
                 r15_buffer: Default::default(),
                 r15_combat_ms: 0,
                 r15_grapple_ms: 0,
+                r18_heavy_start_hits: None,
+                r18_guard_since: None,
+                r18_guard_was: false,
                 shop_hints: (false, false),
                 shop_scan_at: 0,
                 shop_throttle_key: None,

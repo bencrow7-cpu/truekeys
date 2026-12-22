@@ -152,6 +152,15 @@ impl AttackBuffer {
         self.pending = Some((key, duration, now.saturating_add(max_wait)));
         true
     }
+    /// R18: keep the latest physical input rather than an older expired request.
+    pub fn offer_latest(&mut self, key: u16, duration: u64, now: u64, max_wait: u64) -> bool {
+        if self.scope == 0 { return false; }
+        self.pending = Some((key, duration, now.saturating_add(max_wait)));
+        true
+    }
+    pub fn ready_by(&self, start: u64) -> bool {
+        self.pending.is_some_and(|(_, _, deadline)| start <= deadline)
+    }
     pub fn take(&mut self) -> Option<(u16, u64)> { self.take_at(0) }
     pub fn take_at(&mut self, start: u64) -> Option<(u16, u64)> {
         self.pending.take().and_then(|(key, duration, deadline)| (start <= deadline).then_some((key, duration)))
@@ -195,6 +204,46 @@ fn r16_attack_buffer_expires_and_never_replays_late() {
     assert!(b.offer_recent(9, 500, 2000, 200));
     b.sync(6, false);
     assert_eq!(b.take_at(2040), None);
+}
+
+/// A positive native heavy-action read is evidence, not proof of a strike.
+/// Preserve the full native hold unless a recent real input needs the next
+/// press, never shorten below 300ms, and never shorten a light pulse.
+pub fn adaptive_heavy_release(pulse: (u16, u64, u64), now: u64, acknowledged: bool, fresh_follow_up: bool) -> bool {
+    pulse.2.saturating_sub(pulse.1) >= 400 && now.saturating_sub(pulse.1) >= 300
+        && now < pulse.2 && acknowledged && fresh_follow_up
+}
+
+/// Only a sustained lock-on defense changes the native LT-family route.
+pub fn sustained_guard(since: &mut Option<u64>, active: bool, now: u64) -> bool {
+    if !active { *since = None; return false; }
+    now.saturating_sub(*since.get_or_insert(now)) >= 180
+}
+
+#[cfg(test)]
+#[test]
+fn r18_adaptive_heavy_preserves_unacknowledged_and_isolated_strikes() {
+    let p = (9, 1000, 1500);
+    assert!(!adaptive_heavy_release(p, 1299, true, true));
+    assert!(!adaptive_heavy_release(p, 1300, false, true));
+    assert!(!adaptive_heavy_release(p, 1300, true, false));
+    assert!(adaptive_heavy_release(p, 1300, true, true));
+    assert!(!adaptive_heavy_release((9, 1000, 1100), 1050, true, true));
+    let mut b = AttackBuffer::default();
+    b.sync(5, false);
+    assert!(b.offer_latest(9, 500, 1000, 200));
+    assert!(b.offer_latest(10, 100, 1100, 200));
+    assert!(b.ready_by(1300));
+    assert_eq!(b.take_at(1299), Some((10, 100)));
+    b.offer_latest(10, 100, 1500, 200);
+    assert!(!b.ready_by(1701));
+    assert_eq!(b.take_at(1701), None);
+    let mut since = None;
+    assert!(!sustained_guard(&mut since, true, 1000));
+    assert!(!sustained_guard(&mut since, true, 1179));
+    assert!(sustained_guard(&mut since, true, 1180));
+    assert!(!sustained_guard(&mut since, false, 1200));
+    assert!(!sustained_guard(&mut since, true, 1250));
 }
 
 static BASE: AtomicUsize = AtomicUsize::new(0);

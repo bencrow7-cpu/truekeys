@@ -317,8 +317,9 @@ pub fn layer_key_for_action(cfg: &Config, layers: &[&str], action: &str) -> Opti
             }
         }
     }
-    if layers.contains(&"unarmed_timing") && action == "MELEE_ATTACK_HEAVY" {
-        if let Some(section) = cfg.sections.iter().find(|s| s.name == "unarmed_timing") {
+    if (layers.contains(&"unarmed_timing") || layers.contains(&"unarmed_adaptive")) && action == "MELEE_ATTACK_HEAVY" {
+        let name = if layers.contains(&"unarmed_adaptive") { "unarmed_adaptive" } else { "unarmed_timing" };
+        if let Some(section) = cfg.sections.iter().find(|s| s.name == name) {
             if let Some((key, _)) = section.binds.iter().flat_map(|(key, ts)|
                 ts.iter().filter(|t| t.tap).map(move |t| (*key, t.window.1))).max_by_key(|(_, ms)| *ms) {
                 return Some(key);
@@ -482,6 +483,17 @@ mod tests {
     }
 
     use super::*;
+
+    #[test]
+    fn r18_adaptive_heavy_prompt_follows_configured_key() {
+        use crate::config::key_code;
+        let ini = include_str!("../../../config/truekeys-custom-v1.5-candidate-r18.ini");
+        let (cfg, notes) = Config::parse(ini);
+        assert!(notes.is_empty(), "{notes:?}");
+        assert_eq!(layer_key_for_action(&cfg, &["unarmed_adaptive"], "MELEE_ATTACK_HEAVY"), key_code("N"));
+        let remap = Config::parse(&ini.replace("N = tap(0-500):key:F23", "J = tap(0-500):key:F23")).0;
+        assert_eq!(layer_key_for_action(&remap, &["unarmed_adaptive"], "MELEE_ATTACK_HEAVY"), key_code("J"));
+    }
 
     #[test]
     fn r16_unarmed_heavy_prompt_follows_configured_key() {

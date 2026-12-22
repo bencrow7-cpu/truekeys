@@ -1540,6 +1540,37 @@ WheelUp = SNIPER_ZOOM_IN_SECONDARY
     }
 
     #[test]
+    fn r18_restores_native_pulses_and_changes_guard_only() {
+        let ini = include_str!("../../../config/truekeys-custom-v1.5-candidate-r18.ini");
+        let (c, notes) = Config::parse(ini);
+        assert!(notes.is_empty(), "{notes:?}");
+        assert!(!c.has_section("unarmed_immediate"));
+        let code = |name| key_code(name).unwrap();
+        let chain = c.with_layer(c.chain("foot", true), "unarmed_adaptive");
+        for (key, duration) in [("Mouse1", 100), ("N", 500)] {
+            let t = c.lookup(&chain, code(key)).unwrap();
+            assert_eq!(t.len(), 1);
+            assert!(t[0].tap && t[0].window == (0,duration) && matches!(t[0].what, What::Key(k) if k == code("F23")));
+        }
+        let dodge = c.with_layer(chain.clone(), "unarmed_defense");
+        assert!(c.lookup(&dodge, code("Mouse2")).unwrap().iter().any(|t| matches!(t.what, What::Key(k) if k == code("F4"))));
+        let block = c.with_layer(dodge, "unarmed_guard");
+        let targets = c.lookup(&block, code("Mouse2")).unwrap();
+        assert!(targets.iter().any(|t| matches!(t.what, What::Key(k) if k == code("F11"))));
+        assert!(!targets.iter().any(|t| matches!(t.what, What::Key(k) if k == code("F4") || k == code("Mouse2"))));
+        assert!(c.lookup(&block, code("Space")).unwrap().iter().any(|t| matches!(t.what, What::Key(k) if k == code("F8"))));
+        let gun = c.with_layer(c.chain("foot", true), "firearm_aim");
+        assert!(matches!(c.lookup(&gun, code("N")).unwrap()[0].what, What::Key(k) if k == code("F19")));
+        for (section, duration) in [("melee_timing", 1000), ("dual_melee", 1000), ("grapple_timing", 450)] {
+            let chain = c.with_layer(c.chain("foot", true), section);
+            assert_eq!(c.lookup(&chain, code("N")).unwrap()[0].window, (0,duration));
+        }
+        let remap = Config::parse(&ini.replace("N = tap(0-500):key:F23", "J = tap(0-500):key:F23")).0;
+        assert!(remap.binds_in("unarmed_adaptive", code("J")));
+        assert!(!remap.binds_in("unarmed_adaptive", code("N")));
+    }
+
+    #[test]
     fn r16_unarmed_only_timing_and_defense_preserve_other_routes() {
         let ini = include_str!("../../../config/truekeys-custom-v1.5-candidate-r16.ini");
         let (c, notes) = Config::parse(ini);
