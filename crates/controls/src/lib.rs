@@ -437,6 +437,7 @@ mod game {
         r15_buffer: crate::weapons::AttackBuffer,
         r15_combat_ms: u64,
         r15_grapple_ms: u64,
+        r21_grapple_press: crate::weapons::GrapplePress,
         r18_heavy_start_hits: Option<u32>,
         r18_guard_since: Option<u64>,
         r18_guard_was: bool,
@@ -925,6 +926,7 @@ mod game {
             self.r15_buffer = Default::default();
             self.r15_combat_ms = 0;
             self.r15_grapple_ms = 0;
+            self.r21_grapple_press = Default::default();
             self.r18_heavy_start_hits = None;
             self.r18_guard_since = None;
             self.r18_guard_was = false;
@@ -2207,6 +2209,7 @@ mod game {
         let r19 = r16 && k.cfg.has_section("unarmed_adaptive") && k.cfg.has_section("unarmed_native_defense");
         let r18 = r16 && k.cfg.has_section("unarmed_adaptive") && (r19 || k.cfg.has_section("unarmed_guard"));
         let r20 = r19 && k.cfg.has_section("grapple_native");
+        let r21 = r20 && k.cfg.has_section("grapple_press") && k.cfg.has_section("grapple_press_cancelled") && k.cfg.has_section("grapple_press_lockon");
         hooks::learn::set_tracking(hooks::learn::GRAPPLE_POSITION_READS, r15 && watch_interactions);
         hooks::learn::set_tracking(hooks::learn::GRAPPLE_READS, r13 && watch_interactions);
         let carry_v2 = r9 || r10;
@@ -2651,7 +2654,8 @@ mod game {
             && (if r15 { recent_grapple && ((0x141..=0x145).any(|id| hooks::learn::read_within(id, 12))
                      || (0x146..=0x149).any(|id| hooks::learn::read_within(id, 25))) }
                  else { (0x141..=0x145).any(|id| hooks::learn::read_within(id, 8)) });
-        if r15 && grapple_active && (0x141..=0x145).any(|id| hooks::learn::read_within(id, 8)) {
+        if r15 && grapple_active && ((0x141..=0x145).any(|id| hooks::learn::read_within(id, 8))
+            || (r21 && (0x146..=0x149).any(|id| hooks::learn::read_within(id, 8)))) {
             k.r15_grapple_ms = now;
         }
         // Empty-hand grapple remains unchanged. V with a positively identified held melee
@@ -2673,6 +2677,24 @@ mod game {
         if !throw_down { k.r12_v_latched = false; }
         if throw_down && (carried || targeted_throw || context_attack) { k.r12_v_latched = true; }
         if context_attack { layers.push(String::from("context_attack")); }
+        // R21: never swap initiation into release or vice versa within a physical
+        // press. A context loss cancels the owned press until the key is released.
+        // Keep the prior context guards for carried items, UI and door prompts.
+        if r21 {
+            use crate::weapons::GrapplePress;
+            let fresh = held.iter().any(|&key| k.cfg.binds_in("grapple_press", key)
+                && !k.down.get(&key).copied().unwrap_or(false));
+            let held_press = held.iter().any(|&key| k.cfg.binds_in("grapple_press", key));
+            let eligible = ordinary_melee && hand_empty && !hand_changed && watch_interactions
+                && combat_context && !carry_hint && !carried && !carried_item
+                && !context_attack && !phone_here && !wheel_key && focus.is_some() && !pad_mode
+                && !layers.iter().any(|n| n == "radio") && !k.r12_v_latched;
+            let before = k.r21_grapple_press;
+            k.r21_grapple_press.step(held_press, fresh, eligible, grapple_active);
+            if before != k.r21_grapple_press {
+                k.log.line(&alloc::format!("R21 GRAPPLE PRESS: {:?} -> {:?}; active={grapple_active}; aim={aim}; eligible={eligible}", before, k.r21_grapple_press));
+            }
+        }
         // R16 changes only positively identified empty-hand attacks; other R15
         // contexts keep their previous timing and input routes.
         let unarmed_timing = r16 && hand_empty && ordinary_melee && timed_melee
@@ -2700,6 +2722,18 @@ mod game {
         if r12 && confirmed_firearm && watch_interactions && combat_context && !wheel_key && !phone_here && !carry_hint {
             layers.insert(0, String::from("firearm_strike"));
             if r15 && aim { layers.push(String::from("firearm_aim")); }
+        }
+        if r21 {
+            use crate::weapons::GrapplePress;
+            match k.r21_grapple_press {
+                GrapplePress::Initiate => {
+                    layers.push(String::from("grapple_press"));
+                    if aim { layers.push(String::from("grapple_press_lockon")); }
+                }
+                GrapplePress::Release => layers.push(String::from("grapple_timing")),
+                GrapplePress::Cancelled => layers.push(String::from("grapple_press_cancelled")),
+                GrapplePress::Idle => {}
+            }
         }
         // The world map, the lockpick minigames and the cue ball have sections of their own, as layers.
         for (on, n) in [(on_map, "map"), (lockpick, "minigame"), (pool_ball, "pool_ball"), (pool_cue, "pool_cue")] {
@@ -3212,7 +3246,9 @@ mod game {
                 && !k.down.get(c).copied().unwrap_or(false));
             if new_input {
                 let keys: Vec<String> = virt.iter().map(|&c| config::key_name(c)).collect();
-                if r20 && grapple_active {
+                if r21 && grapple_active {
+                    k.log.line(&alloc::format!("R21 GRAPPLE ROUTE: press={:?}; native={keys:?}", k.r21_grapple_press));
+                } else if r20 && grapple_active {
                     k.log.line(&alloc::format!("R20 GRAPPLE ROUTE: native={keys:?}"));
                 } else if r19 {
                     k.log.line(&alloc::format!("R19 INPUT ROUTE: gun={confirmed_firearm}; carried={carried_item}; empty={hand_empty}; adaptive={unarmed_adaptive}; native_defense={r18_guard}; door={context_attack}; grapple={grapple_active}; native={keys:?}"));
@@ -4413,6 +4449,7 @@ mod game {
                 r15_buffer: Default::default(),
                 r15_combat_ms: 0,
                 r15_grapple_ms: 0,
+                r21_grapple_press: Default::default(),
                 r18_heavy_start_hits: None,
                 r18_guard_since: None,
                 r18_guard_was: false,

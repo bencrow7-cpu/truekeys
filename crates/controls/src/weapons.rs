@@ -214,6 +214,55 @@ pub fn adaptive_heavy_release(pulse: (u16, u64, u64), now: u64, acknowledged: bo
         && now < pulse.2 && acknowledged && fresh_follow_up
 }
 
+/// One physical grapple press selects its route once, even if the game
+/// enters or leaves the grapple state before the key is released.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum GrapplePress {
+    #[default]
+    Idle,
+    Initiate,
+    Release,
+    Cancelled,
+}
+
+impl GrapplePress {
+    pub fn step(&mut self, held: bool, fresh: bool, eligible: bool, active: bool) {
+        if !held {
+            *self = Self::Idle;
+        } else if *self != Self::Idle && !eligible {
+            *self = Self::Cancelled;
+        } else if *self == Self::Idle && fresh && eligible {
+            *self = if active { Self::Release } else { Self::Initiate };
+        }
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn r21_grapple_press_cannot_switch_route_until_release() {
+    use GrapplePress::*;
+    let mut press = Idle;
+    press.step(true, true, true, false);
+    assert_eq!(press, Initiate);
+    press.step(true, false, true, true);
+    assert_eq!(press, Initiate);
+    press.step(false, false, true, true);
+    assert_eq!(press, Idle);
+    press.step(true, true, true, true);
+    assert_eq!(press, Release);
+    press.step(true, false, true, false);
+    assert_eq!(press, Release);
+    press.step(true, false, false, false);
+    assert_eq!(press, Cancelled);
+    press.step(true, false, true, false);
+    assert_eq!(press, Cancelled);
+    press.step(false, false, true, false);
+    assert_eq!(press, Idle);
+    press.step(true, true, false, false);
+    press.step(true, false, true, false);
+    assert_eq!(press, Idle); // do not steal a key pressed in another context
+}
+
 /// Only a sustained lock-on defense changes the native LT-family route.
 pub fn sustained_guard(since: &mut Option<u64>, active: bool, now: u64) -> bool {
     if !active { *since = None; return false; }

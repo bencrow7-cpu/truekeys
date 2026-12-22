@@ -1540,6 +1540,54 @@ WheelUp = SNIPER_ZOOM_IN_SECONDARY
     }
 
     #[test]
+    fn r21_native_grapple_press_routes_do_not_change_other_contexts() {
+        let ini = include_str!("../../../config/truekeys-custom-v1.5-candidate-r21.ini");
+        let (c, notes) = Config::parse(ini);
+        let (old, _) = Config::parse(include_str!("../../../config/truekeys-custom-v1.5-candidate-r20.ini"));
+        assert!(notes.is_empty(), "{notes:?}");
+        let code = |name| key_code(name).unwrap();
+        let active_chain = |cfg: &Config| {
+            let a = cfg.with_layer(cfg.chain("foot", true), "grapple_active");
+            let a = cfg.with_layer(a, "grapple_timing");
+            cfg.with_layer(a, "grapple_native")
+        };
+        let a = active_chain(&c);
+        let t = c.lookup(&a, code("Mouse1")).unwrap();
+        assert_eq!(t.len(), 2);
+        for alias in ["F23", "NumDiv"] {
+            assert!(t.iter().any(|x| !x.tap && !x.hold && !x.short && !x.toggle && matches!(x.what, What::Key(k) if k == code(alias))));
+        }
+        assert!(c.lookup(&a, code("N")).unwrap().is_empty());
+        assert!(c.lookup(&a, code("C")).unwrap().is_empty());
+        let initiating = c.with_layer(a.clone(), "grapple_press");
+        let targets = c.lookup(&initiating, code("V")).unwrap();
+        assert_eq!(targets.len(), 2);
+        assert!(targets.iter().any(|t| !t.tap && matches!(t.what, What::Key(k) if k == code("F12"))));
+        let release = c.with_layer(c.chain("foot", true), "grapple_timing");
+        assert!(c.lookup(&release, code("V")).unwrap().iter().any(|t| t.tap && matches!(&t.what, What::Action(a, _, _) if a == "MELEE_GRAPPLE_RELEASE")));
+        let cancelled = c.with_layer(initiating.clone(), "grapple_press_cancelled");
+        assert!(c.lookup(&cancelled, code("V")).unwrap().is_empty());
+        let lt = c.with_layer(initiating, "grapple_press_lockon");
+        for alias in ["Mouse2", "F4", "F11", "NumMul"] {
+            assert!(c.lookup(&lt, code("Mouse2")).unwrap().iter().any(|t| matches!(t.what, What::Key(k) if k == code(alias))));
+        }
+        for key in ["W", "A", "S", "D", "Space", "V", "Mouse2"] {
+            assert_eq!(alloc::format!("{:?}", c.lookup(&a, code(key))), alloc::format!("{:?}", old.lookup(&active_chain(&old), code(key))));
+        }
+        for section in ["unarmed_adaptive", "unarmed_defense", "unarmed_native_defense", "melee_timing", "firearm_aim", "dual_melee", "carried_aim", "carried_throw", "context_attack"] {
+            for key in ["Mouse1", "N", "Mouse2", "Space", "C", "V"] {
+                let a = c.with_layer(c.chain("foot", true), section);
+                let b = old.with_layer(old.chain("foot", true), section);
+                assert_eq!(alloc::format!("{:?}", c.lookup(&a, code(key))), alloc::format!("{:?}", old.lookup(&b, code(key))));
+            }
+        }
+        let remap = Config::parse(&ini.replace("V = key:V key:F12", "J = key:V key:F12")).0;
+        assert!(remap.binds_in("grapple_press", code("J")));
+        assert!(!remap.binds_in("grapple_press", code("V")));
+        assert!(remap.lookup(&remap.with_layer(active_chain(&remap), "grapple_press"), code("J")).unwrap().iter().any(|t| matches!(t.what, What::Key(k) if k == code("F12"))));
+    }
+
+    #[test]
     fn r20_native_grapple_only_changes_grapple_attacks_and_turn() {
         let ini = include_str!("../../../config/truekeys-custom-v1.5-candidate-r20.ini");
         let old_ini = include_str!("../../../config/truekeys-custom-v1.5-candidate-r19.ini");
