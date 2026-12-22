@@ -2204,7 +2204,8 @@ mod game {
         let r14 = r13 && k.cfg.has_section("combat_intent");
         let r15 = r14 && k.cfg.has_section("grapple_timing");
         let r16 = r15 && k.cfg.has_section("unarmed_timing") && k.cfg.has_section("unarmed_defense");
-        let r18 = r16 && k.cfg.has_section("unarmed_adaptive") && k.cfg.has_section("unarmed_guard");
+        let r19 = r16 && k.cfg.has_section("unarmed_adaptive") && k.cfg.has_section("unarmed_native_defense");
+        let r18 = r16 && k.cfg.has_section("unarmed_adaptive") && (r19 || k.cfg.has_section("unarmed_guard"));
         hooks::learn::set_tracking(hooks::learn::GRAPPLE_POSITION_READS, r15 && watch_interactions);
         hooks::learn::set_tracking(hooks::learn::GRAPPLE_READS, r13 && watch_interactions);
         let carry_v2 = r9 || r10;
@@ -2682,11 +2683,15 @@ mod game {
             unarmed_adaptive && unarmed_defense && !hand_changed, now);
         if r18_guard != k.r18_guard_was {
             k.r18_guard_was = r18_guard;
-            k.log.line(if r18_guard { "R18 GUARD: native NPC lock-on + strafe" } else { "R18 GUARD: normal defense route restored" });
+            k.log.line(if r19 {
+                if r18_guard { "R19 DEFENSE: native AIM + contextual LT + NPC lock-on + native melee strafe" }
+                else { "R19 DEFENSE: normal route restored" }
+            } else if r18_guard { "R18 GUARD: native NPC lock-on + strafe" }
+            else { "R18 GUARD: normal defense route restored" });
         }
         if unarmed_timing { layers.push(String::from(if unarmed_adaptive { "unarmed_adaptive" } else { "unarmed_timing" })); }
         if unarmed_defense { layers.push(String::from("unarmed_defense")); }
-        if r18_guard { layers.push(String::from("unarmed_guard")); }
+        if r18_guard { layers.push(String::from(if r19 { "unarmed_native_defense" } else { "unarmed_guard" })); }
         if r12 && k.r12_v_latched && !(carried || targeted_throw || context_attack) {
             layers.push(String::from("throw_release"));
         }
@@ -3201,11 +3206,13 @@ mod game {
         virt.dedup();
         if r6 && state == "foot" && k.cfg.log {
             let attack_key = k.cfg.keybind.iter().find(|(a, _)| a == "ATTACK").map(|(_, c)| *c);
-            let new_input = held.iter().any(|c| (Some(*c) == attack_key || Some(*c) == k.cfg.aim_key || (r12 && throw_down && k.cfg.binds_in("carried_aim", *c)))
+            let new_input = held.iter().any(|c| (Some(*c) == attack_key || Some(*c) == k.cfg.aim_key || (r12 && throw_down && k.cfg.binds_in("carried_aim", *c)) || (r19 && unarmed_timing && (k.cfg.binds_in("unarmed_adaptive", *c) || k.cfg.binds_in("melee_defense", *c))))
                 && !k.down.get(c).copied().unwrap_or(false));
             if new_input {
                 let keys: Vec<String> = virt.iter().map(|&c| config::key_name(c)).collect();
-                if r18 {
+                if r19 {
+                    k.log.line(&alloc::format!("R19 INPUT ROUTE: gun={confirmed_firearm}; carried={carried_item}; empty={hand_empty}; adaptive={unarmed_adaptive}; native_defense={r18_guard}; door={context_attack}; grapple={grapple_active}; native={keys:?}"));
+                } else if r18 {
                     k.log.line(&alloc::format!("R18 INPUT ROUTE: gun={confirmed_firearm}; carried={carried_item}; empty={hand_empty}; adaptive={unarmed_adaptive}; guard={r18_guard}; door={context_attack}; grapple={grapple_active}; native={keys:?}"));
                 } else if r16 {
                     k.log.line(&alloc::format!("R16 INPUT ROUTE: gun={confirmed_firearm}; carried={carried_item}; unarmed={unarmed_timing}; unarmed_defense={unarmed_defense}; door={context_attack}; grapple={grapple_active}; native={keys:?}"));
@@ -3267,7 +3274,7 @@ mod game {
             let context_lt = k.cfg.keybind.iter().find(|(a, _)| a == "CONTEXT_LT").map(|(_, c)| *c);
             let native_aim = k.cfg.keybind.iter().find(|(a, _)| a == "AIM").map(|(_, c)| *c);
             let early_release = |c| carry_order && (Some(c) == carry_attack || Some(c) == carry_lock
-                || (unarmed_defense && Some(c) == context_lt) || (r18_guard && Some(c) == native_aim));
+                || (unarmed_defense && Some(c) == context_lt) || (r18_guard && !r19 && Some(c) == native_aim));
             unsafe {
                 for &c in &k.virt_down {
                     if early_release(c) && !virt.contains(&c) {

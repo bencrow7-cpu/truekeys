@@ -212,7 +212,8 @@ pub fn key_for(cfg: &Config, state: &str, pad: Pad, name: &str) -> Option<u16> {
 /// physical key sends them: e.g. [native] F5 = VEH_HEADLIGHT_NEXT, [vehicle] Y = key:F5.
 /// Do not show those aliases as physical F-keys, but keep a genuinely direct F-key binding.
 fn function_alias(cfg: &Config, code: u16) -> bool {
-    (cfg.has_section("grapple_timing") && cfg.keybind.iter().any(|(a, k)| a == "MELEE_GRAPPLE_ATTACK" && *k == code))
+    (cfg.has_section("unarmed_native_defense") && cfg.keybind.iter().any(|(a, k)| a == "MELEE_STRAFE" && *k == code))
+        || (cfg.has_section("grapple_timing") && cfg.keybind.iter().any(|(a, k)| a == "MELEE_GRAPPLE_ATTACK" && *k == code))
         || (0x7C..=0x87).contains(&code)
         || ((0x70..=0x7B).contains(&code) && cfg.sections.iter().any(|s| {
             s.binds.iter().any(|(physical, targets)| *physical != code
@@ -483,6 +484,18 @@ mod tests {
     }
 
     use super::*;
+
+    #[test]
+    fn r19_native_strafe_prompt_follows_physical_aim_key() {
+        use crate::config::key_code;
+        let ini = include_str!("../../../config/truekeys-custom-v1.5-candidate-r19.ini");
+        let (cfg, notes) = Config::parse(ini);
+        assert!(notes.is_empty(), "{notes:?}");
+        assert_eq!(layer_key_for_action(&cfg, &["unarmed_native_defense"], "MELEE_STRAFE"), key_code("Mouse2"));
+        let remap = Config::parse(&ini.replace("Mouse2 = key:Mouse2 key:F4 key:F11 key:NumMul", "J = key:Mouse2 key:F4 key:F11 key:NumMul")).0;
+        assert_eq!(layer_key_for_action(&remap, &["unarmed_native_defense"], "MELEE_STRAFE"), key_code("J"));
+        assert_eq!(layer_key_for_action(&cfg, &["unarmed_adaptive"], "MELEE_ATTACK_HEAVY"), key_code("N"));
+    }
 
     #[test]
     fn r18_adaptive_heavy_prompt_follows_configured_key() {

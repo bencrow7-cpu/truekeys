@@ -1540,6 +1540,50 @@ WheelUp = SNIPER_ZOOM_IN_SECONDARY
     }
 
     #[test]
+    fn r19_preserves_attacks_and_quick_dodge_with_native_sustained_defense() {
+        let ini = include_str!("../../../config/truekeys-custom-v1.5-candidate-r19.ini");
+        let (c, notes) = Config::parse(ini);
+        assert!(notes.is_empty(), "{notes:?}");
+        assert!(!c.has_section("unarmed_guard"));
+        let code = |name| key_code(name).unwrap();
+        let chain = c.with_layer(c.chain("foot", true), "unarmed_adaptive");
+        for (key, duration) in [("Mouse1", 100), ("N", 500)] {
+            let t = c.lookup(&chain, code(key)).unwrap();
+            assert_eq!(t.len(), 1);
+            assert!(t[0].tap && t[0].window == (0,duration) && matches!(t[0].what, What::Key(k) if k == code("F23")));
+        }
+        let dodge = c.with_layer(chain, "unarmed_defense");
+        let mouse = c.lookup(&dodge, code("Mouse2")).unwrap();
+        assert_eq!(mouse.len(), 2);
+        assert!(mouse.iter().any(|t| matches!(t.what, What::Key(k) if k == code("F4"))));
+        assert!(mouse.iter().any(|t| matches!(&t.what, What::Action(a, _, _) if a == "MELEE_STRAFE")));
+        let block = c.with_layer(dodge, "unarmed_native_defense");
+        let mouse = c.lookup(&block, code("Mouse2")).unwrap();
+        assert_eq!(mouse.len(), 4);
+        for (action, key) in [("AIM", "F4"), ("INTERACT_LOCKON", "F11"), ("CONTEXT_LT", "Mouse2"), ("MELEE_STRAFE", "NumMul")] {
+            let alias = code(key);
+            assert!(mouse.iter().any(|t| matches!(t.what, What::Key(k) if k == alias)));
+            assert!(c.keybind.iter().any(|(a, k)| a == action && *k == alias));
+        }
+        let space = c.lookup(&block, code("Space")).unwrap();
+        assert_eq!(space.len(), 2);
+        for key in ["Space", "F8"] {
+            assert!(space.iter().any(|t| matches!(t.what, What::Key(k) if k == code(key))));
+        }
+        for (section, duration) in [("melee_timing", 1000), ("dual_melee", 1000), ("grapple_timing", 450)] {
+            let chain = c.with_layer(c.chain("foot", true), section);
+            assert_eq!(c.lookup(&chain, code("N")).unwrap()[0].window, (0,duration));
+        }
+        let gun = c.with_layer(c.chain("foot", true), "firearm_aim");
+        assert!(matches!(c.lookup(&gun, code("N")).unwrap()[0].what, What::Key(k) if k == code("F19")));
+        assert!(matches!(c.lookup(&gun, code("Mouse2")).unwrap()[0].what, What::Key(k) if k == code("F4")));
+        let remap = Config::parse(&ini.replace("Space = key:F8 key:Space", "J = key:F8 key:Space")).0;
+        assert!(remap.binds_in("melee_defense", code("J")));
+        assert!(remap.binds_in("unarmed_native_defense", code("J")));
+        assert!(!remap.binds_in("unarmed_native_defense", code("Space")));
+    }
+
+    #[test]
     fn r18_restores_native_pulses_and_changes_guard_only() {
         let ini = include_str!("../../../config/truekeys-custom-v1.5-candidate-r18.ini");
         let (c, notes) = Config::parse(ini);
