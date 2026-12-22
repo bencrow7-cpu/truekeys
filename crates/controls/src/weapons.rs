@@ -197,6 +197,32 @@ fn r16_attack_buffer_expires_and_never_replays_late() {
     assert_eq!(b.take_at(2040), None);
 }
 
+/// R17: immediate initiation except an already-down alias needs a release frame.
+pub fn immediate_attack_pulse(key: u16, now: u64, duration: u64, already_down: bool) -> (u16, u64, u64) {
+    let on = now.saturating_add(u64::from(already_down));
+    (key, on, on.saturating_add(duration))
+}
+
+/// Short Space taps keep the existing dodge route. Only a continuous hold
+/// removes firearm-style aim, and leaving the context clears the timer.
+pub fn sustained_block(since: &mut Option<u64>, active: bool, now: u64) -> bool {
+    if !active { *since = None; return false; }
+    now.saturating_sub(*since.get_or_insert(now)) >= 180
+}
+
+#[cfg(test)]
+#[test]
+fn r17_immediate_input_and_block_threshold() {
+    assert_eq!(immediate_attack_pulse(9, 1000, 100, false), (9, 1000, 1100));
+    assert_eq!(immediate_attack_pulse(9, 1050, 100, true), (9, 1051, 1151));
+    let mut start = None;
+    assert!(!sustained_block(&mut start, true, 1000));
+    assert!(!sustained_block(&mut start, true, 1179));
+    assert!(sustained_block(&mut start, true, 1180));
+    assert!(!sustained_block(&mut start, false, 1200));
+    assert!(!sustained_block(&mut start, true, 1250));
+}
+
 static BASE: AtomicUsize = AtomicUsize::new(0);
 static INSTALLED: AtomicBool = AtomicBool::new(false);
 static IN_OUR_CALL: AtomicBool = AtomicBool::new(false);

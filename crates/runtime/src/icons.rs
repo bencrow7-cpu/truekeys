@@ -317,6 +317,13 @@ pub fn layer_key_for_action(cfg: &Config, layers: &[&str], action: &str) -> Opti
             }
         }
     }
+    if layers.contains(&"unarmed_immediate") && action == "MELEE_ATTACK_HEAVY" {
+        if let Some((key, _)) = cfg.sections.iter().find(|s| s.name == "unarmed_immediate")
+            .and_then(|s| s.binds.iter().find(|(_, targets)| targets.iter().any(|t|
+                matches!(&t.what, What::Action(a, _, _) if a == action)))) {
+            return Some(*key);
+        }
+    }
     if layers.contains(&"unarmed_timing") && action == "MELEE_ATTACK_HEAVY" {
         if let Some(section) = cfg.sections.iter().find(|s| s.name == "unarmed_timing") {
             if let Some((key, _)) = section.binds.iter().flat_map(|(key, ts)|
@@ -482,6 +489,17 @@ mod tests {
     }
 
     use super::*;
+
+    #[test]
+    fn r17_heavy_prompt_follows_explicit_action() {
+        use crate::config::key_code;
+        let ini = include_str!("../../../config/truekeys-custom-v1.5-candidate-r17.ini");
+        let (cfg, notes) = Config::parse(ini);
+        assert!(notes.is_empty(), "{notes:?}");
+        assert_eq!(layer_key_for_action(&cfg, &["unarmed_immediate"], "MELEE_ATTACK_HEAVY"), key_code("N"));
+        let remap = Config::parse(&ini.replace("N = tap(0-100):key:F23 MELEE_ATTACK_HEAVY", "J = tap(0-100):key:F23 MELEE_ATTACK_HEAVY")).0;
+        assert_eq!(layer_key_for_action(&remap, &["unarmed_immediate"], "MELEE_ATTACK_HEAVY"), key_code("J"));
+    }
 
     #[test]
     fn r16_unarmed_heavy_prompt_follows_configured_key() {
