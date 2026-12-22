@@ -317,6 +317,14 @@ pub fn layer_key_for_action(cfg: &Config, layers: &[&str], action: &str) -> Opti
             }
         }
     }
+    if layers.contains(&"unarmed_timing") && action == "MELEE_ATTACK_HEAVY" {
+        if let Some(section) = cfg.sections.iter().find(|s| s.name == "unarmed_timing") {
+            if let Some((key, _)) = section.binds.iter().flat_map(|(key, ts)|
+                ts.iter().filter(|t| t.tap).map(move |t| (*key, t.window.1))).max_by_key(|(_, ms)| *ms) {
+                return Some(key);
+            }
+        }
+    }
     if cfg.has_section("grapple_timing") && layers.contains(&"grapple_timing")
         && action == "MELEE_GRAPPLE_ATTACK_HEAVY" {
         if let Some(section) = cfg.sections.iter().find(|s| s.name == "grapple_timing") {
@@ -474,6 +482,17 @@ mod tests {
     }
 
     use super::*;
+
+    #[test]
+    fn r16_unarmed_heavy_prompt_follows_configured_key() {
+        use crate::config::key_code;
+        let ini = include_str!("../../../config/truekeys-custom-v1.5-candidate-r16.ini");
+        let (cfg, notes) = Config::parse(ini);
+        assert!(notes.is_empty(), "{notes:?}");
+        assert_eq!(layer_key_for_action(&cfg, &["unarmed_timing"], "MELEE_ATTACK_HEAVY"), key_code("N"));
+        let remap = Config::parse(&ini.replace("N = tap(0-500):key:F23", "J = tap(0-500):key:F23")).0;
+        assert_eq!(layer_key_for_action(&remap, &["unarmed_timing"], "MELEE_ATTACK_HEAVY"), key_code("J"));
+    }
 
     #[test]
     fn r15_contextual_button_builder_uses_door_key_only_in_context() {

@@ -1540,6 +1540,36 @@ WheelUp = SNIPER_ZOOM_IN_SECONDARY
     }
 
     #[test]
+    fn r16_unarmed_only_timing_and_defense_preserve_other_routes() {
+        let ini = include_str!("../../../config/truekeys-custom-v1.5-candidate-r16.ini");
+        let (c, notes) = Config::parse(ini);
+        assert!(notes.is_empty(), "{notes:?}");
+        let code = |name| key_code(name).unwrap();
+        let aim = c.chain("foot", true);
+        let unarmed = c.with_layer(aim.clone(), "unarmed_timing");
+        assert_eq!(c.lookup(&unarmed, code("N")).unwrap()[0].window, (0,500));
+        assert_eq!(c.lookup(&unarmed, code("Mouse1")).unwrap()[0].window, (0,100));
+        let defend = c.with_layer(unarmed, "unarmed_defense");
+        let mouse = c.lookup(&defend, code("Mouse2")).unwrap();
+        assert_eq!(mouse.len(), 2);
+        assert!(mouse.iter().any(|t| matches!(t.what, What::Key(k) if k == code("F4"))));
+        assert!(!mouse.iter().any(|t| matches!(t.what, What::Key(k) if k == code("F11") || k == code("Mouse2"))));
+        assert!(mouse.iter().any(|t| matches!(&t.what, What::Action(a, _, _) if a == "MELEE_STRAFE")));
+        assert!(c.lookup(&defend, code("Space")).unwrap().iter().any(|t| matches!(t.what, What::Key(k) if k == code("F8"))));
+        assert!(!c.lookup(&defend, code("Space")).unwrap().iter().any(|t| matches!(t.what, What::Key(k) if k == code("F1"))));
+        for (section, duration) in [("melee_timing", 1000), ("dual_melee", 1000), ("grapple_timing", 450)] {
+            let chain = c.with_layer(aim.clone(), section);
+            assert_eq!(c.lookup(&chain, code("N")).unwrap()[0].window, (0,duration));
+        }
+        let gun = c.with_layer(aim, "firearm_aim");
+        assert!(matches!(c.lookup(&gun, code("N")).unwrap()[0].what, What::Key(k) if k == code("F19")));
+        assert!(matches!(c.lookup(&gun, code("Mouse2")).unwrap()[0].what, What::Key(k) if k == code("F4")));
+        let remap = Config::parse(&ini.replace("N = tap(0-500):key:F23", "J = tap(0-500):key:F23")).0;
+        let chain = remap.with_layer(remap.chain("foot", false), "unarmed_timing");
+        assert_eq!(remap.lookup(&chain, code("J")).unwrap()[0].window, (0,500));
+    }
+
+    #[test]
     fn r15_isolates_grapple_and_firearm_routes() {
         let ini = include_str!("../../../config/truekeys-custom-v1.5-candidate-r15.ini");
         let (c, notes) = Config::parse(ini);

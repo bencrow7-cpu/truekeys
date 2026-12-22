@@ -132,7 +132,7 @@ impl CarriedAim {
 #[derive(Default)]
 pub struct AttackBuffer {
     scope: u8,
-    pending: Option<(u16, u64)>,
+    pending: Option<(u16, u64, u64)>,
 }
 
 impl AttackBuffer {
@@ -143,11 +143,19 @@ impl AttackBuffer {
         changed
     }
     pub fn offer(&mut self, key: u16, duration: u64) -> bool {
+        self.offer_recent(key, duration, 0, u64::MAX)
+    }
+    /// R16 only: never keep a follow-up beyond the input latency deadline.
+    pub fn offer_recent(&mut self, key: u16, duration: u64, now: u64, max_wait: u64) -> bool {
+        if self.pending.is_some_and(|(_, _, deadline)| now > deadline) { self.pending = None; }
         if self.scope == 0 || self.pending.is_some() { return false; }
-        self.pending = Some((key, duration));
+        self.pending = Some((key, duration, now.saturating_add(max_wait)));
         true
     }
-    pub fn take(&mut self) -> Option<(u16, u64)> { self.pending.take() }
+    pub fn take(&mut self) -> Option<(u16, u64)> { self.take_at(0) }
+    pub fn take_at(&mut self, start: u64) -> Option<(u16, u64)> {
+        self.pending.take().and_then(|(key, duration, deadline)| (start <= deadline).then_some((key, duration)))
+    }
 }
 
 #[cfg(test)]
@@ -169,6 +177,24 @@ fn r15_attack_buffer_is_bounded_and_context_scoped() {
     assert_eq!(b.take(), None);
     assert!(b.sync(0, false));
     assert!(!b.offer(10, 100));
+}
+
+#[cfg(test)]
+#[test]
+fn r16_attack_buffer_expires_and_never_replays_late() {
+    let mut b = AttackBuffer::default();
+    b.sync(5, false);
+    assert!(b.offer_recent(9, 500, 1000, 200));
+    assert_eq!(b.take_at(1201), None);
+    assert!(b.offer_recent(9, 500, 1300, 200));
+    assert!(!b.offer_recent(10, 100, 1400, 200));
+    assert_eq!(b.take_at(1500), Some((9, 500)));
+    assert!(b.offer_recent(9, 500, 1600, 200));
+    assert!(b.offer_recent(10, 100, 1801, 200));
+    assert_eq!(b.take_at(1900), Some((10, 100)));
+    assert!(b.offer_recent(9, 500, 2000, 200));
+    b.sync(6, false);
+    assert_eq!(b.take_at(2040), None);
 }
 
 static BASE: AtomicUsize = AtomicUsize::new(0);
