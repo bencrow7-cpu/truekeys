@@ -502,7 +502,7 @@ mod tests {
         let (cfg, notes) = Config::parse(ini);
         assert!(notes.is_empty(), "{notes:?}");
         let layers = ["melee_timing", "grapple_active", "grapple_timing", "grapple_native"];
-        let remap = Config::parse(&ini.replace("Mouse1 = key:F23\nN =", "J = key:F23\nN =")).0;
+        let remap = Config::parse(&ini.replace("\r\n", "\n").replace("Mouse1 = key:F23\nN =", "J = key:F23\nN =")).0;
         for a in ["MELEE_GRAPPLE_ATTACK", "MELEE_GRAPPLE_ATTACK_LIGHT", "MELEE_GRAPPLE_ATTACK_HEAVY", "MELEE_GRAPPLE_ATTACK_HOLD_ON"] {
             assert_eq!(layer_key_for_action(&cfg, &layers, a), key_code("Mouse1"));
             assert_eq!(layer_key_for_action(&remap, &layers, a), key_code("J"));
