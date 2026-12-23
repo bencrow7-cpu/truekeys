@@ -212,7 +212,8 @@ pub fn key_for(cfg: &Config, state: &str, pad: Pad, name: &str) -> Option<u16> {
 /// physical key sends them: e.g. [native] F5 = VEH_HEADLIGHT_NEXT, [vehicle] Y = key:F5.
 /// Do not show those aliases as physical F-keys, but keep a genuinely direct F-key binding.
 fn function_alias(cfg: &Config, code: u16) -> bool {
-    cfg.isolated_throw_cancel().is_some_and(|(_, alias)| alias == code)
+    (cfg.has_section("r27_drop") && cfg.keybind.iter().any(|(a,k)| a == "DROP_WEAPON" && *k == code))
+        || cfg.isolated_throw_cancel().is_some_and(|(_, alias)| alias == code)
         || (cfg.has_section("unarmed_native_defense") && cfg.keybind.iter().any(|(a, k)| a == "MELEE_STRAFE" && *k == code))
         || (cfg.has_section("grapple_timing") && cfg.keybind.iter().any(|(a, k)| a == "MELEE_GRAPPLE_ATTACK" && *k == code))
         || (0x7C..=0x87).contains(&code)
@@ -227,6 +228,16 @@ fn function_alias(cfg: &Config, code: u16) -> bool {
 /// the key that presses that one when it is a function-key alias. None for an axis (a key pushes it the
 /// other way too): those keep the stick picture.
 pub fn key_for_action(cfg: &Config, state: &str, action: &str) -> Option<u16> {
+    if action == "DROP_WEAPON" && state == "foot" && cfg.has_section("r27_drop") {
+        let layer = cfg.with_layer(Vec::new(), "r27_drop");
+        if let Some(alias) = cfg.keybind.iter().find(|(a, _)| a == "DROP_WEAPON").map(|(_, c)| *c) {
+            if let Some(section) = layer.first().and_then(|i| cfg.sections.get(*i)) {
+                if let Some((key, _)) = section.binds.iter().find(|(_, targets)| targets.iter().any(|t| matches!(t.what, What::Key(c) if c == alias))) {
+                    return Some(*key);
+                }
+            }
+        }
+    }
     if action == "THROW_CANCEL" && state == "foot" {
         if let Some((key, _)) = cfg.isolated_throw_cancel() { return Some(key); }
     }

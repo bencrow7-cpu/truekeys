@@ -1560,6 +1560,42 @@ WheelUp = SNIPER_ZOOM_IN_SECONDARY
     }
 
     #[test]
+    fn r27_armed_routes_preserve_release_throw_and_guard_baselines() {
+        let ini = include_str!("../../../config/truekeys-custom-v1.5-candidate-r27.ini");
+        let old = include_str!("../../../config/truekeys-custom-v1.5-candidate-r26.ini");
+        let (c, notes) = Config::parse(ini);
+        assert!(notes.is_empty(), "{notes:?}");
+        let (old, _) = Config::parse(old);
+        let code = |n| key_code(n).unwrap();
+        assert_eq!(c.release_throw_binding(), old.release_throw_binding());
+        assert!(c.isolated_throw_cancel().is_none());
+        assert!(!c.keybind.iter().any(|(a, _)| a == "THROW_CANCEL"));
+        assert!(c.keybind.iter().any(|(a, k)| a == "DUCK" && *k == code("C")));
+        assert!(c.keybind.iter().any(|(a, k)| a == "DROP_WEAPON" && *k == code("NumSub")));
+        assert!(c.keybind.iter().any(|(a, k)| a == "ID_2AB" && *k == code("T")));
+        for name in ["release_throw_ready", "release_throw_hold", "r26_throw_recovery",
+            "unarmed_adaptive", "unarmed_defense", "unarmed_native_defense", "grapple_native",
+            "grapple_active_lockon", "firearm_aim", "firearm_strike"] {
+            let current = &c.sections[c.index(name).unwrap()];
+            let previous = &old.sections[old.index(name).unwrap()];
+            assert_eq!(alloc::format!("{:?}", current.binds), alloc::format!("{:?}", previous.binds), "{name}");
+        }
+        let chain = c.with_layer(c.chain("foot", true), "r27_weapon_attack");
+        for key in ["Mouse1", "N"] {
+            let t = c.lookup(&chain, code(key)).unwrap();
+            assert!(t[0].tap && matches!(t[0].what, What::Key(k) if k == code("F23")));
+        }
+        let chain = c.with_layer(chain, "r27_weapon_lock");
+        let aim = c.lookup(&chain, code("Mouse2")).unwrap();
+        assert!(!aim.iter().any(|t| matches!(t.what, What::Key(k) if k == code("F4") || k == code("F11"))));
+        let chain = c.with_layer(chain, "r26_throw_recovery");
+        assert!(c.lookup(&chain, code("Mouse1")).unwrap().is_empty());
+        let chain = c.with_layer(c.chain("foot", false), "r27_drop");
+        let drop = c.lookup(&chain, code("T")).unwrap();
+        assert!(drop[0].hold && matches!(drop[0].what, What::Key(k) if k == code("NumSub")));
+    }
+
+    #[test]
     fn r26_only_adds_contextual_layers_and_moves_cancel_to_an_isolated_alias() {
         let ini = include_str!("../../../config/truekeys-custom-v1.5-candidate-r26.ini");
         let old = include_str!("../../../config/truekeys-custom-v1.5-candidate-r25.ini");

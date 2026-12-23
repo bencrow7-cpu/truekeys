@@ -90,6 +90,7 @@ impl Hints {
                 if cfg.has_section("melee_timing") { add("melee_timing"); }
             }
             if cfg.has_section("combat_intent") && label == "SHOVE" { add("melee"); }
+            if cfg.has_section("r27_drop") && label == "DROP_WEAPON" { add("r27_drop"); }
             // R8 watches the actual carried-item and throw-cancel prompts, even
             // if the configured disposal key has no melee alias to protect.
             if cfg.has_section("carried_aim") && matches!(label.as_str(), "ID_2AB" | "THROW_CANCEL") {
@@ -164,6 +165,10 @@ impl Hints {
     /// implies a carried object. Both prompts can be refreshed by visible widgets.
     pub fn carried_hint(&self, now: u64) -> bool {
         self.0.lock().iter().any(|h| h.source == "carried_aim" && fresh(h.seen, now))
+    }
+
+    pub fn weapon_drop_hint(&self, now: u64) -> bool {
+        self.0.lock().iter().any(|h| h.source == "r27_drop" && fresh(h.seen, now))
     }
 
     // ATTACK is shared by contextual actions; only the caller's positively known
