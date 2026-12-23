@@ -108,6 +108,24 @@ impl CloseRange {
     }
 }
 
+/// Carried hints are not proof that a melee weapon or grenade is a consumable.
+pub fn native_carried_route(class: CloseRange, positive_carry: bool) -> bool {
+    positive_carry && matches!(class, CloseRange::Other | CloseRange::ObservedThrowable)
+}
+
+#[cfg(test)]
+#[test]
+fn r30_native_carried_route_never_steals_melee_or_grenades() {
+    for class in [CloseRange::Other, CloseRange::ObservedThrowable] {
+        assert!(native_carried_route(class, true));
+        assert!(!native_carried_route(class, false));
+    }
+    for class in [CloseRange::Melee, CloseRange::ThrowableMelee, CloseRange::DedicatedThrowable] {
+        assert!(!native_carried_route(class, true));
+        assert!(!native_carried_route(class, false));
+    }
+}
+
 /// R8: retain positive carried-item prompt evidence for one aim session and
 /// one attack press; never carry it into a different hand, UI or aim session.
 #[derive(Default)]

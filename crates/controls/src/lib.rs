@@ -2228,6 +2228,8 @@ mod game {
             && k.cfg.has_section("r26_weapon_guard"));
         let r28 = ["r28_armed_neutral", "r28_armed_defense", "r28_dedicated", "r28_dedicated_aim"]
             .iter().all(|n| k.cfg.has_section(n));
+        let r30 = r28 && ["r30_carried_native", "r30_carried_throw", "r30_armed_guard"]
+            .iter().all(|n| k.cfg.has_section(n));
         let r27 = r25 && ["r26_throw_recovery", "r27_weapon_attack", "r27_weapon_lock",
             "r27_weapon_dodge", "r27_weapon_guard"].iter().all(|n| k.cfg.has_section(n))
             && (r28 || k.cfg.has_section("r27_drop"));
@@ -2568,6 +2570,10 @@ mod game {
         // R14 uses the known knife's pure AIM route for positively identified carried items.
         let carried_item = carry_context && (hinted_carry || observed);
         let carried = carried_item && aim;
+        // R30: only positively observed/hinted carried consumables/misc props.
+        // A melee weapon or dedicated throwable must keep its confirmed route.
+        let r30_carry = r30 && crate::weapons::native_carried_route(close_range, carried_item)
+            && focus.is_some() && !pad_mode;
         let melee = state == "foot" && close_range.melee_layer(gun, aim)
             && !wheel_key && !phone_here && k.cfg.has_section("melee") && !carried;
         let combat = melee && confirmed_combat && k.cfg.has_section("melee_combat") && combat_context;
@@ -2589,7 +2595,7 @@ mod game {
             && !carried_item && !carry_hint && !confirmed_firearm && watch_interactions
             && combat_context && !phone_here && !wheel_key;
         let r27_weapon = r27 && k.hand_raw.is_some_and(|h| h.is_some()) && !confirmed_firearm && watch_interactions && combat_context
-            && !phone_here && !wheel_key && !carry_hint
+            && !phone_here && !wheel_key && !carry_hint && !r30_carry
             && matches!(close_range, crate::weapons::CloseRange::Melee | crate::weapons::CloseRange::ThrowableMelee | crate::weapons::CloseRange::ObservedThrowable)
             && now.saturating_sub(k.wheel_key_ms) >= 300;
         let heavy_melee = r9 && watch_interactions && combat_context && !confirmed_firearm
@@ -2794,7 +2800,7 @@ mod game {
             && now.saturating_sub(k.wheel_key_ms) >= 300;
         let r26_aim_live = r26_foot_live && aim && !confirmed_firearm;
         let r26_cancel_held = r26_cancel_binding.is_some_and(|(key, _)| held.contains(&key));
-        let r25_selected = r25 && aim && (targeted_throw || carried);
+        let r25_selected = r25 && aim && (targeted_throw || carried) && !r30_carry;
         let r25_ready = r25_selected && carry_context
             && !confirmed_firearm && !grapple_active && !context_attack && focus.is_some()
             && !pad_mode && now.saturating_sub(k.wheel_key_ms) >= 300
@@ -2858,6 +2864,11 @@ mod game {
                 layers.push(String::from("r28_armed_neutral"));
             }
             if r27_defense { layers.push(String::from("r28_armed_defense")); }
+            // R29's short dodge stays unchanged. The R19 hold threshold/complete
+            // native LT-family route is tried only for sustained armed guard.
+            let r30_guard = r30 && crate::weapons::sustained_guard(&mut k.r26_guard_since,
+                r27_defense && !hand_changed, now);
+            if r30_guard { layers.push(String::from("r30_armed_guard")); }
         } else {
             if r27_defense { layers.push(String::from("r27_weapon_dodge")); }
             if r27_guard { layers.push(String::from("r27_weapon_guard")); }
@@ -2878,6 +2889,11 @@ mod game {
             && focus.is_some() && !pad_mode {
             layers.push(String::from("r28_dedicated"));
             if aim { layers.push(String::from("r28_dedicated_aim")); }
+        }
+        // Native carried-object route is final among combat layers. The native
+        // attack is driven by the actual press, never R25's release pulse.
+        if r30_carry && aim && r26_foot_live && !k.r26_session.recovery {
+            layers.push(String::from(if throw_down { "r30_carried_throw" } else { "r30_carried_native" }));
         }
         // The world map, the lockpick minigames and the cue ball have sections of their own, as layers.
         for (on, n) in [(on_map, "map"), (lockpick, "minigame"), (pool_ball, "pool_ball"), (pool_cue, "pool_cue")] {

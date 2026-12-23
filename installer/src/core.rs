@@ -190,6 +190,22 @@ fn backup_name(path: &Path) -> PathBuf {
         .expect("some n is free")
 }
 
+/// Candidate installations are exact replacements. Retain the old user file
+/// locally as a backup, never as a merged active candidate.
+fn install_candidate_ini(path: &Path, expected: &str) -> std::io::Result<Option<PathBuf>> {
+    let backup = if path.is_file() {
+        if fs::read(path)? == expected.as_bytes() { return Ok(None); }
+        let backup = backup_name(path);
+        fs::copy(path, &backup)?;
+        Some(backup)
+    } else { None };
+    write_file(path, expected.as_bytes())?;
+    if fs::read(path)? != expected.as_bytes() {
+        return Err(std::io::Error::other("candidate INI differs from packaged default"));
+    }
+    Ok(backup)
+}
+
 /// Puts the stand-in for PengVIn in, and switches PengVIn's own keyboard mode off.
 #[cfg(not(windows))]
 fn install_pengvin(dir: &Path, st: &Status, config: Option<&Path>, log: &mut Vec<String>) -> Result<(), String> {
@@ -285,7 +301,13 @@ pub fn install(dir: &Path, on_pengvin: Option<bool>, on_vodka: Option<bool>, con
     write_file(&dir.join(LIBRARY), payload::LIBRARY).map_err(|e| err("writing the icon library", e))?;
     log.push(format!("wrote the key icons ({LIBRARY})"));
     let ini_path = dir.join(INI);
-    if !ini_path.is_file() {
+    if payload::CANDIDATE_BUILD {
+        let backup = install_candidate_ini(&ini_path, payload::INI).map_err(|e| err("installing exact candidate INI", e))?;
+        log.push(format!("installed and verified exact candidate bindings ({INI})"));
+        if let Some(backup) = backup {
+            log.push(format!("previous bindings backed up to {}", file_name(&backup)));
+        }
+    } else if !ini_path.is_file() {
         write_file(&ini_path, payload::INI.as_bytes()).map_err(|e| err("writing truekeys.ini", e))?;
         log.push(format!("wrote the default bindings ({INI})"));
     } else {
@@ -316,7 +338,7 @@ pub fn install(dir: &Path, on_pengvin: Option<bool>, on_vodka: Option<bool>, con
         ));
     }
     // VODKA: after the bindings file is there and upgraded (the option is one of its lines).
-    let vodka_on = on_vodka.unwrap_or(st.vodka);
+    let vodka_on = on_vodka.unwrap_or(if payload::CANDIDATE_BUILD { vodka::ini_on(payload::INI) } else { st.vodka });
     if vodka_on || st.vodka {
         let user = fs::read_to_string(&ini_path).map_err(|e| err("reading truekeys.ini", e))?;
         let set = vodka::set_ini(&user, vodka_on);
@@ -414,6 +436,20 @@ mod tests {
         assert!(dll.windows(MARK.len()).any(|w| w == MARK));
         let built = concat!(env!("CARGO_MANIFEST_DIR"), "/../target/standin/x86_64-pc-windows-msvc/release/truekeys_runtime.dll");
         assert_eq!(dll, fs::read(built).unwrap().as_slice());
+    }
+
+    #[test]
+    fn candidate_install_replaces_previous_ini_without_merging() {
+        let d = folder("candidate-ini");
+        let path = d.join(INI);
+        let earlier = "# previous candidate\n[foot]\nV = JUMP\n";
+        let next = "# current candidate\n[foot]\nV = key:Mouse1\n";
+        fs::write(&path, earlier).unwrap();
+        let backup = install_candidate_ini(&path, next).unwrap().unwrap();
+        assert_eq!(fs::read_to_string(backup).unwrap(), earlier);
+        assert_eq!(fs::read_to_string(&path).unwrap(), next);
+        assert!(install_candidate_ini(&path, next).unwrap().is_none());
+        fs::remove_dir_all(d).unwrap();
     }
 
     #[test]

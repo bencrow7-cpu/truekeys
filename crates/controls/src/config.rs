@@ -1560,6 +1560,33 @@ WheelUp = SNIPER_ZOOM_IN_SECONDARY
     }
 
     #[test]
+    fn r30_keeps_all_r29_bindings_and_adds_only_guard_and_native_carried_layers() {
+        let (c, notes) = Config::parse(include_str!("../../../config/truekeys-custom-v1.5-candidate-r30.ini"));
+        assert!(notes.is_empty(), "{notes:?}");
+        let (old, _) = Config::parse(include_str!("../../../config/truekeys-custom-v1.5-candidate-r29.ini"));
+        assert_eq!(c.keybind, old.keybind);
+        assert_eq!(c.release_throw_binding(), old.release_throw_binding());
+        for section in &old.sections {
+            let i = c.index(&section.name).expect("R29 section preserved");
+            assert_eq!(alloc::format!("{:?}", c.sections[i].binds), alloc::format!("{:?}", section.binds), "{}", section.name);
+        }
+        let code = |n| key_code(n).unwrap();
+        let keys = |chain: &[usize], key: &str| c.lookup(chain, key_code(key).unwrap()).unwrap()
+            .iter().filter_map(|t| match t.what { What::Key(k) => Some(k), _ => None }).collect::<Vec<_>>();
+        let aim = c.chain("foot", true);
+        for route in ["r30_carried_native", "r30_carried_throw"] {
+            let chain = c.with_layer(aim.clone(), route);
+            assert_eq!(keys(&chain, "Mouse2"), alloc::vec![code("F4")]);
+            assert_eq!(keys(&chain, "V"), alloc::vec![code("Mouse1")]);
+            assert!(keys(&chain, "N").is_empty());
+            assert_eq!(keys(&chain, "Mouse1"), if route == "r30_carried_native" { alloc::vec![code("F23")] } else { alloc::vec![] });
+        }
+        let guard = c.with_layer(aim, "r30_armed_guard");
+        assert_eq!(keys(&guard, "Mouse2"), alloc::vec![code("Mouse2"), code("F4"), code("F11"), code("NumMul")]);
+        assert_eq!(keys(&guard, "Space"), alloc::vec![code("F8"), code("Space")]);
+    }
+
+    #[test]
     fn r29_restores_contextual_lt_only_for_armed_defense_and_moves_throw_cancel() {
         let (c, notes) = Config::parse(include_str!("../../../config/truekeys-custom-v1.5-candidate-r29.ini"));
         assert!(notes.is_empty(), "{notes:?}");

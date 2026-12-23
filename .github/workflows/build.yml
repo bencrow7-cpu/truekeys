@@ -53,6 +53,8 @@ jobs:
           Push-Location installer
           try {
             $env:CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER = 'link.exe'
+            cargo test --target x86_64-pc-windows-msvc candidate_install_replaces_previous_ini_without_merging
+            Check-Exit
             cargo build --release --target x86_64-pc-windows-msvc
             Check-Exit
           } finally { Pop-Location; Remove-Item Env:CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER -ErrorAction SilentlyContinue }
@@ -60,25 +62,25 @@ jobs:
           Copy-Item target/standin/x86_64-pc-windows-msvc/release/truekeys_runtime.dll custom-windows/truekeys.dll
           Copy-Item installer/target/x86_64-pc-windows-msvc/release/truekeys.exe custom-windows/
           Copy-Item $candidateIni custom-windows/truekeys.ini
-          Copy-Item $candidateIni custom-windows/
           Copy-Item LICENSE custom-windows/LICENSE.txt
           Copy-Item THIRD-PARTY.md custom-windows/THIRD-PARTY.txt
-          @("Trukey candidate: $env:TRUKEY_CANDIDATE", 'Close the game and back up the previous DLL and INI together.', 'For an existing installation, replace both active truekeys.dll and truekeys.ini with these packaged files, including after running the installer if it preserves your previous settings.', 'The installer default is built from this candidate. The versioned INI is an identical archival copy; no renaming is required.', 'Gameplay validation remains pending.') | Set-Content custom-windows/INSTALL.txt
+          @("Trukey candidate: $env:TRUKEY_CANDIDATE", 'Close the game and back up the previous DLL and INI together.', 'Install using the included installer. It backs up and replaces the active configuration; for an existing manual installation replace both packaged DLL and INI.', 'The installer backs up and replaces prior active INIs with the exact candidate; only the current truekeys.ini is in this package.', 'Gameplay validation remains pending.') | Set-Content custom-windows/INSTALL.txt
       - name: Verify package binaries and matching configuration
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
           $candidate = $env:TRUKEY_CANDIDATE
           $dist = 'custom-windows'
-          foreach ($f in @('truekeys.exe','truekeys.dll','truekeys.ini',"truekeys-custom-v1.5-candidate-$candidate.ini")) {
+          foreach ($f in @('truekeys.exe','truekeys.dll','truekeys.ini')) {
             $p = Join-Path $dist $f
             if (!(Test-Path $p -PathType Leaf) -or (Get-Item $p).Length -eq 0) { throw "Missing or empty $f" }
           }
           $ini = "truekeys-custom-v1.5-candidate-$candidate.ini"
           $expected = (Get-FileHash "config/$ini").Hash
-          foreach ($path in @("config/truekeys.ini", "$dist/truekeys.ini", "$dist/$ini")) {
+          foreach ($path in @("config/truekeys.ini", "$dist/truekeys.ini")) {
             if ((Get-FileHash $path).Hash -ne $expected) { throw "Candidate INI differs from source: $path" }
           }
+          if (@(Get-ChildItem $dist -Filter '*.ini').Count -ne 1) { throw 'Expected only one active candidate INI' }
           @("Commit: $env:GITHUB_SHA", "Run: $env:GITHUB_RUN_ID", "Candidate: $candidate", "Gameplay verification: pending") | Set-Content "$dist/BUILD-PROVENANCE.txt"
           Get-ChildItem $dist -File | Get-FileHash -Algorithm SHA256 | ForEach-Object { "$($_.Hash)  $(Split-Path $_.Path -Leaf)" } | Set-Content "$dist/SHA256SUMS.txt"
       - uses: actions/upload-artifact@v4
