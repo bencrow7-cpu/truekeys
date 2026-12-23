@@ -1572,7 +1572,7 @@ WheelUp = SNIPER_ZOOM_IN_SECONDARY
         assert!(c.keybind.iter().any(|(a,k)| a == "THROWABLE_DECREASE_THROW_SPEED" && *k == code("NumSub")));
         assert_eq!(c.release_throw_binding(), old.release_throw_binding());
         assert!(c.isolated_throw_cancel().is_none());
-        let keys = |chain: &[usize], key: &str| c.lookup(chain, code(key)).unwrap()
+        let keys = |chain: &[usize], key: &str| c.lookup(chain, key_code(key).unwrap()).unwrap()
             .iter().filter_map(|t| match t.what { What::Key(k) => Some(k), _ => None }).collect::<Vec<_>>();
         let armed = c.with_layer(c.chain("foot", true), "r27_weapon_attack");
         for route in ["r28_armed_neutral", "r28_armed_defense", "release_throw_ready"] {
