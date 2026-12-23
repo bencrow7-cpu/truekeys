@@ -128,6 +128,79 @@ impl CarriedAim {
     }
 }
 
+/// R25: one owned native throw per fresh press, on V release only.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ReleaseThrow {
+    #[default]
+    Idle,
+    Armed,
+    Cancelled,
+    Firing(u64),
+}
+
+impl ReleaseThrow {
+    pub fn step(&mut self, now: u64, held: bool, fresh: bool, eligible: bool, cancel: bool) {
+        *self = match *self {
+            Self::Armed if !eligible || cancel => if held { Self::Cancelled } else { Self::Idle },
+            Self::Armed if !held => Self::Firing(now.saturating_add(100)),
+            Self::Armed => Self::Armed,
+            Self::Cancelled if held => Self::Cancelled,
+            Self::Cancelled => Self::Idle,
+            Self::Firing(end) if eligible && !cancel && !held && now < end => Self::Firing(end),
+            Self::Firing(_) if held => Self::Cancelled,
+            Self::Firing(_) => Self::Idle,
+            Self::Idle if fresh && held && eligible && !cancel => Self::Armed,
+            Self::Idle => Self::Idle,
+        };
+    }
+    pub fn precision(self) -> bool {
+        matches!(self, Self::Armed | Self::Firing(_))
+    }
+    pub fn firing(self) -> bool {
+        matches!(self, Self::Firing(_))
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn r25_release_throw_owns_press_and_cancels_on_context_loss() {
+    use ReleaseThrow::*;
+    let mut t = Idle;
+    t.step(10, true, true, true, false);
+    assert_eq!(t, Armed);
+    t.step(500, true, false, true, false);
+    assert!(t.precision() && !t.firing());
+    t.step(510, false, false, true, false);
+    assert_eq!(t, Firing(610));
+    t.step(580, false, false, true, false);
+    assert!(t.firing());
+    t.step(610, false, false, true, false);
+    assert_eq!(t, Idle);
+    t.step(700, true, true, true, false);
+    t.step(800, true, false, true, true);
+    assert_eq!(t, Cancelled);
+    t.step(900, true, false, true, false);
+    assert_eq!(t, Cancelled);
+    t.step(1000, false, false, true, false);
+    assert_eq!(t, Idle);
+    t.step(1100, true, true, true, false);
+    t.step(1200, false, false, false, false);
+    assert_eq!(t, Idle);
+    t.step(1300, true, true, false, false);
+    t.step(1400, true, false, true, false);
+    assert_eq!(t, Idle);
+    t.step(1500, false, false, true, false);
+    assert_eq!(t, Idle);
+    t.step(1600, true, true, true, false);
+    t.step(1601, false, false, true, true);
+    assert_eq!(t, Idle);
+    t.step(1700, true, true, true, false);
+    t.step(1701, false, false, true, false);
+    assert!(t.firing());
+    t.step(1702, false, false, false, false);
+    assert_eq!(t, Idle);
+}
+
 /// One explicit follow-up press, within the same combat route only.
 #[derive(Default)]
 pub struct AttackBuffer {

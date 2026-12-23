@@ -968,6 +968,15 @@ impl Config {
         removed
     }
 
+    /// Physical throw key and its existing native ATTACK alias, not a new action.
+    pub fn release_throw_binding(&self) -> Option<(u16, u16)> {
+        let alias = self.keybind.iter().find(|(a, _)| a == "ATTACK")?.1;
+        self.sections[self.index("carried_aim")?].binds.iter().find_map(|(key, targets)| {
+            targets.iter().any(|t| !t.tap && !t.toggle && !t.hold && !t.short
+                && matches!(t.what, What::Key(c) if c == alias)).then_some((*key, alias))
+        })
+    }
+
     /// Whether the file has a section `name`.
     pub fn has_section(&self, name: &str) -> bool {
         self.index(name).is_some()
@@ -1537,6 +1546,34 @@ WheelUp = SNIPER_ZOOM_IN_SECONDARY
             assert!(t.iter().any(|t| matches!(t.what, What::Key(k) if k == key_code("F23").unwrap())));
         }
         assert!(c.lookup(&c.chain("car", false), r).is_none());
+    }
+
+    #[test]
+    fn r25_release_throw_preserves_baseline_and_suppresses_press_attack() {
+        let ini = include_str!("../../../config/truekeys-custom-v1.5-candidate-r25.ini");
+        let old = include_str!("../../../config/truekeys-custom-v1.5-candidate-r24.ini");
+        let mappings = |source: &str| source.lines().map(strip_comment).map(str::trim)
+            .filter(|line| !line.is_empty()).map(String::from).collect::<Vec<_>>();
+        let mut current = mappings(ini);
+        let start = current.iter().position(|s| s == "[release_throw_ready : -]").unwrap();
+        current.truncate(start);
+        assert_eq!(current, mappings(old));
+        let (c, notes) = Config::parse(ini);
+        assert!(notes.is_empty(), "{notes:?}");
+        let code = |n| key_code(n).unwrap();
+        assert_eq!(c.release_throw_binding(), Some((code("V"), code("Mouse1"))));
+        for layer in ["release_throw_ready", "release_throw_hold"] {
+            let chain = c.with_layer(c.chain("foot", true), layer);
+            assert!(c.lookup(&chain, code("V")).unwrap().is_empty());
+            let aim = c.lookup(&chain, code("Mouse2")).unwrap();
+            assert_eq!(aim.iter().any(|t| matches!(t.what, What::Key(k) if k == code("F4"))), layer == "release_throw_hold");
+            if layer == "release_throw_hold" {
+                assert!(c.lookup(&chain, code("Mouse1")).unwrap().is_empty());
+                assert!(c.lookup(&chain, code("N")).unwrap().is_empty());
+            }
+        }
+        let remapped = Config::parse(&ini.replace("V = key:Mouse1", "J = key:Mouse1")).0;
+        assert_eq!(remapped.release_throw_binding(), Some((code("J"), code("Mouse1"))));
     }
 
     #[test]
