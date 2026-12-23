@@ -212,7 +212,8 @@ pub fn key_for(cfg: &Config, state: &str, pad: Pad, name: &str) -> Option<u16> {
 /// physical key sends them: e.g. [native] F5 = VEH_HEADLIGHT_NEXT, [vehicle] Y = key:F5.
 /// Do not show those aliases as physical F-keys, but keep a genuinely direct F-key binding.
 fn function_alias(cfg: &Config, code: u16) -> bool {
-    (cfg.has_section("unarmed_native_defense") && cfg.keybind.iter().any(|(a, k)| a == "MELEE_STRAFE" && *k == code))
+    cfg.isolated_throw_cancel().is_some_and(|(_, alias)| alias == code)
+        || (cfg.has_section("unarmed_native_defense") && cfg.keybind.iter().any(|(a, k)| a == "MELEE_STRAFE" && *k == code))
         || (cfg.has_section("grapple_timing") && cfg.keybind.iter().any(|(a, k)| a == "MELEE_GRAPPLE_ATTACK" && *k == code))
         || (0x7C..=0x87).contains(&code)
         || ((0x70..=0x7B).contains(&code) && cfg.sections.iter().any(|s| {
@@ -226,6 +227,9 @@ fn function_alias(cfg: &Config, code: u16) -> bool {
 /// the key that presses that one when it is a function-key alias. None for an axis (a key pushes it the
 /// other way too): those keep the stick picture.
 pub fn key_for_action(cfg: &Config, state: &str, action: &str) -> Option<u16> {
+    if action == "THROW_CANCEL" && state == "foot" {
+        if let Some((key, _)) = cfg.isolated_throw_cancel() { return Some(key); }
+    }
     let plain = cfg.chain(state, false);
     let hit = |keys: &[(u16, usize, usize)], want: &dyn Fn(&What) -> bool| -> Option<u16> {
         let mut best: Option<(bool, usize, usize, u16)> = None;
@@ -480,6 +484,17 @@ pub fn fishing_reel_hint(token: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn r26_cancel_prompt_shows_physical_c_not_internal_alias() {
+        use super::{key_for_action, layer_key_for_action, Config};
+        let (cfg, notes) = Config::parse(include_str!("../../../config/truekeys-custom-v1.5-candidate-r26.ini"));
+        assert!(notes.is_empty(), "{notes:?}");
+        let c = crate::config::key_code("C").unwrap();
+        assert_eq!(key_for_action(&cfg, "foot", "THROW_CANCEL"), Some(c));
+        assert_eq!(layer_key_for_action(&cfg, &["r26_throw_cancel"], "THROW_CANCEL"), Some(c));
+        assert_eq!(key_for_action(&cfg, "foot", "DUCK"), Some(c));
+    }
+
     #[test]
     fn a_controller_in_use_gets_its_own_pictures() {
         use super::{pad_icon, PAD_STICK_BASE, PLAYSTATION_BASE};

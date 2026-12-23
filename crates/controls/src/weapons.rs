@@ -201,6 +201,48 @@ fn r25_release_throw_owns_press_and_cancels_on_context_loss() {
     assert_eq!(t, Idle);
 }
 
+/// R26: separate the one-shot attack pulse from the aim session which owns it.
+/// Keep the camera on pure aim until RMB is released, even after the hand empties.
+#[derive(Default, Debug, PartialEq, Eq)]
+pub struct ThrowSession {
+    pub recovery: bool,
+    pub cancel_owned: bool,
+}
+
+impl ThrowSession {
+    pub fn step(&mut self, aim_live: bool, foot_live: bool, new_nonempty_hand: bool,
+        fired: bool, cancel_held: bool, cancel_start: bool) {
+        self.recovery = aim_live && !new_nonempty_hand && (self.recovery || fired);
+        // Don't turn a cancellation press into a crouch when the throw is
+        // cancelled, or when RMB is released before C.
+        self.cancel_owned = foot_live && cancel_held && (self.cancel_owned || cancel_start);
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn r26_camera_session_outlives_throw_pulse_and_cancellation_owns_c() {
+    let mut s = ThrowSession::default();
+    s.step(true, true, false, true, false, false);
+    assert!(s.recovery);
+    s.step(true, true, false, false, false, false);
+    assert!(s.recovery); // native attack finished; hand may now be empty
+    s.step(false, true, false, false, false, false);
+    assert!(!s.recovery);
+    s.step(true, true, false, true, false, false);
+    s.step(true, true, true, false, false, false);
+    assert!(!s.recovery); // changing to another equipped weapon
+    s.step(true, true, false, false, true, true);
+    assert!(s.cancel_owned && !s.recovery);
+    s.step(false, true, false, false, true, false);
+    assert!(s.cancel_owned); // still held after aim release
+    s.step(false, true, false, false, false, false);
+    assert!(!s.cancel_owned);
+    s.step(true, true, false, true, true, true);
+    s.step(false, false, false, false, true, false);
+    assert_eq!(s, ThrowSession::default());
+}
+
 /// One explicit follow-up press, within the same combat route only.
 #[derive(Default)]
 pub struct AttackBuffer {

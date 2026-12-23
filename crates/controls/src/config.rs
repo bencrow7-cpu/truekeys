@@ -977,6 +977,17 @@ impl Config {
         })
     }
 
+    /// R26 cancellation is a native action isolated from the crouch key.
+    pub fn isolated_throw_cancel(&self) -> Option<(u16, u16)> {
+        let alias = self.keybind.iter().find(|(a, _)| a == "THROW_CANCEL")?.1;
+        self.sections[self.index("r26_throw_cancel")?].binds.iter().find_map(|(key, targets)| {
+            (targets.len() == 1 && matches!(targets[0].what, What::Key(c) if c == alias)
+                && !targets[0].tap && !targets[0].short && !targets[0].hold && !targets[0].toggle
+                && !self.keybind.iter().any(|(a, c)| *c == alias && a != "THROW_CANCEL"))
+                .then_some((*key, alias))
+        })
+    }
+
     /// Whether the file has a section `name`.
     pub fn has_section(&self, name: &str) -> bool {
         self.index(name).is_some()
@@ -1546,6 +1557,45 @@ WheelUp = SNIPER_ZOOM_IN_SECONDARY
             assert!(t.iter().any(|t| matches!(t.what, What::Key(k) if k == key_code("F23").unwrap())));
         }
         assert!(c.lookup(&c.chain("car", false), r).is_none());
+    }
+
+    #[test]
+    fn r26_only_adds_contextual_layers_and_moves_cancel_to_an_isolated_alias() {
+        let ini = include_str!("../../../config/truekeys-custom-v1.5-candidate-r26.ini");
+        let old = include_str!("../../../config/truekeys-custom-v1.5-candidate-r25.ini");
+        let mappings = |source: &str| source.lines().map(strip_comment).map(str::trim)
+            .filter(|line| !line.is_empty()).map(String::from).collect::<Vec<_>>();
+        let mut current = mappings(ini);
+        let start = current.iter().position(|s| s == "[r26_throw_cancel : -]").unwrap();
+        current.truncate(start);
+        current.retain(|s| s != "NumDiv =" && s != "C = key:C key:NumDiv");
+        let cancel = current.iter().position(|s| s == "NumDiv = THROW_CANCEL").unwrap();
+        current[cancel] = String::from("C = THROW_CANCEL");
+        assert_eq!(current, mappings(old));
+        let (c, notes) = Config::parse(ini);
+        assert!(notes.is_empty(), "{notes:?}");
+        let code = |n| key_code(n).unwrap();
+        assert_eq!(c.isolated_throw_cancel(), Some((code("C"), code("NumDiv"))));
+        assert!(c.keybind.iter().any(|(a, k)| a == "DUCK" && *k == code("C")));
+        assert!(!c.keybind.iter().any(|(a, k)| a == "THROW_CANCEL" && *k == code("C")));
+        let baseline_c = c.lookup(&c.chain("foot", false), code("C")).unwrap();
+        assert!(baseline_c.iter().any(|t| matches!(t.what, What::Key(k) if k == code("C"))));
+        assert!(baseline_c.iter().any(|t| matches!(t.what, What::Key(k) if k == code("NumDiv"))));
+        let chain = c.with_layer(c.chain("foot", true), "r26_throw_cancel");
+        let targets = c.lookup(&chain, code("C")).unwrap();
+        assert_eq!(targets.len(), 1);
+        assert!(matches!(targets[0].what, What::Key(k) if k == code("NumDiv")));
+        let chain = c.with_layer(c.chain("foot", true), "r26_throw_recovery");
+        for name in ["V", "Mouse1", "N"] {
+            assert!(c.lookup(&chain, code(name)).unwrap().is_empty());
+        }
+        let aim = c.lookup(&chain, code("Mouse2")).unwrap();
+        assert_eq!(aim.len(), 1);
+        assert!(matches!(aim[0].what, What::Key(k) if k == code("F4")));
+        let remap = Config::parse(&ini.replace("C = key:NumDiv", "J = key:NumDiv")).0;
+        assert_eq!(remap.isolated_throw_cancel(), Some((code("J"), code("NumDiv"))));
+        let old = Config::parse(old).0;
+        assert!(old.isolated_throw_cancel().is_none());
     }
 
     #[test]

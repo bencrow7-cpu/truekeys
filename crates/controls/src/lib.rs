@@ -440,6 +440,8 @@ mod game {
         r21_grapple_press: crate::weapons::GrapplePress,
         r24_combat_since: Option<u64>,
         r25_throw: crate::weapons::ReleaseThrow,
+        r26_session: crate::weapons::ThrowSession,
+        r26_guard_since: Option<u64>,
         r18_heavy_start_hits: Option<u32>,
         r18_guard_since: Option<u64>,
         r18_guard_was: bool,
@@ -931,6 +933,8 @@ mod game {
             self.r21_grapple_press = Default::default();
             self.r24_combat_since = None;
             self.r25_throw = Default::default();
+            self.r26_session = Default::default();
+            self.r26_guard_since = None;
             self.r18_heavy_start_hits = None;
             self.r18_guard_since = None;
             self.r18_guard_was = false;
@@ -2219,6 +2223,10 @@ mod game {
         let r25_binding = k.cfg.release_throw_binding().filter(|_| r24
             && k.cfg.has_section("release_throw_ready") && k.cfg.has_section("release_throw_hold"));
         let r25 = r25_binding.is_some();
+        let r26_cancel_binding = k.cfg.isolated_throw_cancel().filter(|_| r25
+            && k.cfg.has_section("r26_throw_recovery") && k.cfg.has_section("r26_weapon_combat")
+            && k.cfg.has_section("r26_weapon_guard"));
+        let r26 = r26_cancel_binding.is_some();
         hooks::learn::set_tracking(hooks::learn::GRAPPLE_POSITION_READS, r15 && watch_interactions);
         hooks::learn::set_tracking(hooks::learn::GRAPPLE_READS, r13 && watch_interactions);
         let carry_v2 = r9 || r10;
@@ -2542,7 +2550,7 @@ mod game {
                 matches!(t.what, What::Key(c) if k.cfg.keybind.iter().any(|(a, kc)| *kc == c && a == "ATTACK"))))
         });
         let consume_down = ((!r25 && throw_down && (!r14 || aim)) || (r25 && k.r25_throw.firing())) || k.cfg.keybind.iter().any(|(a, c)|
-            (a == "ID_2AB" || (a == "THROW_CANCEL" && (!r14 || aim))
+            (a == "ID_2AB" || (!r26 && a == "THROW_CANCEL" && (!r14 || aim))
                 || ((!r12 || (r14 && !aim)) && a == "ATTACK")) && held.contains(c));
         let attack_down = k.cfg.keybind.iter().any(|(a, c)| a == "ATTACK" && held.contains(c));
         let observed = confirmed_throwable && close_range == crate::weapons::CloseRange::ObservedThrowable;
@@ -2564,8 +2572,17 @@ mod game {
         let ordinary_melee = combat && (hand_empty || close_range == crate::weapons::CloseRange::Melee);
         let knife_melee = melee && !aim && confirmed_throwable
             && close_range == crate::weapons::CloseRange::ThrowableMelee;
+        // Only the already identified dual-use knife opts into the armed melee
+        // extension. Unknown carried things and observed generic throwables do not.
+        let r26_knife = r26 && confirmed_throwable
+            && close_range == crate::weapons::CloseRange::ThrowableMelee
+            && watch_interactions && combat_context && !confirmed_firearm && !carried_item
+            && !phone_here && !wheel_key && !carry_hint;
+        let r26_weapon = r26 && !hand_empty && (ordinary_melee || r26_knife)
+            && !carried_item && !carry_hint && !confirmed_firearm && watch_interactions
+            && combat_context && !phone_here && !wheel_key;
         let heavy_melee = r9 && watch_interactions && combat_context && !confirmed_firearm
-            && !carry_hint && !carried && (!r14 || !carried_item) && (ordinary_melee || knife_melee);
+            && !carry_hint && !carried && (!r14 || !carried_item) && (ordinary_melee || knife_melee || r26_knife);
         let melee_lockon = r9 && ordinary_melee && aim && watch_interactions && !carry_hint && k.cfg.has_section("melee_lockon");
         let melee_native = r10 && ordinary_melee && aim && watch_interactions && !carry_hint && (!r14 || !carried_item);
         let dual_melee = r15 && (confirmed_throwable || (r25 && aim && ordinary_melee && !hand_empty
@@ -2592,14 +2609,14 @@ mod game {
         let was_defending = defense_held && defense_alias.is_some_and(|c| k.virt_down.contains(&c))
             && !jump_alias.is_some_and(|c| k.virt_down.contains(&c));
         if r15 {
-            if !ordinary_melee || !watch_interactions || hand_changed || !combat_context || carry_hint || carried_item {
+            if !(ordinary_melee || r26_knife) || !watch_interactions || hand_changed || !combat_context || carry_hint || carried_item {
                 k.r15_combat_ms = 0;
             } else if timed_attack_down || attack_down || grapple_down {
                 k.r15_combat_ms = now;
             }
         }
         let recent_combat = r15 && k.r15_combat_ms != 0 && now.saturating_sub(k.r15_combat_ms) < 2000;
-        let melee_defense = r11 && ordinary_melee && watch_interactions && !carry_hint && !carried && (!r14 || !carried_item)
+        let melee_defense = r11 && (ordinary_melee || r26_knife) && watch_interactions && !carry_hint && !carried && (!r14 || !carried_item)
             && !layers.iter().any(|n| n == "radio") && (if r14 && aim { true } else if defense_held { was_defending } else { aim || attack_down || grapple_down || timed_attack_down || recent_combat });
 
         let carried_throw = carry_v2 && carried && (if r12 { throw_down } else { attack_down }) && k.cfg.has_section("carried_throw");
@@ -2636,10 +2653,10 @@ mod game {
         }
         // Insert after melee_native so N's explicit empty aim binding does not mask it.
         if timed_melee { layers.push(String::from("melee_timing")); }
-        let intent_live = r14 && aim && ordinary_melee && watch_interactions
+        let intent_live = r14 && aim && (ordinary_melee || r26_knife) && watch_interactions
             && !carry_hint && !carried_item && !phone_here && !wheel_key
             && !layers.iter().any(|n| n == "radio");
-        if !intent_live {
+        if !intent_live || (r26_knife && (throw_down || k.r26_session.recovery || hand_changed)) {
             k.r14_combat_intent = false;
         } else if timed_attack_down || attack_down || (!r15 && (grapple_down
             || held.iter().any(|&key| k.cfg.binds_in("melee_defense", key)))) {
@@ -2703,7 +2720,7 @@ mod game {
             let eligible = ordinary_melee && hand_empty && !hand_changed && watch_interactions
                 && combat_context && !carry_hint && !carried && !carried_item
                 && !context_attack && !phone_here && !wheel_key && focus.is_some() && !pad_mode
-                && !layers.iter().any(|n| n == "radio") && !k.r12_v_latched;
+                && !layers.iter().any(|n| n == "radio") && !k.r12_v_latched && !k.r26_session.recovery;
             let before = k.r21_grapple_press;
             if r24 {
                 // V never creates its own combat eligibility. Only prior explicit
@@ -2761,27 +2778,57 @@ mod game {
         }
         // R25 owns only a positively identified carried/throwable item, not
         // unarmed grapples, firearms or an unknown inventory item.
+        let r26_foot_live = r26 && watch_interactions && combat_context
+            && !phone_here && !wheel_key && !layers.iter().any(|n| n == "radio")
+            && now.saturating_sub(k.wheel_key_ms) >= 300;
+        let r26_aim_live = r26_foot_live && aim && !confirmed_firearm;
+        let r26_cancel_held = r26_cancel_binding.is_some_and(|(key, _)| held.contains(&key));
         let r25_selected = r25 && aim && (targeted_throw || carried);
         let r25_ready = r25_selected && carry_context
             && !confirmed_firearm && !grapple_active && !context_attack && focus.is_some()
-            && !pad_mode && now.saturating_sub(k.wheel_key_ms) >= 300;
+            && !pad_mode && now.saturating_sub(k.wheel_key_ms) >= 300
+            && (!k.r26_session.recovery || k.r25_throw.firing());
         let r25_held = r25_binding.is_some_and(|(key, _)| held.contains(&key));
         let r25_fresh = r25_binding.is_some_and(|(key, _)| r25_held
             && !k.down.get(&key).copied().unwrap_or(false));
-        let r25_cancel = k.cfg.keybind.iter().any(|(a, c)|
-            (a == "THROW_CANCEL" || a == "ID_2AB") && held.contains(c));
+        let r25_cancel = r26_cancel_held || k.cfg.keybind.iter().any(|(a, c)|
+            ((!r26 && a == "THROW_CANCEL") || a == "ID_2AB") && held.contains(c));
         let r25_before = k.r25_throw;
         k.r25_throw.step(now, r25_held, r25_fresh,
             r25_ready && !hand_changed && k.hand_raw.is_some(), r25_cancel);
         if r25_before != k.r25_throw {
             k.log.line(&alloc::format!("R25 THROW: {:?} -> {:?}; ready={r25_ready}; class={close_range:?}", r25_before, k.r25_throw));
         }
+        let old_recovery = k.r26_session.recovery;
+        let old_cancel_owned = k.r26_session.cancel_owned;
+        k.r26_session.step(r26_aim_live, r26_foot_live, hand_changed && !hand_empty,
+            k.r25_throw.firing(), r26_cancel_held, r25_before.precision()
+                || k.r25_throw.precision());
+        if old_recovery != k.r26_session.recovery || old_cancel_owned != k.r26_session.cancel_owned {
+            k.log.line(&alloc::format!("R26 SESSION: recovery={}; cancel_owned={}", k.r26_session.recovery, k.r26_session.cancel_owned));
+        }
+        let r26_cancel_aim = r26 && r25_held
+            && k.r25_throw == crate::weapons::ReleaseThrow::Cancelled && r25_selected;
         if r25_selected {
-            layers.push(String::from(if k.r25_throw.precision() { "release_throw_hold" } else { "release_throw_ready" }));
+            layers.push(String::from(if k.r25_throw.precision() || r26_cancel_aim { "release_throw_hold" } else { "release_throw_ready" }));
         } else if r25_held && k.r25_throw == crate::weapons::ReleaseThrow::Cancelled
             && state == "foot" && !phone_here && !wheel_key {
             layers.push(String::from("throw_release"));
         }
+        // Explicit weapon combat is separate from the neutral NPC interaction
+        // layer, and never overrides an owned throw or its camera recovery.
+        let r26_weapon_route = r26_weapon && aim && r26_foot_live && !throw_down
+            && !k.r25_throw.precision() && !k.r26_session.recovery;
+        if r26_weapon_route && k.r14_combat_intent {
+            layers.push(String::from("r26_weapon_combat"));
+        }
+        let r26_armed_defense = r26_weapon_route && melee_defense
+            && held.iter().any(|&key| k.cfg.binds_in("melee_defense", key));
+        let r26_guard = crate::weapons::sustained_guard(&mut k.r26_guard_since,
+            r26_armed_defense && !hand_changed, now);
+        if r26_guard { layers.push(String::from("r26_weapon_guard")); }
+        if k.r26_session.recovery { layers.push(String::from("r26_throw_recovery")); }
+        if k.r26_session.cancel_owned { layers.push(String::from("r26_throw_cancel")); }
         // The world map, the lockpick minigames and the cue ball have sections of their own, as layers.
         for (on, n) in [(on_map, "map"), (lockpick, "minigame"), (pool_ball, "pool_ball"), (pool_cue, "pool_cue")] {
             if on && k.cfg.has_section(n) && !layers.iter().any(|l| l == n) {
@@ -2815,6 +2862,7 @@ mod game {
         if radio {
             k.carried_aim = Default::default();
             k.r25_throw.step(now, r25_held, false, false, true);
+            k.r26_session = Default::default();
         }
         hooks::learn::set_tracking(hooks::learn::RADIO_READS, radio);
         // Scroll notches still waiting when the menu closes were for the menu: they don't switch
@@ -2837,7 +2885,7 @@ mod game {
             && !phone_here && !radio && combat_context && !wheel_key
             && now.saturating_sub(k.wheel_key_ms) >= 300;
         let fine_aim_context = scoped_aim && confirmed_firearm;
-        let r12_timing_live = timed_melee && !k.r25_throw.precision() && (!context_attack || r14) && !radio && !phone_here && !wheel_key
+        let r12_timing_live = timed_melee && !k.r25_throw.precision() && !k.r26_session.recovery && !r26_cancel_aim && (!context_attack || r14) && !radio && !phone_here && !wheel_key
             && now.saturating_sub(k.wheel_key_ms) >= 300 && focus.is_some() && !pad_mode;
         let r15_scope = if r15 && r12_timing_live {
             (if context_attack { 1 } else if grapple_active { 2 } else if dual_melee { 3 }
@@ -3365,7 +3413,7 @@ mod game {
             // R9: for a carried object only, release the removed lock-on
             // (or finished attack) before pressing the newly enabled input.
             // Do not change event ordering for existing firearm/vehicle/UI routes.
-            let carry_order = (carry_v2 && carried && !radio) || (r14 && k.r14_combat_intent) || (r15 && confirmed_firearm && aim && !radio) || unarmed_defense || (r25 && k.r25_throw.precision() && !radio);
+            let carry_order = (carry_v2 && carried && !radio) || (r14 && k.r14_combat_intent) || (r15 && confirmed_firearm && aim && !radio) || unarmed_defense || (r25 && k.r25_throw.precision() && !radio) || (r26 && !radio && (r26_armed_defense || k.r26_session.recovery || r26_cancel_aim));
             let carry_attack = k.cfg.keybind.iter().find(|(a, _)| a == "ATTACK").map(|(_, c)| *c);
             let carry_lock = k.cfg.keybind.iter().find(|(a, _)| a == "INTERACT_LOCKON").map(|(_, c)| *c);
             let context_lt = k.cfg.keybind.iter().find(|(a, _)| a == "CONTEXT_LT").map(|(_, c)| *c);
@@ -4509,6 +4557,8 @@ mod game {
                 r21_grapple_press: Default::default(),
                 r24_combat_since: None,
                 r25_throw: Default::default(),
+                r26_session: Default::default(),
+                r26_guard_since: None,
                 r18_heavy_start_hits: None,
                 r18_guard_since: None,
                 r18_guard_was: false,
