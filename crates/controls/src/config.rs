@@ -1560,6 +1560,52 @@ WheelUp = SNIPER_ZOOM_IN_SECONDARY
     }
 
     #[test]
+    fn r28_isolates_grenade_and_armed_defense_from_throwing() {
+        let (c, notes) = Config::parse(include_str!("../../../config/truekeys-custom-v1.5-candidate-r28.ini"));
+        assert!(notes.is_empty(), "{notes:?}");
+        let (old, _) = Config::parse(include_str!("../../../config/truekeys-custom-v1.5-candidate-r27.ini"));
+        let code = |n| key_code(n).unwrap();
+        assert!(!c.has_section("r27_drop"));
+        assert!(!c.has_section("r28_ordinary_dodge"));
+        assert!(c.keybind.iter().any(|(a,k)| a == "DROP_WEAPON" && *k == code("Down")));
+        assert!(c.keybind.iter().any(|(a,k)| a == "ID_2AB" && *k == code("T")));
+        assert!(c.keybind.iter().any(|(a,k)| a == "THROWABLE_DECREASE_THROW_SPEED" && *k == code("NumSub")));
+        assert_eq!(c.release_throw_binding(), old.release_throw_binding());
+        assert!(c.isolated_throw_cancel().is_none());
+        let keys = |chain: &[usize], key: &str| c.lookup(chain, code(key)).unwrap()
+            .iter().filter_map(|t| match t.what { What::Key(k) => Some(k), _ => None }).collect::<Vec<_>>();
+        let armed = c.with_layer(c.chain("foot", true), "r27_weapon_attack");
+        for route in ["r28_armed_neutral", "r28_armed_defense", "release_throw_ready"] {
+            let chain = c.with_layer(armed.clone(), route);
+            let aim = keys(&chain, "Mouse2");
+            assert_eq!(aim, alloc::vec![code("F11"), code("NumMul")]);
+            assert_eq!(keys(&chain, "Mouse1"), alloc::vec![code("F23")]);
+        }
+        let defense = c.with_layer(armed.clone(), "r28_armed_defense");
+        assert_eq!(keys(&defense, "Space"), alloc::vec![code("F8"), code("Space")]);
+        let precision = c.with_layer(armed, "release_throw_hold");
+        assert_eq!(keys(&precision, "Mouse2"), alloc::vec![code("F4")]);
+        assert!(keys(&precision, "Mouse1").is_empty());
+        let dedicated = c.with_layer(c.chain("foot", true), "r28_dedicated");
+        let dedicated = c.with_layer(dedicated, "r28_dedicated_aim");
+        assert_eq!(keys(&dedicated, "Mouse2"), alloc::vec![code("F4")]);
+        assert_eq!(keys(&dedicated, "Mouse1"), alloc::vec![code("Mouse1")]);
+        assert_eq!(keys(&dedicated, "B"), alloc::vec![code("X")]);
+        assert_eq!(keys(&dedicated, "R"), alloc::vec![code("NumDiv")]);
+        for key in ["V", "N", "X"] { assert!(c.lookup(&dedicated, code(key)).unwrap().is_empty()); }
+        assert!(c.keybind.iter().any(|(a,k)| a == "RELOAD" && *k == code("B")));
+        assert!(c.keybind.iter().any(|(a,k)| a == "THROWABLE_ACTION" && *k == code("X")));
+        for name in ["r27_weapon_attack", "r27_weapon_lock", "r27_weapon_dodge", "r27_weapon_guard",
+            "release_throw_hold", "r26_throw_recovery", "unarmed_adaptive",
+            "unarmed_defense", "unarmed_native_defense", "grapple_native", "grapple_active_lockon",
+            "firearm_aim", "firearm_strike"] {
+            let a = &c.sections[c.index(name).unwrap()];
+            let b = &old.sections[old.index(name).unwrap()];
+            assert_eq!(alloc::format!("{:?}", a.binds), alloc::format!("{:?}", b.binds), "{name}");
+        }
+    }
+
+    #[test]
     fn r27_armed_routes_preserve_release_throw_and_guard_baselines() {
         let ini = include_str!("../../../config/truekeys-custom-v1.5-candidate-r27.ini");
         let old = include_str!("../../../config/truekeys-custom-v1.5-candidate-r26.ini");

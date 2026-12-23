@@ -45,6 +45,11 @@ const FISHING_ROD: u32 = 0x6260_CDB7;
 // The research notes and the user's inventory dump identify this as the knife.
 // Its projectile fire type is genuine; it can also perform the native melee actions.
 const DUAL_USE_KNIFE: u32 = 0x7155_CD2C;
+// R28: matched inventory GUID/equipment dump and R27 grenade-only input trace.
+// Do not infer other explosives from this item's slot or non-firearm metadata.
+const DEDICATED_GRENADE: u32 = 0x34C0_6751;
+// R27 bat session: native aim arc observed, ordinary melee remains intact.
+const OBSERVED_BAT: u32 = 0x5A1F_4C6E;
 // R5: run1(1) showed the first definition wrongly taking F23 while aimed;
 // run6 associated the second with successful native aimed throws. Exact object
 // names are not established. Keep inventory slots and unaimed routing unchanged.
@@ -56,6 +61,7 @@ pub enum CloseRange {
     Melee,
     ThrowableMelee,
     ObservedThrowable,
+    DedicatedThrowable,
 }
 
 impl CloseRange {
@@ -78,6 +84,7 @@ impl CloseRange {
             Self::ThrowableMelee | Self::ObservedThrowable => !aim,
             Self::Melee => true,
             Self::Other => !gun,
+            Self::DedicatedThrowable => false,
         }
     }
 
@@ -97,7 +104,7 @@ impl CloseRange {
     // For unaimed close-range weapons, consume the native mouse ATTACK rather than adding it to
     // the native F23 melee actions. Unarmed, gadgets and other layers keep their original behavior.
     pub fn exclusive(self, aim: bool) -> bool {
-        self != Self::Other && !aim
+        !matches!(self, Self::Other | Self::DedicatedThrowable) && !aim
     }
 }
 
@@ -746,7 +753,9 @@ fn item_info(at: usize) -> Option<(usize, Item)> {
 /// The key an item goes on.
 pub fn classify(i: &Item) -> u8 {
     let slots = &i.slots[..i.nslots];
-    if i.weapon == DUAL_USE_KNIFE {
+    if i.weapon == DEDICATED_GRENADE {
+        6
+    } else if i.weapon == DUAL_USE_KNIFE {
         2
     } else if matches!(i.weapon, BINOCULARS | FLASHLIGHT | FISHING_ROD) {
         4
@@ -855,7 +864,9 @@ impl Slots {
     /// The R5 decision is routing-only; classify() and inventory ownership are unchanged.
     pub fn close_range(&self, guid: (u64, u64)) -> CloseRange {
         self.buckets.iter().flatten().find(|i| i.guid == guid).map_or(CloseRange::Other, |i| {
-            if i.weapon == DUAL_USE_KNIFE {
+            if i.weapon == DEDICATED_GRENADE {
+                CloseRange::DedicatedThrowable
+            } else if i.weapon == DUAL_USE_KNIFE {
                 CloseRange::ThrowableMelee
             } else if i.key == 2 && !i.firearm && OBSERVED_AIM_THROW.contains(&i.weapon) {
                 CloseRange::ObservedThrowable
@@ -865,6 +876,13 @@ impl Slots {
                 CloseRange::Other
             }
         })
+    }
+
+    /// R28: the tested bat is an ordinary melee weapon with an explicit V throw.
+    /// Do not infer that other non-firearm objects can be thrown by slot alone.
+    pub fn observed_bat(&self, guid: (u64, u64)) -> bool {
+        self.buckets.iter().flatten().any(|i| i.guid == guid && i.weapon == OBSERVED_BAT
+            && i.key == 2 && !i.firearm)
     }
 
     /// The item `guid` for the log: weapon hash, whether it shoots, ammo type and key.
@@ -1232,6 +1250,8 @@ mod tests {
         assert!(!k.melee_layer(false, true));
         let b = s.close_range(bat.guid);
         assert_eq!(b, CloseRange::Melee);
+        assert!(s.observed_bat(bat.guid));
+        assert!(!s.observed_bat(knife.guid));
         assert!(b.melee_layer(false, false) && b.exclusive(false));
         assert!(b.melee_layer(false, true) && !b.exclusive(true));
         let f = s.close_range(firearm.guid);
@@ -1242,6 +1262,25 @@ mod tests {
         assert_eq!(g, CloseRange::Other);
         assert!(g.melee_layer(false, false) && !g.exclusive(false));
         assert_eq!(s.close_range((999, 999)), CloseRange::Other);
+    }
+
+    #[test]
+    fn r28_confirmed_grenade_never_enters_melee_or_precision_throw() {
+        let mut grenade = item(2, DEDICATED_GRENADE);
+        grenade.slots = [0, 1, 0, 0, 0, 0];
+        grenade.nslots = 2;
+        grenade.key = classify(&grenade);
+        assert_eq!(grenade.key, 6);
+        let mut s = Slots::new();
+        s.replace(alloc::vec![grenade]);
+        let class = s.close_range(grenade.guid);
+        assert_eq!(class, CloseRange::DedicatedThrowable);
+        assert!(!class.confirmed_combat(Some(false)));
+        assert!(!class.targeted_throw(true));
+        for aim in [false, true] {
+            assert!(!class.melee_layer(false, aim));
+            assert!(!class.exclusive_melee(aim, false, true));
+        }
     }
 
     #[test]

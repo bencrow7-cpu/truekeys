@@ -2226,8 +2226,11 @@ mod game {
         let r26_cancel_binding = k.cfg.isolated_throw_cancel().filter(|_| r25
             && k.cfg.has_section("r26_throw_recovery") && k.cfg.has_section("r26_weapon_combat")
             && k.cfg.has_section("r26_weapon_guard"));
+        let r28 = ["r28_armed_neutral", "r28_armed_defense", "r28_dedicated", "r28_dedicated_aim"]
+            .iter().all(|n| k.cfg.has_section(n));
         let r27 = r25 && ["r26_throw_recovery", "r27_weapon_attack", "r27_weapon_lock",
-            "r27_weapon_dodge", "r27_weapon_guard", "r27_drop"].iter().all(|n| k.cfg.has_section(n));
+            "r27_weapon_dodge", "r27_weapon_guard"].iter().all(|n| k.cfg.has_section(n))
+            && (r28 || k.cfg.has_section("r27_drop"));
         let r26 = r26_cancel_binding.is_some() || r27;
         hooks::learn::set_tracking(hooks::learn::GRAPPLE_POSITION_READS, r15 && watch_interactions);
         hooks::learn::set_tracking(hooks::learn::GRAPPLE_READS, r13 && watch_interactions);
@@ -2294,7 +2297,8 @@ mod game {
                 close_range = k.slots.close_range(g);
             }
             confirmed_combat = close_range.confirmed_combat(raw.map(|hand| hand.is_none()));
-            confirmed_throwable = close_range.targeted_throw(raw.is_some_and(|hand| hand.is_some()));
+            confirmed_throwable = close_range.targeted_throw(raw.is_some_and(|hand| hand.is_some()))
+                || (r28 && raw.flatten().is_some_and(|g| k.slots.observed_bat(g)));
             confirmed_firearm = raw.is_some_and(|hand| hand.is_some()) && gun
                 && close_range == crate::weapons::CloseRange::Other;
             // Report after inventory synchronization too: the hand GUID can be stable
@@ -2543,7 +2547,8 @@ mod game {
         let combat_context = !minigame && !pool_ball && !pool_cue && !pool_shot && !k.fishing_active
             && !k.pressure_held && !k.cfg.pressure_key.is_some_and(|key| held.contains(&key))
             && !(r6 && extra_context);
-        let carry_context = r8 && state == "foot" && (aim || r14) && (!r14 || !confirmed_firearm) && !phone_here && !wheel_key
+        let dedicated = close_range == crate::weapons::CloseRange::DedicatedThrowable;
+        let carry_context = r8 && !dedicated && state == "foot" && (aim || r14) && (!r14 || !confirmed_firearm) && !phone_here && !wheel_key
             && watch_interactions && combat_context && !layers.iter().any(|n| n == "radio");
         let carry_hint = r8 && runtime::INTERACTIONS.carried_hint(now);
         let throw_down = r12 && held.iter().any(|&key| {
@@ -2698,7 +2703,7 @@ mod game {
         }
         // Empty-hand grapple remains unchanged. V with a positively identified held melee
         // object is a contextual action only; aimed throw layers retain priority.
-        if r13 && !confirmed_firearm && ((!hand_empty && (confirmed_throwable || confirmed_combat || carry_hint)) || (r14 && carried_item))
+        if r13 && !dedicated && !confirmed_firearm && ((!hand_empty && (confirmed_throwable || confirmed_combat || carry_hint)) || (r14 && carried_item))
             && !targeted_throw && !carried && watch_interactions && combat_context && !phone_here && !wheel_key {
             layers.push(String::from("armed_melee"));
         }
@@ -2842,14 +2847,24 @@ mod game {
         let r27_defense = r27_active && aim
             && held.iter().any(|&c| k.cfg.binds_in("melee_defense", c));
         // Use the existing guard clock, but only for R27's armed defense.
-        let r27_guard = r27 && crate::weapons::sustained_guard(&mut k.r26_guard_since, r27_defense && !hand_changed, now);
+        let r27_guard = r27 && !r28 && crate::weapons::sustained_guard(&mut k.r26_guard_since, r27_defense && !hand_changed, now);
         if r27_active { layers.push(String::from("r27_weapon_attack")); }
         if r27_lock { layers.push(String::from("r27_weapon_lock")); }
-        if r27_defense { layers.push(String::from("r27_weapon_dodge")); }
-        if r27_guard { layers.push(String::from("r27_weapon_guard")); }
+        // R28: keep the neutral and defensive routes free of native AIM/CONTEXT_LT.
+        // AIM is owned only by the deliberate V precision session; native A stays held
+        // throughout defense, with no experimental 180ms route transition for armed items.
+        if r28 {
+            if r27_active && aim && !r27_lock && !r27_defense {
+                layers.push(String::from("r28_armed_neutral"));
+            }
+            if r27_defense { layers.push(String::from("r28_armed_defense")); }
+        } else {
+            if r27_defense { layers.push(String::from("r27_weapon_dodge")); }
+            if r27_guard { layers.push(String::from("r27_weapon_guard")); }
+        }
         // Known observed hand-only weapon or positive native DROP_WEAPON prompt.
         // Never drop the recognized storable knife or an unclassified object.
-        let r27_drop = r27_active && !aim
+        let r27_drop = !r28 && r27_active && !aim
             && close_range != crate::weapons::CloseRange::ThrowableMelee
             && (close_range == crate::weapons::CloseRange::ObservedThrowable
                 || runtime::INTERACTIONS.weapon_drop_hint(now));
@@ -2857,6 +2872,13 @@ mod game {
 
         if k.r26_session.recovery { layers.push(String::from("r26_throw_recovery")); }
         if k.r26_session.cancel_owned { layers.push(String::from("r26_throw_cancel")); }
+        // Positively identified dedicated grenade: leave native ATTACK and AIM intact.
+        // Never make a keyboard grenade press into an armed X pulse or a V release.
+        if r28 && dedicated && k.hand_raw.is_some_and(|h| h.is_some()) && r26_foot_live
+            && focus.is_some() && !pad_mode {
+            layers.push(String::from("r28_dedicated"));
+            if aim { layers.push(String::from("r28_dedicated_aim")); }
+        }
         // The world map, the lockpick minigames and the cue ball have sections of their own, as layers.
         for (on, n) in [(on_map, "map"), (lockpick, "minigame"), (pool_ball, "pool_ball"), (pool_cue, "pool_cue")] {
             if on && k.cfg.has_section(n) && !layers.iter().any(|l| l == n) {
