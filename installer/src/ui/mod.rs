@@ -3,6 +3,8 @@
 
 pub mod bindings;
 pub mod install;
+#[cfg(windows)]
+mod lmb;
 pub mod logo;
 pub mod settings;
 pub mod theme;
@@ -334,6 +336,10 @@ pub struct App {
     tab: Tab,
     shared: Shared,
     install: install::InstallTab,
+    #[cfg(windows)]
+    use_lmb: bool,
+    #[cfg(windows)]
+    lmb: lmb::LmbTab,
     bindings: bindings::BindingsTab,
     settings: settings::SettingsTab,
     /// Closing with unsaved bindings: asked first.
@@ -350,12 +356,16 @@ impl App {
         theme::apply(&cc.egui_ctx);
         let shared = Shared::new(&cc.egui_ctx);
         // First start: install first. Afterwards the bindings are what people come back for.
-        let tab = if shared.settings.game_folder.is_empty() { Tab::Install } else { Tab::Bindings };
+        let tab = if cfg!(windows) || shared.settings.game_folder.is_empty() { Tab::Install } else { Tab::Bindings };
         #[allow(unused_mut)]
         let mut app = App {
             tab,
             shared,
             install: install::InstallTab::new(),
+            #[cfg(windows)]
+            use_lmb: false,
+            #[cfg(windows)]
+            lmb: lmb::LmbTab::default(),
             bindings: bindings::BindingsTab::new(),
             settings: settings::SettingsTab::default(),
             confirm_close: false,
@@ -397,6 +407,21 @@ impl App {
             ui.add_space(4.0);
             logo::show(ui, logo::Kind::Bar).on_hover_text(format!("truekeys {}", env!("CARGO_PKG_VERSION")));
             ui.add_space(16.0);
+            #[cfg(windows)]
+            {
+                let can_switch = !self.shared.busy() && !self.bindings.dirty() && !self.lmb.busy() && !self.install.busy();
+                let was_lmb = self.use_lmb;
+                ui.add_enabled_ui(can_switch, |ui| {
+                    ui.selectable_value(&mut self.use_lmb, false, "VODKA");
+                    ui.selectable_value(&mut self.use_lmb, true, "Larpmorebetter");
+                });
+                if was_lmb != self.use_lmb { self.tab = Tab::Install; }
+                ui.separator();
+                if self.use_lmb {
+                    ui.label(theme::muted("Experimental LMB installation"));
+                    return;
+                }
+            }
             for (tab, name) in [(Tab::Install, "Install"), (Tab::Bindings, "Bindings"), (Tab::Settings, "Settings")] {
                 if tab_button(ui, name, self.tab == tab).clicked() {
                     self.tab = tab;
@@ -520,10 +545,23 @@ impl eframe::App for App {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         #[cfg(debug_assertions)]
         self.snapshot(ctx);
-        self.shared.tick(ctx);
+        #[cfg(windows)]
+        let lmb_mode = self.use_lmb;
+        #[cfg(not(windows))]
+        let lmb_mode = false;
+        if !lmb_mode { self.shared.tick(ctx); }
         egui::TopBottomPanel::top("top")
             .frame(egui::Frame::new().fill(theme::PANEL).inner_margin(egui::Margin::symmetric(12, 10)).stroke(egui::Stroke::new(1.0_f32, theme::LINE)))
             .show(ctx, |ui| self.top_bar(ui));
+        #[cfg(windows)]
+        if self.use_lmb {
+            if self.lmb.busy() && ctx.input(|i| i.viewport().close_requested()) {
+                ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+            }
+            egui::CentralPanel::default().frame(egui::Frame::new().fill(theme::BG))
+                .show(ctx, |ui| self.lmb.ui(ui));
+            return;
+        }
         // The Bindings tab keeps its file in step even while another tab is open (Settings edits it).
         if self.tab != Tab::Bindings {
             self.bindings.sync(&mut self.shared);

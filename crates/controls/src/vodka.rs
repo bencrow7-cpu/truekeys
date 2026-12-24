@@ -109,7 +109,12 @@ pub enum Found {
 }
 
 /// The start-up check: `vodka`: the `vodka = on` option. Returns what it found and a log line.
-#[cfg(not(test))]
+#[cfg(all(not(test), feature = "lmb"))]
+pub fn check(_vodka: bool) -> (Found, String) {
+    (Found::NoFile, String::from("LMB: VODKA configuration integration disabled for this runtime"))
+}
+
+#[cfg(all(not(test), not(feature = "lmb")))]
 pub fn check(vodka: bool) -> (Found, String) {
     if host::sys::env_var("LARP_MNK").is_some_and(|v| flag(&String::from_utf16_lossy(&v)) == Some(false)) {
         return (Found::NoFile, String::from("VODKA: its own keyboard mode is off (LARP_MNK=0)"));

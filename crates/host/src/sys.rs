@@ -96,6 +96,12 @@ pub fn exe_dir() -> Vec<u16> {
     d
 }
 
+/// Explicit data directory for an independently installed native mod. The caller
+/// must supply a verified absolute directory with a trailing separator.
+pub fn set_data_dir(dir: &[u16]) {
+    *EXE_DIR.lock() = Some(dir.to_vec());
+}
+
 static EXE_DIR: crate::lock::Lock<Option<Vec<u16>>> = crate::lock::Lock::new(None);
 static SYS_GET_MODULE_FILE_NAME_W: Lazy = Lazy::new("kernel32.dll", "GetModuleFileNameW");
 static GET_COMMAND_LINE_W: Lazy = Lazy::new("kernel32.dll", "GetCommandLineW");

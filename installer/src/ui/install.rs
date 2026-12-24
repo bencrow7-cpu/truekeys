@@ -62,6 +62,8 @@ impl InstallTab {
         InstallTab { folder: String::new(), pengvin: None, vodka: None, status: None, log: Vec::new(), busy: None, started: false }
     }
 
+    pub fn busy(&self) -> bool { self.busy.is_some() }
+
     fn run(&mut self, job: Job, ctx: &egui::Context) {
         let dir = PathBuf::from(self.folder.trim());
         let (tx, rx) = mpsc::channel();
