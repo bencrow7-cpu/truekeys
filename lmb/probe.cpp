@@ -92,12 +92,12 @@ DWORD WINAPI worker(void* parameter) {
     if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_PIN,
                             reinterpret_cast<LPCWSTR>(mod), &pinned)) return 0;
     wchar_t path[32768]{};
-    DWORD n = GetModuleFileNameW(mod, path, static_cast<DWORD>(_countof(path)));
-    if (!n || n >= _countof(path)) return 0;
+    DWORD n = GetModuleFileNameW(mod, path, static_cast<DWORD>((sizeof(path)/sizeof(path[0]))));
+    if (!n || n >= (sizeof(path)/sizeof(path[0]))) return 0;
     while (n && path[n-1] != L'\\' && path[n-1] != L'/') --n;
     constexpr wchar_t name[] = L"trukey_lmb_probe.log";
-    if (n + _countof(name) > _countof(path)) return 0;
-    for (size_t i=0; i<_countof(name); ++i) path[n+i]=name[i];
+    if (n + (sizeof(name)/sizeof(name[0])) > (sizeof(path)/sizeof(path[0]))) return 0;
+    for (size_t i=0; i<(sizeof(name)/sizeof(name[0])); ++i) path[n+i]=name[i];
     FILE* log = nullptr;
     if (_wfopen_s(&log, path, L"w") || !log) return 0;
     fprintf(log,"R36 LMB read-only probe; no hooks, no settings edits, no gameplay input changes.\n");
