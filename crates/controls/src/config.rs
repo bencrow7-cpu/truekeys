@@ -1571,7 +1571,7 @@ WheelUp = SNIPER_ZOOM_IN_SECONDARY
             assert_eq!(alloc::format!("{:?}", c.sections[i].binds), alloc::format!("{:?}", section.binds), "{}", section.name);
         }
         let code = |n| key_code(n).unwrap();
-        let keys = |chain: &[usize], key: &str| c.lookup(chain, code(key)).unwrap().iter()
+        let keys = |chain: &[usize], key: &str| c.lookup(chain, key_code(key).unwrap()).unwrap().iter()
             .map(|t| match t.what { What::Key(k) if !t.tap && !t.short => k, _ => panic!("not a native hold") }).collect::<Vec<_>>();
         let pair = c.with_layer(c.chain("foot", true), "r32_activity_triggers");
         assert_eq!(keys(&pair, "Mouse1"), alloc::vec![code("Mouse1")]);
