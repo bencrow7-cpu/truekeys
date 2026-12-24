@@ -27,6 +27,8 @@ jobs:
         run: rustup show
       - name: Patcher tests
         run: python -m unittest discover -s patcher
+      - name: LMB configuration preflight tests
+        run: python -m unittest discover -s tools -p test_lmb_preflight.py
       - name: Select the matching candidate configuration
         shell: pwsh
         run: |
@@ -64,7 +66,9 @@ jobs:
           Copy-Item $candidateIni custom-windows/truekeys.ini
           Copy-Item LICENSE custom-windows/LICENSE.txt
           Copy-Item THIRD-PARTY.md custom-windows/THIRD-PARTY.txt
-          @("Trukey candidate: $env:TRUKEY_CANDIDATE", 'Close the game and back up the previous DLL and INI together.', 'Install using the included installer. It backs up and replaces the active configuration; for an existing manual installation replace both packaged DLL and INI.', 'The installer backs up and replaces prior active INIs with the exact candidate; only the current truekeys.ini is in this package.', 'Gameplay validation remains pending.') | Set-Content custom-windows/INSTALL.txt
+          Copy-Item tools/lmb_preflight.py custom-windows/
+          Copy-Item docs/R35-COMPATIBILITY.md custom-windows/
+          @("Trukey candidate: $env:TRUKEY_CANDIDATE", 'Close the game and back up the previous DLL and INI together.', 'Install using the included installer. It backs up and replaces the active configuration; for an existing manual installation replace both packaged DLL and INI.', 'The installer backs up and replaces prior active INIs with the exact candidate; only the current truekeys.ini is in this package.', 'Gameplay validation remains pending.', 'The LMB preflight is optional and does not install or validate the TrueKeys loader. See R35-COMPATIBILITY.md.') | Set-Content custom-windows/INSTALL.txt
       - name: Verify package binaries and matching configuration
         shell: pwsh
         run: |

@@ -1222,6 +1222,13 @@ mod tests {
     }
 
     #[test]
+    fn r35_preserves_baseline3_ini_bindings() {
+        let baseline = include_str!("../../../config/truekeys-custom-v1.5-candidate-r34.ini");
+        let candidate = include_str!("../../../config/truekeys-custom-v1.5-candidate-r35.ini");
+        assert_eq!(baseline.split_once('\n').unwrap().1, candidate.split_once('\n').unwrap().1);
+    }
+
+    #[test]
     fn r34_preserves_r33_ini_bindings() {
         let r33 = include_str!("../../../config/truekeys-custom-v1.5-candidate-r33.ini");
         let r34 = include_str!("../../../config/truekeys-custom-v1.5-candidate-r34.ini");

@@ -62,6 +62,8 @@ mod phone_navigation;
 mod tap_hold;
 #[cfg_attr(test, allow(dead_code))]
 mod vodka;
+#[cfg_attr(test, allow(dead_code))]
+mod runner_ownership;
 /// The native mouse look's call sites are redirected (camera.rs).
 #[cfg(not(test))]
 static LOOK_HOOKED: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
@@ -4866,6 +4868,10 @@ mod game {
             };
             state.load_config(true);
             state.cfg_check_at = sys::now_ms() + 1000;
+            // R35: report independent runner input ownership without changing it.
+            if let Some(report) = crate::runner_ownership::check() {
+                state.log.line(&report);
+            }
             // VODKA's own keyboard mode (vodka.rs): once, from the file VODKA's launcher passed.
             let (found, l) = crate::vodka::check(state.cfg.vodka);
             if !l.is_empty() {
