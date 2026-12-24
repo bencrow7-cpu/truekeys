@@ -503,6 +503,8 @@ static SEEN_NEW: AtomicBool = AtomicBool::new(false);
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Item {
+    // R33: equippable +0x20, distinct from the shared weapon-info hash.
+    pub catalog: u32,
     pub guid: (u64, u64),
     pub key: u8,
     pub weapon: u32,
@@ -763,17 +765,32 @@ fn item_info(at: usize) -> Option<(usize, Item)> {
             }
         }
     }
-    let mut item = Item { guid: (0, 0), key: 0, weapon, ammo, firearm, slots, nslots, def40 };
+    let mut item = Item { catalog: r32(eq + 0x20), guid: (0, 0), key: 0, weapon, ammo, firearm, slots, nslots, def40 };
     item.key = classify(&item);
     Some((if ptr(def) { def } else { eq }, item))
 }
 
-/// The key an item goes on.
+// R33: matched equippable catalog IDs and weapon-info IDs from the ordered
+// R32 equipment diagnostics. The same weapon info can be used by multiple props.
+// Require the exact pair, zero ammo and the observed projectile/non-projectile
+// metadata. A shared info hash alone is not evidence of a melee weapon.
+fn r33_catalog_melee(i: &Item) -> bool {
+    i.ammo == 0 && match (i.weapon, i.catalog, i.firearm) {
+        (0x8119_F208, 0xF59F_9D17 | 0x92B2_4A47 | 0x72E7_B75C |
+            0xC64C_C482 | 0x6531_E559 | 0x3BB4_EDF6 | 0x573F_E73A |
+            0x2ADA_4BA0 | 0x5357_41A4, false) => true,
+        (0x54B1_5580, 0xBB98_E9A9, true) |
+        (0x8852_F2F6, 0x3DEF_9F33, true) => true,
+        _ => false,
+    }
+}
+
+/// The key an item goes on. This is the keyboard shortcut only, not the native wheel or storage.
 pub fn classify(i: &Item) -> u8 {
     let slots = &i.slots[..i.nslots];
     if i.weapon == DEDICATED_GRENADE {
         6
-    } else if i.weapon == DUAL_USE_KNIFE {
+    } else if i.weapon == DUAL_USE_KNIFE || r33_catalog_melee(i) {
         2
     } else if matches!(i.weapon, BINOCULARS | FLASHLIGHT | FISHING_ROD) {
         4
@@ -886,6 +903,10 @@ impl Slots {
                 CloseRange::DedicatedThrowable
             } else if i.weapon == DUAL_USE_KNIFE {
                 CloseRange::ThrowableMelee
+            } else if i.key == 2 && r33_catalog_melee(i) {
+                // Melee, not forced ThrowableMelee: the R32 native throw prompt
+                // must confirm permission before V release issues an attack.
+                CloseRange::Melee
             } else if i.key == 2 && !i.firearm && OBSERVED_AIM_THROW.contains(&i.weapon) {
                 CloseRange::ObservedThrowable
             } else if i.key == 2 && !i.firearm {
@@ -906,7 +927,7 @@ impl Slots {
     /// The item `guid` for the log: weapon hash, whether it shoots, ammo type and key.
     pub fn describe(&self, guid: (u64, u64)) -> String {
         match self.buckets.iter().flatten().find(|i| i.guid == guid) {
-            Some(i) => alloc::format!("weapon {:08x} shoots {} ammo {:08x} key {}", i.weapon, i.firearm, i.ammo, i.key),
+            Some(i) => alloc::format!("weapon {:08x} shoots {} ammo {:08x} key {} catalog {:08x}", i.weapon, i.firearm, i.ammo, i.key, i.catalog),
             None => String::from("not among the carried weapons"),
         }
     }
@@ -1059,7 +1080,81 @@ mod tests {
     use super::*;
 
     fn item(key: u8, w: u32) -> Item {
-        Item { guid: (u64::from(w), 1), key, weapon: w, ammo: 0, firearm: false, slots: [0; 6], nslots: 1, def40: 0 }
+        Item { catalog: 0, guid: (u64::from(w), 1), key, weapon: w, ammo: 0, firearm: false, slots: [0; 6], nslots: 1, def40: 0 }
+    }
+
+    #[test]
+    fn r33_exact_catalog_pair_routes_melee_without_forcing_throw() {
+        let variants = [
+            (0xF59F9D17, 0x8119F208, false), // Claw Hammer
+            (0x92B24A47, 0x8119F208, false), // Club Hammer
+            (0x72E7B75C, 0x8119F208, false), // Mallet
+            (0xC64CC482, 0x8119F208, false), // Torque Wrench
+            (0x6531E559, 0x8119F208, false), // Wrench
+            (0x3BB4EDF6, 0x8119F208, false), // Claw Hammer (01A)
+            (0x573FE73A, 0x8119F208, false), // Claw Hammer (03A)
+            (0x2ADA4BA0, 0x8119F208, false), // Pipe Wrench (01B)
+            (0x535741A4, 0x8119F208, false), // Wrench (04B)
+            (0xBB98E9A9, 0x54B15580, true), // EDC Knife
+            (0x3DEF9F33, 0x8852F2F6, true), // Switchblade
+        ];
+        for (catalog, weapon, firearm) in variants {
+            let mut i = item(0, weapon);
+            i.catalog = catalog;
+            i.firearm = firearm;
+            i.slots = [0, 1, 0, 0, 0, 0];
+            i.nslots = 2;
+            i.key = classify(&i);
+            assert_eq!(i.key, 2);
+            let mut s = Slots::new();
+            s.replace(alloc::vec![i]);
+            let class = s.close_range(i.guid);
+            assert_eq!(class, CloseRange::Melee);
+            assert!(class.melee_layer(firearm, true));
+            assert!(class.melee_layer(firearm, false));
+            assert!(class.confirmed_combat(Some(false)));
+            assert!(!class.targeted_throw(true));
+            assert!(!s.observed_bat(i.guid));
+            assert!(!native_carried_route(class, true));
+            assert!(!r33_catalog_melee(&Item { ammo: 1, ..i }));
+            assert!(!r33_catalog_melee(&Item { firearm: !firearm, ..i }));
+            assert!(!r33_catalog_melee(&Item { catalog: 0, ..i }));
+            assert!(!r33_catalog_melee(&Item { weapon: 0x34C06751, ..i }));
+        }
+    }
+
+    #[test]
+    fn r33_unknown_props_and_existing_native_routes_unchanged() {
+        let variants = [
+            (0, 0x8119F208, false, 2, CloseRange::ObservedThrowable),
+            (0x7834603F, 0x4E569F4C, false, 2, CloseRange::ObservedThrowable),
+            (0, 0x54B15580, true, 6, CloseRange::Other),
+            (0, 0x8852F2F6, true, 6, CloseRange::Other),
+            (0xA17B7528, DUAL_USE_KNIFE, true, 2, CloseRange::ThrowableMelee),
+            (0x29E48687, OBSERVED_BAT, false, 2, CloseRange::Melee),
+            (0, DEDICATED_GRENADE, true, 6, CloseRange::DedicatedThrowable),
+            (0, 0x32E2EB0A, true, 6, CloseRange::Other),
+        ];
+        for (catalog, weapon, firearm, key, expected) in variants {
+            let mut i = item(0, weapon);
+            i.catalog = catalog;
+            i.firearm = firearm;
+            i.slots = [0, 1, 0, 0, 0, 0];
+            i.nslots = 2;
+            i.key = classify(&i);
+            assert_eq!(i.key, key);
+            assert!(!r33_catalog_melee(&i));
+            let mut s = Slots::new();
+            s.replace(alloc::vec![i]);
+            assert_eq!(s.close_range(i.guid), expected);
+        }
+    }
+
+    #[test]
+    fn r33_preserves_all_r32_ini_bindings() {
+        let r32 = include_str!("../../../config/truekeys-custom-v1.5-candidate-r32.ini");
+        let r33 = include_str!("../../../config/truekeys-custom-v1.5-candidate-r33.ini");
+        assert_eq!(r32.split_once('\n').unwrap().1, r33.split_once('\n').unwrap().1);
     }
 
     #[test]
