@@ -1560,6 +1560,28 @@ WheelUp = SNIPER_ZOOM_IN_SECONDARY
     }
 
     #[test]
+    fn r32_preserves_r31_and_adds_native_pair_and_armed_defense() {
+        let (c, notes) = Config::parse(include_str!("../../../config/truekeys-custom-v1.5-candidate-r32.ini"));
+        assert!(notes.is_empty(), "{notes:?}");
+        let (old, _) = Config::parse(include_str!("../../../config/truekeys-custom-v1.5-candidate-r31.ini"));
+        assert_eq!(c.keybind, old.keybind);
+        assert_eq!(c.release_throw_binding(), old.release_throw_binding());
+        for section in &old.sections {
+            let i = c.index(&section.name).expect("R31 section preserved");
+            assert_eq!(alloc::format!("{:?}", c.sections[i].binds), alloc::format!("{:?}", section.binds), "{}", section.name);
+        }
+        let code = |n| key_code(n).unwrap();
+        let keys = |chain: &[usize], key: &str| c.lookup(chain, code(key)).unwrap().iter()
+            .map(|t| match t.what { What::Key(k) if !t.tap && !t.short => k, _ => panic!("not a native hold") }).collect::<Vec<_>>();
+        let pair = c.with_layer(c.chain("foot", true), "r32_activity_triggers");
+        assert_eq!(keys(&pair, "Mouse1"), alloc::vec![code("Mouse1")]);
+        assert_eq!(keys(&pair, "Mouse2"), alloc::vec![code("Mouse2")]);
+        let defense = c.with_layer(c.chain("foot", true), "r32_armed_defense");
+        assert_eq!(keys(&defense, "Mouse2"), alloc::vec![code("Mouse2"), code("F4"), code("F11"), code("NumMul")]);
+        assert_eq!(keys(&defense, "Space"), alloc::vec![code("F8"), code("Space")]);
+    }
+
+    #[test]
     fn r31_preserves_r30_and_restores_native_activity_and_carried_input() {
         let (c, notes) = Config::parse(include_str!("../../../config/truekeys-custom-v1.5-candidate-r31.ini"));
         assert!(notes.is_empty(), "{notes:?}");

@@ -92,6 +92,15 @@ impl Hints {
                 && cfg.binds_in("r31_activity_native", key) {
                 add("r31_activity");
             }
+            if cfg.has_section("r32_activity_triggers")
+                && matches!(label.as_str(), "CONTEXT_RT" | "CONTEXT_LT" | "SCRIPT_RT" | "SCRIPT_LT")
+                && cfg.binds_in("r32_activity_triggers", key) {
+                add("r32_activity_triggers");
+            }
+            if cfg.has_section("r32_armed_defense")
+                && matches!(label.as_str(), "THROW_CANCEL" | "THROWABLE_INCREASE_THROW_SPEED" | "THROWABLE_DECREASE_THROW_SPEED") {
+                add("r32_native_throw");
+            }
             if MOUSE_HINTS.contains(&label.as_str()) {
                 add("melee");
                 if cfg.has_section("melee_timing") { add("melee_timing"); }
@@ -178,6 +187,14 @@ impl Hints {
         self.for_button(key, "r31_activity", now, |h| h.label.clone())
     }
 
+    pub fn dual_trigger_hint(&self, now: u64) -> bool {
+        self.0.lock().iter().any(|h| h.source == "r32_activity_triggers" && fresh(h.seen, now))
+    }
+
+    pub fn native_throw_hint(&self, now: u64) -> bool {
+        self.0.lock().iter().any(|h| h.source == "r32_native_throw" && fresh(h.seen, now))
+    }
+
     pub fn weapon_drop_hint(&self, now: u64) -> bool {
         self.0.lock().iter().any(|h| h.source == "r27_drop" && fresh(h.seen, now))
     }
@@ -209,6 +226,12 @@ impl Hints {
             })
             .map(select)
     }
+}
+
+/// A native paired-trigger activity keeps ownership while either physical trigger
+/// remains held, regardless of which is pressed first. Context loss ends ownership.
+pub(crate) fn native_trigger_pair(owned: bool, eligible: bool, held: bool, hint: bool) -> bool {
+    eligible && held && (owned || hint)
 }
 
 /// Own one native activity press until release. A disappearing prompt is
@@ -439,6 +462,29 @@ mod tests {
         targets
             .iter()
             .any(|t| matches!(t.what, What::Key(c) if c == key_code(name).unwrap()))
+    }
+
+    #[test]
+    fn r32_native_pair_retains_ownership_across_second_trigger_and_release() {
+        assert!(!native_trigger_pair(false, true, true, false));
+        let first = native_trigger_pair(false, true, true, true);
+        assert!(first);
+        assert!(native_trigger_pair(first, true, true, false)); // prompt consumed, second trigger held
+        assert!(!native_trigger_pair(first, true, false, false)); // both released
+        assert!(!native_trigger_pair(first, false, true, true)); // context lost
+        let (cfg, notes) = Config::parse(include_str!("../../../config/truekeys-custom-v1.5-candidate-r32.ini"));
+        assert!(notes.is_empty(), "{notes:?}");
+        let h = configured(&cfg);
+        h.observe("INPUT_CONTEXT_RT", 100);
+        assert!(h.dual_trigger_hint(101));
+        assert!(!h.dual_trigger_hint(221));
+        h.clear();
+        h.observe("INPUT_DANCE", 100);
+        assert!(!h.dual_trigger_hint(101));
+        h.observe("INPUT_ATTACK", 100);
+        assert!(!h.native_throw_hint(101));
+        h.observe("INPUT_THROW_CANCEL", 100);
+        assert!(h.native_throw_hint(101));
     }
 
     #[test]

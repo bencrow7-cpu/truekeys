@@ -443,6 +443,8 @@ mod game {
         r26_session: crate::weapons::ThrowSession,
         r26_guard_since: Option<u64>,
         r31_activity_press: crate::interaction::ActivityPress,
+        r32_activity_owned: bool,
+        r32_throw_seen: bool,
         r18_heavy_start_hits: Option<u32>,
         r18_guard_since: Option<u64>,
         r18_guard_was: bool,
@@ -937,6 +939,8 @@ mod game {
             self.r26_session = Default::default();
             self.r26_guard_since = None;
             self.r31_activity_press = Default::default();
+            self.r32_activity_owned = false;
+            self.r32_throw_seen = false;
             self.r18_heavy_start_hits = None;
             self.r18_guard_since = None;
             self.r18_guard_was = false;
@@ -2236,6 +2240,7 @@ mod game {
             .iter().all(|n| k.cfg.has_section(n));
         let r31 = r28 && native_first && ["r31_activity_native", "r31_activity_cancelled", "r31_carried_native"]
             .iter().all(|n| k.cfg.has_section(n));
+        let r32 = r31 && k.cfg.has_section("r32_activity_triggers") && k.cfg.has_section("r32_armed_defense");
         let r27 = r25 && ["r26_throw_recovery", "r27_weapon_attack", "r27_weapon_lock"].iter().all(|n| k.cfg.has_section(n))
             && (r31 || ["r27_weapon_dodge", "r27_weapon_guard"].iter().all(|n| k.cfg.has_section(n)))
             && (r28 || k.cfg.has_section("r27_drop"));
@@ -2558,7 +2563,9 @@ mod game {
         let dedicated = close_range == crate::weapons::CloseRange::DedicatedThrowable;
         let carry_context = r8 && !dedicated && state == "foot" && (aim || r14) && (!r14 || !confirmed_firearm) && !phone_here && !wheel_key
             && watch_interactions && combat_context && !layers.iter().any(|n| n == "radio");
-        let carry_hint = r8 && runtime::INTERACTIONS.carried_hint(now);
+        let recognized_melee = matches!(close_range, crate::weapons::CloseRange::Melee | crate::weapons::CloseRange::ThrowableMelee);
+        // A native throw-cancel prompt on a melee weapon is not proof of a consumable.
+        let carry_hint = r8 && runtime::INTERACTIONS.carried_hint(now) && !(r32 && recognized_melee);
         let throw_down = r12 && held.iter().any(|&key| {
             let chain = k.cfg.with_layer(Vec::new(), "carried_aim");
             k.cfg.lookup(&chain, key).is_some_and(|ts| ts.iter().any(|t|
@@ -2586,7 +2593,7 @@ mod game {
         let melee = state == "foot" && !r31_native_default && close_range.melee_layer(gun, aim)
             && !wheel_key && !phone_here && k.cfg.has_section("melee") && !carried && !(r31 && r30_carry);
         let combat = melee && confirmed_combat && k.cfg.has_section("melee_combat") && combat_context;
-        let targeted_throw = r6 && state == "foot" && aim && confirmed_throwable
+        let targeted_throw = r6 && state == "foot" && aim && (confirmed_throwable || (r32 && recognized_melee))
             && !wheel_key && !phone_here && combat_context && !carried;
         let exclusive_melee = melee && close_range.exclusive_melee(aim, combat, r6);
         // Only a confirmed melee hand may use N for heavy strikes. No unknown
@@ -2820,8 +2827,17 @@ mod game {
         let r25_cancel = r26_cancel_held || k.cfg.keybind.iter().any(|(a, c)|
             ((!r26 && a == "THROW_CANCEL") || a == "ID_2AB") && held.contains(c));
         let r25_before = k.r25_throw;
+        // For a previously unverified ordinary weapon, expose native precision aim
+        // but do not issue ATTACK on release unless the game actually advertised throwing.
+        // Tested knife/bat keep their established path; dedicated throwables and carried props are separate.
+        if !r25_selected || hand_changed || r25_fresh { k.r32_throw_seen = false; }
+        if r32 && r25_selected && r25_held && runtime::INTERACTIONS.native_throw_hint(now) {
+            k.r32_throw_seen = true;
+        }
+        let r32_release_allowed = !r32 || !recognized_melee || confirmed_throwable
+            || r25_held || k.r32_throw_seen;
         k.r25_throw.step(now, r25_held, r25_fresh,
-            r25_ready && !hand_changed && k.hand_raw.is_some(), r25_cancel);
+            r25_ready && !hand_changed && k.hand_raw.is_some() && r32_release_allowed, r25_cancel);
         if r25_before != k.r25_throw {
             k.log.line(&alloc::format!("R25 THROW: {:?} -> {:?}; ready={r25_ready}; class={close_range:?}", r25_before, k.r25_throw));
         }
@@ -2872,7 +2888,7 @@ mod game {
             if r27_active && aim && !r27_lock && !r27_defense {
                 layers.push(String::from("r28_armed_neutral"));
             }
-            if r27_defense { layers.push(String::from("r28_armed_defense")); }
+            if r27_defense { layers.push(String::from(if r32 { "r32_armed_defense" } else { "r28_armed_defense" })); }
             // R29's short dodge stays unchanged. The R19 hold threshold/complete
             // native LT-family route is tried only for sustained armed guard.
             let r30_guard = r30 && crate::weapons::sustained_guard(&mut k.r26_guard_since,
@@ -2910,8 +2926,21 @@ mod game {
         }
         // R31: a positively observed native RT activity owns only a fresh
         // non-weapon, unaimed press. Never change weapon or UI bindings.
+        let r32_activity_eligible = r32 && watch_interactions && !confirmed_firearm && !confirmed_throwable
+            && close_range == crate::weapons::CloseRange::Other
+            && !phone_here && !wheel_key && !grapple_active && !carry_hint && !carried_item
+            && !minigame && !pool_ball && !pool_cue && !pool_shot && !k.fishing_active
+            && !layers.iter().any(|n| n == "radio") && now.saturating_sub(k.wheel_key_ms) >= 300;
+        let r32_triggers_held = held.iter().any(|&key| k.cfg.binds_in("r32_activity_triggers", key));
+        let r32_activity_before = k.r32_activity_owned;
+        k.r32_activity_owned = crate::interaction::native_trigger_pair(k.r32_activity_owned,
+            r32_activity_eligible, r32_triggers_held, runtime::INTERACTIONS.dual_trigger_hint(now));
+        let r32_activity = k.r32_activity_owned;
+        if r32_activity_before != r32_activity {
+            k.log.line(&alloc::format!("R32 ACTIVITY: native paired triggers={r32_activity}"));
+        }
         let r31_eligible = r31 && watch_interactions && !confirmed_firearm && !confirmed_throwable
-            && close_range == crate::weapons::CloseRange::Other && !aim
+            && close_range == crate::weapons::CloseRange::Other && (!aim || r32_activity)
             && !phone_here && !wheel_key && !grapple_active && !carry_hint && !carried_item
             && !minigame && !pool_ball && !pool_cue && !pool_shot
             && !k.fishing_active
@@ -2928,13 +2957,14 @@ mod game {
             k.log.line(&alloc::format!("R31 ACTIVITY: {:?} -> {:?}; prompt={:?}", r31_before, k.r31_activity_press,
                 r31_start.and_then(|key| runtime::INTERACTIONS.activity_hint(key, now))));
         }
-        let r31_owned = r31 && k.r31_activity_press != crate::interaction::ActivityPress::Idle;
+        let r31_owned = r32_activity || (r31 && k.r31_activity_press != crate::interaction::ActivityPress::Idle);
         match k.r31_activity_press {
             crate::interaction::ActivityPress::Native(_) if r31_eligible => layers.push(String::from("r31_activity_native")),
             crate::interaction::ActivityPress::Cancelled(_) if state == "foot" && !phone_here && !wheel_key
                 && !layers.iter().any(|n| n == "radio") => layers.push(String::from("r31_activity_cancelled")),
             _ => {}
         }
+        if r32_activity { layers.push(String::from("r32_activity_triggers")); }
         // The world map, the lockpick minigames and the cue ball have sections of their own, as layers.
         for (on, n) in [(on_map, "map"), (lockpick, "minigame"), (pool_ball, "pool_ball"), (pool_cue, "pool_cue")] {
             if on && k.cfg.has_section(n) && !layers.iter().any(|l| l == n) {
@@ -3433,9 +3463,9 @@ mod game {
         let mut let_go = false;
         // R31 explicit activity aliases must obey the same pressure-meter
         // release/repress logic as an unlayered native mouse button.
-        if r31_native_default {
+        if r31_native_default || r32_activity {
             for &key in &held {
-                if k.cfg.binds_in("r31_native_default", key) && at_zero(key) {
+                if k.cfg.binds_in(if r32_activity { "r32_activity_triggers" } else { "r31_native_default" }, key) && at_zero(key) {
                     virt.retain(|&c| c != key);
                     if Some(key) == k.cfg.aim_key {
                         if let Some(alias) = k.cfg.keybind.iter().find(|(a, _)| a == "AIM").map(|(_, c)| *c) {
@@ -3615,9 +3645,12 @@ mod game {
             }
         }
         let [left, right] = split.unwrap_or([k.throttle; 2]);
+        // Gym/context activity alone uses full native pressure with the meter closed.
+        // Do not reset the stored setting or alter vehicle pressure.
+        let [left, right, shared] = if r32_activity && !k.pressure_held { [1.0; 3] } else { [left, right, k.throttle] };
         // A controller's triggers have their own pressure.
-        hooks::set_pressure(if pad_mode { [1.0; 3] } else { [left, right, k.throttle] });
-        if left.min(right).min(k.throttle) < 1.0 && !k.cfg.pressure_actions.is_empty() && now.saturating_sub(k.pressure_states_ms) >= 250 {
+        hooks::set_pressure(if pad_mode { [1.0; 3] } else { [left, right, shared] });
+        if left.min(right).min(shared) < 1.0 && !k.cfg.pressure_actions.is_empty() && now.saturating_sub(k.pressure_states_ms) >= 250 {
             k.pressure_states_ms = now;
             let mut states: Vec<(usize, usize)> = Vec::new();
             for n in &k.cfg.pressure_actions {
@@ -4694,6 +4727,8 @@ mod game {
                 r26_session: Default::default(),
                 r26_guard_since: None,
                 r31_activity_press: Default::default(),
+                r32_activity_owned: false,
+                r32_throw_seen: false,
                 r18_heavy_start_hits: None,
                 r18_guard_since: None,
                 r18_guard_was: false,
