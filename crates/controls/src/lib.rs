@@ -2834,8 +2834,13 @@ mod game {
         if r32 && r25_selected && r25_held && runtime::INTERACTIONS.native_throw_hint(now) {
             k.r32_throw_seen = true;
         }
+        // R34: exact previously corrected catalog families get the established
+        // native attack-on-release path. The native game still determines its
+        // action; unknown melee and brass knuckles retain the R32 prompt gate.
+        let r34_catalog_release = r32 && k.hand_raw.flatten()
+            .is_some_and(|g| k.slots.r34_catalog_release(g));
         let r32_release_allowed = !r32 || !recognized_melee || confirmed_throwable
-            || r25_held || k.r32_throw_seen;
+            || r25_held || k.r32_throw_seen || r34_catalog_release;
         k.r25_throw.step(now, r25_held, r25_fresh,
             r25_ready && !hand_changed && k.hand_raw.is_some() && r32_release_allowed, r25_cancel);
         if r25_before != k.r25_throw {

@@ -505,6 +505,8 @@ static SEEN_NEW: AtomicBool = AtomicBool::new(false);
 pub struct Item {
     // R33: equippable +0x20, distinct from the shared weapon-info hash.
     pub catalog: u32,
+    // R34: native weapon category, independently corroborated by all 34 catalog dumps.
+    pub weapon_category: u32,
     pub guid: (u64, u64),
     pub key: u8,
     pub weapon: u32,
@@ -748,12 +750,13 @@ fn item_info(at: usize) -> Option<(usize, Item)> {
     if !hand {
         return None;
     }
-    let (mut weapon, mut ammo, mut firearm, mut def40) = (0, 0, false, 0);
+    let (mut weapon, mut ammo, mut firearm, mut def40, mut weapon_category) = (0, 0, false, 0, 0);
     if ptr(def) {
         def40 = r64(def + 0x40);
         let info = r64(def + 0x10);
         if ptr(info) {
             weapon = r32(info + 0x20);
+            weapon_category = r32(info + 0x30);
             // The fire type (+0x364 bit 1, noted before, is clear on the pistol and the rifle).
             firearm = matches!(r32(info + 0x370), 2..=5);
             if r16(info + 0x118) != 0 {
@@ -765,7 +768,7 @@ fn item_info(at: usize) -> Option<(usize, Item)> {
             }
         }
     }
-    let mut item = Item { catalog: r32(eq + 0x20), guid: (0, 0), key: 0, weapon, ammo, firearm, slots, nslots, def40 };
+    let mut item = Item { catalog: r32(eq + 0x20), weapon_category, guid: (0, 0), key: 0, weapon, ammo, firearm, slots, nslots, def40 };
     item.key = classify(&item);
     Some((if ptr(def) { def } else { eq }, item))
 }
@@ -785,12 +788,21 @@ fn r33_catalog_melee(i: &Item) -> bool {
     }
 }
 
+// R34: category 1 is native melee (all 34 R32 catalog entries); 0 includes
+// carried props and dedicated throwables, 2 sidearms, 3 long guns. Source:
+// independent JF PC Native Controls wheel_keys.rs research, confirmed in our
+// own diagnostics. Category alone does not prove throw capability.
+fn r34_native_melee(i: &Item) -> bool {
+    i.weapon_category == 1 && i.ammo == 0 && i.weapon != 0 && i.weapon != UNARMED
+        && !matches!(i.weapon, DEDICATED_GRENADE | BINOCULARS | FLASHLIGHT | FISHING_ROD)
+}
+
 /// The key an item goes on. This is the keyboard shortcut only, not the native wheel or storage.
 pub fn classify(i: &Item) -> u8 {
     let slots = &i.slots[..i.nslots];
     if i.weapon == DEDICATED_GRENADE {
         6
-    } else if i.weapon == DUAL_USE_KNIFE || r33_catalog_melee(i) {
+    } else if i.weapon == DUAL_USE_KNIFE || r33_catalog_melee(i) || r34_native_melee(i) {
         2
     } else if matches!(i.weapon, BINOCULARS | FLASHLIGHT | FISHING_ROD) {
         4
@@ -903,9 +915,9 @@ impl Slots {
                 CloseRange::DedicatedThrowable
             } else if i.weapon == DUAL_USE_KNIFE {
                 CloseRange::ThrowableMelee
-            } else if i.key == 2 && r33_catalog_melee(i) {
-                // Melee, not forced ThrowableMelee: the R32 native throw prompt
-                // must confirm permission before V release issues an attack.
+            } else if i.key == 2 && (r33_catalog_melee(i) || r34_native_melee(i)) {
+                // Native melee category is independent of projectile/fire metadata.
+                // Keep ordinary melee, not forced ThrowableMelee.
                 CloseRange::Melee
             } else if i.key == 2 && !i.firearm && OBSERVED_AIM_THROW.contains(&i.weapon) {
                 CloseRange::ObservedThrowable
@@ -924,10 +936,19 @@ impl Slots {
             && i.key == 2 && !i.firearm)
     }
 
+    /// R34 limited candidate: restore the native V release attack for the
+    /// exact R33 corrected catalog pairs, only with corroborating native melee
+    /// metadata. This is an explicit aim/throw input, not proof that a throw
+    /// animation exists; actual game handling needs in-game validation.
+    pub fn r34_catalog_release(&self, guid: (u64, u64)) -> bool {
+        self.buckets.iter().flatten().any(|i| i.guid == guid && i.key == 2
+            && r34_native_melee(i) && r33_catalog_melee(i))
+    }
+
     /// The item `guid` for the log: weapon hash, whether it shoots, ammo type and key.
     pub fn describe(&self, guid: (u64, u64)) -> String {
         match self.buckets.iter().flatten().find(|i| i.guid == guid) {
-            Some(i) => alloc::format!("weapon {:08x} shoots {} ammo {:08x} key {} catalog {:08x}", i.weapon, i.firearm, i.ammo, i.key, i.catalog),
+            Some(i) => alloc::format!("weapon {:08x} shoots {} ammo {:08x} key {} catalog {:08x} category {}", i.weapon, i.firearm, i.ammo, i.key, i.catalog, i.weapon_category),
             None => String::from("not among the carried weapons"),
         }
     }
@@ -1080,7 +1101,7 @@ mod tests {
     use super::*;
 
     fn item(key: u8, w: u32) -> Item {
-        Item { catalog: 0, guid: (u64::from(w), 1), key, weapon: w, ammo: 0, firearm: false, slots: [0; 6], nslots: 1, def40: 0 }
+        Item { catalog: 0, weapon_category: 0, guid: (u64::from(w), 1), key, weapon: w, ammo: 0, firearm: false, slots: [0; 6], nslots: 1, def40: 0 }
     }
 
     #[test]
@@ -1148,6 +1169,63 @@ mod tests {
             s.replace(alloc::vec![i]);
             assert_eq!(s.close_range(i.guid), expected);
         }
+    }
+
+    #[test]
+    fn r34_native_category_distinguishes_melee_from_firearms_and_props() {
+        // 11 observed weapon-info families cover all 34 catalog entries.
+        for w in [0x5a1f4c6e, 0x13619090, 0xf7877dcc, 0x7155cd2c,
+            0x8119f208, 0xba5151e7, 0xca3f238f, 0x54b15580,
+            0x516b507a, 0x3d928a93, 0x8852f2f6] {
+            let mut i = item(0, w);
+            i.weapon_category = 1;
+            i.firearm = matches!(w, 0x7155cd2c | 0x54b15580 | 0x8852f2f6);
+            i.key = classify(&i);
+            assert_eq!(i.key, 2);
+            let mut slots = Slots::new();
+            slots.replace(alloc::vec![i]);
+            let expected = if w == DUAL_USE_KNIFE { CloseRange::ThrowableMelee } else { CloseRange::Melee };
+            assert_eq!(slots.close_range(i.guid), expected);
+            assert!(!native_carried_route(expected, true));
+            // A native category alone never widens the explicit release allowlist.
+            assert!(!slots.r34_catalog_release(i.guid));
+        }
+        for (w, category) in [(0x4e569f4c, 0), (DEDICATED_GRENADE, 0),
+            (0x5952603e, 2), (0x0b8dbec8, 3)] {
+            let mut i = item(0, w);
+            i.weapon_category = category;
+            assert!(!r34_native_melee(&i));
+        }
+    }
+
+    #[test]
+    fn r34_release_trial_requires_exact_pair_and_native_melee() {
+        for (catalog, weapon, firearm) in [
+            (0xf59f9d17, 0x8119f208, false),
+            (0xc64cc482, 0x8119f208, false),
+            (0xbb98e9a9, 0x54b15580, true),
+            (0x3def9f33, 0x8852f2f6, true),
+        ] {
+            let mut i = item(2, weapon);
+            i.catalog = catalog;
+            i.weapon_category = 1;
+            i.firearm = firearm;
+            let mut slots = Slots::new();
+            slots.replace(alloc::vec![i]);
+            assert!(slots.r34_catalog_release(i.guid));
+            for bad in [Item { weapon_category: 0, ..i }, Item { catalog: 0, ..i },
+                Item { ammo: 1, ..i }, Item { firearm: !firearm, ..i }] {
+                slots.replace(alloc::vec![bad]);
+                assert!(!slots.r34_catalog_release(bad.guid));
+            }
+        }
+    }
+
+    #[test]
+    fn r34_preserves_r33_ini_bindings() {
+        let r33 = include_str!("../../../config/truekeys-custom-v1.5-candidate-r33.ini");
+        let r34 = include_str!("../../../config/truekeys-custom-v1.5-candidate-r34.ini");
+        assert_eq!(r33.split_once('\n').unwrap().1, r34.split_once('\n').unwrap().1);
     }
 
     #[test]
