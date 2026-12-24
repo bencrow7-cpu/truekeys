@@ -601,6 +601,25 @@ pub fn take_host_pad_seen() -> bool {
     HOST_PAD_SEEN.swap(0, Ordering::Relaxed) != 0
 }
 
+// R39: bounded startup telemetry only. These flags never participate in filtering.
+static HOST_PAD_TRACE_ENABLED: AtomicU32 = AtomicU32::new(1);
+static HOST_PAD_TRACE: AtomicU32 = AtomicU32::new(0);
+
+fn trace_host_pad(active: bool, suppressed: bool) {
+    if HOST_PAD_TRACE_ENABLED.load(Ordering::Relaxed) != 0 {
+        HOST_PAD_TRACE.fetch_or(1 | ((active as u32) << 1) | ((suppressed as u32) << 2), Ordering::Relaxed);
+    }
+}
+
+pub fn take_host_pad_trace() -> u32 {
+    HOST_PAD_TRACE.swap(0, Ordering::Relaxed)
+}
+
+pub fn stop_host_pad_trace() {
+    HOST_PAD_TRACE_ENABLED.store(0, Ordering::Relaxed);
+}
+
+
 pub fn set_take_keys(on: bool) {
     TAKE_KEYS.store(on as u32, Ordering::Relaxed);
 }
@@ -636,6 +655,7 @@ unsafe extern "system" fn write_button(device: *mut u8, index: u32, raw: u32) {
     let suppressed = index < 32
         && (SUPPRESS.load(Ordering::Relaxed) & (1 << index) != 0
             || (raw != 0 && TAKE_KEYS.load(Ordering::Relaxed) != 0 && stand_in_down(index)));
+    trace_host_pad(raw != 0, raw != 0 && suppressed);
     if raw != 0 && !suppressed {
         host_pad_seen();
     }
@@ -647,6 +667,7 @@ unsafe extern "system" fn write_button(device: *mut u8, index: u32, raw: u32) {
 unsafe fn trigger(device: *mut u8, axis: u32, raw: f32, dz: f32, limit: f32, add: f32) {
     let base = BASE.load(Ordering::Relaxed);
     let w: unsafe extern "system" fn(*mut u8, u32, f32, f32, f32) = core::mem::transmute(base + WRITE_TRIGGER as usize);
+    trace_host_pad(raw > HOST_PAD_FAR, false);
     if raw > HOST_PAD_FAR {
         host_pad_seen();
     }
@@ -664,6 +685,7 @@ unsafe extern "system" fn write_right_trigger(device: *mut u8, axis: u32, raw: f
 
 unsafe extern "system" fn write_left_stick(device: *mut u8, x: f32, y: f32) {
     let base = BASE.load(Ordering::Relaxed);
+    trace_host_pad(x.abs() > HOST_PAD_FAR || y.abs() > HOST_PAD_FAR, false);
     if x.abs() > HOST_PAD_FAR || y.abs() > HOST_PAD_FAR {
         host_pad_seen();
     }
@@ -803,6 +825,7 @@ unsafe extern "system" fn write_right_stick(device: *mut u8, x: f32, y: f32) {
         run_step(hook);
     }
     let base = BASE.load(Ordering::Relaxed);
+    trace_host_pad(x.abs() > HOST_PAD_FAR || y.abs() > HOST_PAD_FAR, false);
     if x.abs() > HOST_PAD_FAR || y.abs() > HOST_PAD_FAR {
         host_pad_seen();
     }
@@ -1003,3 +1026,4 @@ fn minigame_seen(state: usize) {
         }
     }
 }
+

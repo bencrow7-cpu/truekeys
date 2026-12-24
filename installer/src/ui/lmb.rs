@@ -1,4 +1,4 @@
-//! R38 shared game runtime and LMB profile setup.
+//! R39 shared game runtime and LMB profile setup.
 use std::{path::PathBuf, process::Command, os::windows::process::CommandExt, sync::mpsc};
 use eframe::egui::{self, RichText};
 use super::theme;
@@ -73,7 +73,7 @@ impl LmbTab {
         super::page(ui, 720.0, |ui| {
             super::logo::show(ui, super::logo::Kind::Install);
             ui.label(RichText::new(if both { "Install for both runners" } else { "Install for Larpmorebetter" }).size(22.0).strong());
-            ui.label(theme::muted("R38 installs one shared game-directory runtime and INI. LMB runner input settings are backed up separately; VODKA compatibility stays enabled."));
+            ui.label(theme::muted("R39 installs one shared game-directory runtime and INI. Current LMB settings are backed up separately, including changes since R38. VODKA compatibility stays enabled."));
             ui.add_space(12.0);
             theme::card().show(ui, |ui| {
                 ui.set_width(ui.available_width());
@@ -105,7 +105,7 @@ impl LmbTab {
                         }
                     }
                 });
-                ui.label(RichText::new("Close both runners. Verified R37 native files are archived, not loaded twice.").color(theme::WARN));
+                ui.label(RichText::new("Close both runners. Existing R38 backups stay intact. Verified R37 native files are archived.").color(theme::WARN));
                 ui.add_enabled(!busy, egui::Checkbox::new(&mut self.confirmed_closed, "The runner and game are closed"));
                 let path_ok = !self.folder.trim().is_empty() && PathBuf::from(self.folder.trim()).is_dir() && !self.game.trim().is_empty() && PathBuf::from(self.game.trim()).is_dir();
                 ui.horizontal(|ui| {
@@ -119,7 +119,7 @@ impl LmbTab {
                         self.run("--restore", &ctx);
                     }
                 });
-                ui.label(theme::muted("No reinstall when switching runners. Restore LMB settings does not remove the shared game runtime. Use the VODKA page for shared binding edits."));
+                ui.label(theme::muted("No reinstall when switching runners. Restore LMB settings restores the latest pre-install settings; it does not remove the shared game runtime. Use the VODKA page for shared binding edits."));
             });
             if busy { ui.spinner(); ui.label("Working…"); }
             if !self.log.is_empty() {

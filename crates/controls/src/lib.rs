@@ -414,6 +414,7 @@ mod game {
         lists_pad: bool,
         /// `host_pad = auto`: the device in use.
         device: crate::device::Device,
+        device_trace: crate::device::StartupTrace,
         /// Why `host_pad = auto` can't work here was logged.
         auto_warned: bool,
         /// Frames left to tell the game its input listeners are stale in ([`LISTENERS_STALE`]).
@@ -1972,12 +1973,35 @@ mod game {
             k.auto_warned = true;
             k.log.line("DEVICE host_pad = auto needs the pad hooks, the input update hook and the supported build's listener registry, which are not all there: the host's pad is ignored");
         }
+        // R39: observe input delivery and gating without changing device selection.
+        let diag_quiet_age = k.device.quiet_age(now);
         let switched = if auto && auto_ok {
             k.device.step(now, keys_down, moved, pad_seen && focus.is_some())
         } else {
             k.device.reset()
         };
         let pad_mode = k.device.pad;
+        if !k.device_trace.done {
+            let raw = hooks::take_host_pad_trace();
+            let flags = [
+                raw & 1 != 0, raw & 2 != 0, raw & 4 != 0, pad_seen,
+                pad_seen && focus.is_none(),
+                pad_seen && (keys_down || moved != 0),
+                pad_seen && diag_quiet_age < crate::device::QUIET_MS,
+                pad_seen && !auto_ok,
+            ];
+            if let Some(c) = k.device_trace.observe(now, flags) {
+                k.log.line(&alloc::format!(
+                    "R39 PADTRACE cumulative frames: writer={} raw_active={} suppressed_button={} qualified={} unfocused={} kbm_activity={} quiet_wait={} auto_unavailable={}; auto={} ready={} focus={} pad_mode={} quiet_age_ms={}",
+                    c[0], c[1], c[2], c[3], c[4], c[5], c[6], c[7],
+                    auto, auto_ok, focus.is_some(), pad_mode, diag_quiet_age
+                ));
+            }
+            if k.device_trace.done {
+                hooks::stop_host_pad_trace();
+                k.log.line("R39 PADTRACE startup window ended; normal device switching remains active");
+            }
+        }
         if switched {
             k.log.line(if pad_mode {
                 "DEVICE controller in use: the host's pad goes through, the native keys' actions are on their controller buttons"
@@ -4710,6 +4734,7 @@ mod game {
                 own_lists: Vec::new(),
                 lists_pad: false,
                 device: crate::device::Device::default(),
+                device_trace: crate::device::StartupTrace::default(),
                 auto_warned: false,
                 relisten: 0,
                 lookup_seen: Vec::new(),
@@ -5086,3 +5111,4 @@ mod game {
     }
 
 }
+
