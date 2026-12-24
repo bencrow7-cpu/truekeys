@@ -337,7 +337,7 @@ pub struct App {
     shared: Shared,
     install: install::InstallTab,
     #[cfg(windows)]
-    use_lmb: bool,
+    runner: u8,
     #[cfg(windows)]
     lmb: lmb::LmbTab,
     bindings: bindings::BindingsTab,
@@ -363,7 +363,7 @@ impl App {
             shared,
             install: install::InstallTab::new(),
             #[cfg(windows)]
-            use_lmb: false,
+            runner: 0,
             #[cfg(windows)]
             lmb: lmb::LmbTab::default(),
             bindings: bindings::BindingsTab::new(),
@@ -410,15 +410,16 @@ impl App {
             #[cfg(windows)]
             {
                 let can_switch = !self.shared.busy() && !self.bindings.dirty() && !self.lmb.busy() && !self.install.busy();
-                let was_lmb = self.use_lmb;
+                let was_lmb = self.runner;
                 ui.add_enabled_ui(can_switch, |ui| {
-                    ui.selectable_value(&mut self.use_lmb, false, "VODKA");
-                    ui.selectable_value(&mut self.use_lmb, true, "Larpmorebetter");
+                    ui.selectable_value(&mut self.runner, 0, "VODKA");
+                    ui.selectable_value(&mut self.runner, 1, "Larpmorebetter");
+                    ui.selectable_value(&mut self.runner, 2, "Both runners");
                 });
-                if was_lmb != self.use_lmb { self.tab = Tab::Install; }
+                if was_lmb != self.runner { self.tab = Tab::Install; }
                 ui.separator();
-                if self.use_lmb {
-                    ui.label(theme::muted("Experimental LMB installation"));
+                if self.runner != 0 {
+                    ui.label(theme::muted("Shared installation"));
                     return;
                 }
             }
@@ -546,7 +547,7 @@ impl eframe::App for App {
         #[cfg(debug_assertions)]
         self.snapshot(ctx);
         #[cfg(windows)]
-        let lmb_mode = self.use_lmb;
+        let lmb_mode = self.runner != 0;
         #[cfg(not(windows))]
         let lmb_mode = false;
         if !lmb_mode { self.shared.tick(ctx); }
@@ -554,12 +555,12 @@ impl eframe::App for App {
             .frame(egui::Frame::new().fill(theme::PANEL).inner_margin(egui::Margin::symmetric(12, 10)).stroke(egui::Stroke::new(1.0_f32, theme::LINE)))
             .show(ctx, |ui| self.top_bar(ui));
         #[cfg(windows)]
-        if self.use_lmb {
+        if self.runner != 0 {
             if self.lmb.busy() && ctx.input(|i| i.viewport().close_requested()) {
                 ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
             }
             egui::CentralPanel::default().frame(egui::Frame::new().fill(theme::BG))
-                .show(ctx, |ui| self.lmb.ui(ui));
+                .show(ctx, |ui| self.lmb.ui(ui, self.runner == 2));
             return;
         }
         // The Bindings tab keeps its file in step even while another tab is open (Settings edits it).
