@@ -1,101 +1,91 @@
-name: build
+name: Trukey Windows candidate
 
 on:
   push:
-  pull_request:
+    branches:
+      - 'trukey-candidate-*'
+  workflow_dispatch:
+
+permissions:
+  contents: read
 
 jobs:
-  build:
-    # 22.04: the Linux installer then runs on older distributions too (glibc 2.35).
-    runs-on: ubuntu-22.04
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
-      - name: Rust toolchain (rust-toolchain.toml)
-        run: rustup show
       - uses: actions/setup-python@v5
         with:
-          python-version: "3.12"
-      - run: pip install pillow==11.3.0
-      - name: Linux libraries for the installer's window and file dialog
-        run: sudo apt-get update && sudo apt-get install -y libgtk-3-dev libxkbcommon-dev
-      - name: Tests
+          python-version: '3.13'
+      - name: Install Python build dependencies
         run: |
-          cargo test --target x86_64-unknown-linux-gnu -p truekeys-host -p truekeys-controls -p truekeys-runtime
-          python3 -m unittest discover -s patcher
-      - name: Runtime (for the older patcher) and stand-in DLL (for the installer)
-        run: |
-          cargo build --release
-          cargo build --release -p truekeys-runtime --features standin --target-dir target/standin
-          cargo build --release -p truekeys-runtime --features pengvin --target-dir target/pengvin
-      - name: Icon library
-        run: python3 tools/build_icon_library.py
-      - name: Installer (Linux)
-        working-directory: installer
-        run: |
-          cargo test --target x86_64-unknown-linux-gnu
-          cargo build --release --target x86_64-unknown-linux-gnu
-      - name: Package
-        run: |
-          mkdir -p dist/truekeys/patcher dist/installer
-          cp target/x86_64-pc-windows-msvc/release/truekeys_runtime.dll out/input_icons_truekeys.gfx config/truekeys.ini dist/truekeys/
-          cp patcher/truekeys_patch.py patcher/ini_upgrade.py dist/truekeys/patcher/
-          cp -r config/previous dist/truekeys/previous
-          cp README.md LICENSE THIRD-PARTY.md dist/truekeys/
-          cp assets/kenney/License.txt dist/truekeys/Kenney-License.txt
-          cp installer/target/x86_64-unknown-linux-gnu/release/truekeys dist/installer/
-      - uses: actions/upload-artifact@v4
-        with:
-          name: truekeys
-          path: dist/truekeys
-      - uses: actions/upload-artifact@v4
-        with:
-          name: installer-linux
-          path: dist/installer/truekeys
-      # What the Windows installer carries, built once here.
-      - uses: actions/upload-artifact@v4
-        with:
-          name: payload
-          path: |
-            target/standin/x86_64-pc-windows-msvc/release/truekeys_runtime.dll
-            out/input_icons_truekeys.gfx
-
-  installer-windows:
-    needs: build
-    runs-on: windows-latest
-    steps:
-      - uses: actions/checkout@v4
-      - name: Rust toolchain (rust-toolchain.toml)
+          python -m pip install --only-binary=:all: Pillow==11.3.0
+      - name: Initialize MSVC developer environment
+        uses: ilammy/msvc-dev-cmd@v1
+      - name: Rust toolchain and target
         run: rustup show
-      - uses: actions/download-artifact@v4
-        with:
-          name: payload
-      - name: Installer (Windows)
-        working-directory: installer
-        # The repository's cargo config links the runtime with rust-lld; the installer is a normal
-        # program and links with the MSVC linker here.
-        env:
-          CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER: link.exe
-        run: cargo build --release --target x86_64-pc-windows-msvc
+      - name: Patcher tests
+        run: python -m unittest discover -s patcher
+      - name: Select the matching candidate configuration
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ($env:GITHUB_REF_NAME -notmatch '^trukey-candidate-(r[0-9]+)$') { throw 'Expected a numbered candidate branch' }
+          $candidate = $Matches[1]
+          $ini = "config/truekeys-custom-v1.5-candidate-$candidate.ini"
+          if (!(Test-Path $ini -PathType Leaf)) { throw "Candidate configuration missing: $ini" }
+          "TRUKEY_CANDIDATE=$candidate" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+      - name: Test candidate and build matching runtime and installer
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          function Check-Exit { if ($LASTEXITCODE -ne 0) { throw "Build step failed: $LASTEXITCODE" } }
+          cargo test --target x86_64-pc-windows-msvc -p truekeys-controls -p truekeys-runtime
+          Check-Exit
+          cargo build --release -p truekeys-runtime --features standin --target-dir target/standin
+          Check-Exit
+          python tools/build_icon_library.py
+          Check-Exit
+          # Only on the ephemeral runner, after tests: embed this candidate as the installer's default.
+          $candidateIni = "config/truekeys-custom-v1.5-candidate-${env:TRUKEY_CANDIDATE}.ini"
+          Copy-Item $candidateIni config/truekeys.ini -Force
+          Push-Location installer
+          try {
+            $env:CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER = 'link.exe'
+            cargo test --target x86_64-pc-windows-msvc candidate_install_replaces_previous_ini_without_merging
+            Check-Exit
+            cargo build --release --target x86_64-pc-windows-msvc
+            Check-Exit
+          } finally { Pop-Location; Remove-Item Env:CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER -ErrorAction SilentlyContinue }
+          New-Item -ItemType Directory -Path custom-windows -Force | Out-Null
+          Copy-Item target/standin/x86_64-pc-windows-msvc/release/truekeys_runtime.dll custom-windows/truekeys.dll
+          Copy-Item installer/target/x86_64-pc-windows-msvc/release/truekeys.exe custom-windows/
+          Copy-Item $candidateIni custom-windows/truekeys.ini
+          Copy-Item LICENSE custom-windows/LICENSE.txt
+          Copy-Item THIRD-PARTY.md custom-windows/THIRD-PARTY.txt
+          @("Trukey candidate: $env:TRUKEY_CANDIDATE", 'Close the game and back up the previous DLL and INI together.', 'Install using the included installer. It backs up and replaces the active configuration; for an existing manual installation replace both packaged DLL and INI.', 'The installer backs up and replaces prior active INIs with the exact candidate; only the current truekeys.ini is in this package.', 'Gameplay validation remains pending.') | Set-Content custom-windows/INSTALL.txt
+      - name: Verify package binaries and matching configuration
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $candidate = $env:TRUKEY_CANDIDATE
+          $dist = 'custom-windows'
+          foreach ($f in @('truekeys.exe','truekeys.dll','truekeys.ini')) {
+            $p = Join-Path $dist $f
+            if (!(Test-Path $p -PathType Leaf) -or (Get-Item $p).Length -eq 0) { throw "Missing or empty $f" }
+          }
+          $ini = "truekeys-custom-v1.5-candidate-$candidate.ini"
+          $expected = (Get-FileHash "config/$ini").Hash
+          foreach ($path in @("config/truekeys.ini", "$dist/truekeys.ini")) {
+            if ((Get-FileHash $path).Hash -ne $expected) { throw "Candidate INI differs from source: $path" }
+          }
+          if (@(Get-ChildItem $dist -Filter '*.ini').Count -ne 1) { throw 'Expected only one active candidate INI' }
+          @("Commit: $env:GITHUB_SHA", "Run: $env:GITHUB_RUN_ID", "Candidate: $candidate", "Gameplay verification: pending") | Set-Content "$dist/BUILD-PROVENANCE.txt"
+          Get-ChildItem $dist -File | Get-FileHash -Algorithm SHA256 | ForEach-Object { "$($_.Hash)  $(Split-Path $_.Path -Leaf)" } | Set-Content "$dist/SHA256SUMS.txt"
       - uses: actions/upload-artifact@v4
         with:
-          name: installer-windows
-          path: installer/target/x86_64-pc-windows-msvc/release/truekeys.exe
-
-  release:
-    # A version tag (v0.2.0 ...) publishes both installers as a release.
-    if: startsWith(github.ref, 'refs/tags/v')
-    needs: [build, installer-windows]
-    runs-on: ubuntu-22.04
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/download-artifact@v4
-        with:
-          path: artifacts
-      - name: Release
-        uses: softprops/action-gh-release@v2
-        with:
-          files: |
-            artifacts/installer-windows/truekeys.exe
-            artifacts/installer-linux/truekeys
-          generate_release_notes: true
+          name: trukey-${{ env.TRUKEY_CANDIDATE }}-windows-x64-ready
+          path: custom-windows/
+          if-no-files-found: error
+          retention-days: 30

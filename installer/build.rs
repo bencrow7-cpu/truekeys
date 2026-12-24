@@ -21,14 +21,25 @@ fn main() {
     let pengvin = (std::env::var("CARGO_CFG_TARGET_OS").is_ok_and(|os| os != "windows")).then(|| need("target/pengvin/x86_64-pc-windows-msvc/release/truekeys_runtime.dll"));
     let library = need("out/input_icons_truekeys.gfx");
     let ini = need("config/truekeys.ini");
+    // Candidate test installers deliberately replace the active INI, rather than
+    // merging a prior candidate's custom layout. Never embed prior defaults.
+    println!("cargo:rerun-if-env-changed=TRUKEY_CANDIDATE");
+    let candidate = std::env::var("TRUKEY_CANDIDATE").ok();
+    let candidate_build = candidate.as_ref().is_some_and(|v| v.starts_with('r') && v[1..].chars().all(|c| c.is_ascii_digit()) && v.len() > 1);
+    if candidate_build {
+        let header = std::fs::read_to_string(&ini).expect("candidate INI readable");
+        let expected = format!("# Trukey v1.5 Candidate {}:", candidate.as_ref().unwrap().to_uppercase());
+        assert!(header.starts_with(&expected), "installer default must match selected candidate");
+    }
     let previous_dir = root.join("config/previous");
     println!("cargo:rerun-if-changed={}", previous_dir.display());
     let mut previous: Vec<PathBuf> = std::fs::read_dir(&previous_dir)
         .map(|d| d.filter_map(|e| e.ok()).map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "ini")).collect())
         .unwrap_or_default();
+    if candidate_build { previous.clear(); }
     previous.sort();
     let lit = |p: &Path| format!("{:?}", p.canonicalize().unwrap().display().to_string());
-    let mut code = String::new();
+    let mut code = format!("pub const CANDIDATE_BUILD: bool = {candidate_build};\n");
     let out_dir = PathBuf::from(std::env::var("OUT_DIR").unwrap());
     let windows = std::env::var("CARGO_CFG_TARGET_OS").is_ok_and(|os| os == "windows");
     let standin_bytes = std::fs::read(&standin).unwrap();
