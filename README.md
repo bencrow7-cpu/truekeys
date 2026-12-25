@@ -2,20 +2,39 @@
 
 ![Approved neon logo](installer/res/logo/swinger-edition.png)
 
-**Current approved stable development baseline: Baseline 11 — RC7 (R48).**  
+**Initial public test release: Baseline 11 — RC7 (R48).**  
 Windows x64 · VODKA, Larpmorebetter (LMB), and Both runners.
 
+**[Download the precompiled Windows test release](https://github.com/bencrow7-cpu/truekeys/releases/tag/baseline-11-r48-test.1)** — GitHub Releases, ZIP and SHA-256 verification file. This is a pre-release, not the final release.
+
+- [Direct Windows x64 ZIP](https://github.com/bencrow7-cpu/truekeys/releases/download/baseline-11-r48-test.1/TrueKeYs-Swingers-Edition-RC7-Windows-x64.zip)
 - [Frozen Baseline 11 source](https://github.com/bencrow7-cpu/truekeys/tree/trukey-baseline-11) — commit `11d30378e6b80e31782ec754ff133c2f627b27d4`
-- [Precompiled Windows x64 package](https://github.com/bencrow7-cpu/truekeys/actions/runs/51755799778/artifacts/17835784184) — GitHub Actions artifact, available until its retention expires (January 24, 2027).
 - [Baseline 11 acceptance record and package provenance](docs/BASELINE-11.md)
 - [Windows installation and cleanup guide](docs/SWINGERS-RC7.md)
 - [Approved R48 control mapping](config/truekeys-swingers-rc7.ini)
-- [Release requirements and implementation status](docs/FINAL-RELEASE-REQUIREMENTS.md)
+- [Full development goals and milestone status](docs/FINAL-RELEASE-REQUIREMENTS.md)
 
 Extract the entire Windows package, keep its files together, and open `truekeys.exe`.
 Close the game and runners before installation, back up custom bindings, and choose the correct runner mode and shared game directory. The R48 CI workflow selects the exact approved candidate INI rather than the upstream default `config/truekeys.ini`.
 
-All 13 scheduled RC7 manual checks passed, as did the optimized Windows build and its automated gates. Baseline 11 is accepted for continued testing, **not yet a final public release**. Targeted gameplay regression testing remains in progress. The default branch now carries the approved source plus current project documentation/build policy; the frozen branch identifies the exact tested revision.
+## Project goals and progress
+
+Extend and maintain native keyboard/mouse gameplay with a unified Windows installer, reliable contextual controls, a remapping-friendly bindings editor, optimized production builds, safe restoration, and modular support for future runners.
+
+**9 of 13 tracked milestones complete/accepted (69% by milestone count).** This is not an engineering-effort estimate or a final-release completion claim.
+
+| Status | Goals |
+|---|---|
+| Complete/accepted (9) | Core baseline gameplay, unified runner operation, installation recognition, VISE recovery, diagnostic suppression, branding, backup cleanup, optimized build/verification, initial public test release |
+| In candidate testing (2) | Modular runner adapter foundation and contextual bindings/remapping reference (RC9/R50) |
+| Deferred (1) | Preferred V door-kick mapping with melee weapons |
+| Pending (1) | Final release verification and owner approval |
+
+**Current development:** [RC9/R50](https://github.com/bencrow7-cpu/truekeys/tree/trukey-swingers-rc9) passed CI and is undergoing owner testing. No RC9 changes are included in the public R48 pre-release.
+
+**Baseline 11 verification:** 13/13 scheduled RC7 acceptance checks passed, and subsequent gameplay checks produced 10 Pass and 2 Partial (door-kick preference). R48 remains accepted; door kick is V with firearms and LMB unarmed/melee-equipped. The failed RC8 V experiment is not included.
+
+See the [full roadmap](docs/FINAL-RELEASE-REQUIREMENTS.md) for individual milestones, evidence, remaining work and testing priorities.
 
 ## Historical upstream documentation
 
