@@ -65,12 +65,21 @@ selected production diagnostic-marker checks, and build-provenance validation.
 
 Owner observation: door kick prompt shows V with a firearm equipped, and LMB with a melee weapon equipped or unarmed. The owner prefers V for door kicking while a melee weapon is equipped, if this does not introduce conflicts. No failure mode beyond the reported inconsistency is inferred.
 
-### RC8 (R49) candidate scope (owner approved, implementation pending)
+### RC8 (R49) candidate scope (owner approved, compiled experimental trial)
 
 Investigate native door-context detection and prompt/action agreement. Prefer V for a confirmed door-kick context with a melee weapon, retaining existing mappings and behavior elsewhere, particularly melee attacks, grappling, melee-weapon throwing, firearm strikes and aimed throw cancellation. Do not bind V globally to an attack or introduce duplicate keys; retain the native-action and one-function/one-key rules. Confirm the actual action and the visible prompt in both runners, including firearm, melee-equipped and unarmed contexts; test normal combat and context exit for conflicts. If reliable context isolation is unavailable, stop and report rather than changing stable bindings.
 
-**Owner direction:** include door-kick work in the next planned development build and its normal test cycle rather than requiring a standalone diagnostic candidate. Keep any additional diagnostic instrumentation restricted to development/testing; optimized production logging suppression remains required. The known ATTACK/SHOVE hints are shared with combat and the armed-weapon guard must not be removed solely on that evidence. The mapping is not yet implemented or verified.
+**Owner direction:** include door-kick work in the next planned development build and its normal test cycle rather than requiring a standalone diagnostic candidate. Keep any additional diagnostic instrumentation restricted to development/testing; optimized production logging suppression remains required. The known ATTACK/SHOVE hints are shared with combat and the armed-weapon guard must not be removed solely on that evidence. A narrow SHOVE-only trial is implemented and compiled in RC8; gameplay correctness is not verified.
 
 Earlier test results do not establish present failures. The current INI intentionally does not expose an unverified grapple-turn action. Baseline 11 remains frozen; the observation does not constitute a candidate fix or baseline promotion.
 
 Future runner adapter expansion remains a development requirement; no additional runner was introduced by RC7. Preserve all earlier frozen baselines and the exact tested artifact. Do not promote a new candidate without explicit owner approval and the required CI/manual gates.
+
+### RC8 build record — testing candidate, not a baseline
+
+- [Candidate source](https://github.com/bencrow7-cpu/truekeys/tree/trukey-swingers-rc8), exact commit `b64015bbc20cd5ff2b534a69da8a4eac70acf2bf`.
+- [Optimized Windows workflow](https://github.com/bencrow7-cpu/truekeys/actions/runs/51840187421) succeeded, using the rolling build ref and a warm dependency cache (restore logged successful).
+- [Windows x64 ZIP](https://github.com/bencrow7-cpu/truekeys/actions/runs/51840187421/artifacts/17869747595), 11,801,542 bytes, SHA-256 `ceb52c016cf175ed93165b84b29a5bd2c5070bc43abbfe6fd1e6e2f0863b5caa`; artifact expiry January 24, 2027.
+- CI: 205 controls + 87 runtime tests in each featured configuration, all installer and patcher, editor, registration, candidate replacement, runner compatibility, production marker and frozen helper checks passed. ZIP verified against GitHub digest, internal manifest (23 files), exact R49 INI (line endings normalized), executable signatures, approved embedded logo and provenance.
+- Approximate stage durations from CI log boundaries: dependency cache restore 26s, runtime tests 29s, runtime and icon compile 38s, editor tests 21s, candidate UI tests 9s, installer compile 52s, packaging 10s, package verification 6s; checkout to upload ~3m40s. No isolated cache performance claim is made.
+- The SHOVE-only trial is deliberately not a confirmed door identifier. Generic ATTACK, stale or conflicting hints, aiming, carry and unknown hands do not enable it. An NPC SHOVE prompt may still match; manually test both runners and reject any suppression/conflict. No gameplay tests yet; Baseline 11 stays frozen.
