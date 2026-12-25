@@ -101,13 +101,14 @@ impl LmbTab {
                     let mut log = format!("{}{}", String::from_utf8_lossy(&output.stdout), String::from_utf8_lossy(&output.stderr));
                     let verified = disk.as_ref().is_ok_and(|s| s.current());
                     let supported = disk.as_ref().is_ok_and(|s| *s != DiskInstallState::Unsupported);
-                    let register = helper_ok && action != "--restore" && supported
+                    let non_registering = action == "--restore" || action == "--cleanup-backups";
+                    let register = helper_ok && !non_registering && supported
                         && (action != "--install" || verified);
-                    if action != "--restore" {
+                    if !non_registering {
                         log.push_str(if register { "\nShared game folder verified for editor registration." }
                             else { "\nEditor registration not performed: check the operation and disk status." });
                     }
-                    (helper_ok && (register || action == "--restore"), log, register)
+                    (helper_ok && (register || non_registering), log, register)
                 }
                 Err(e) => (false, format!("Could not run the bundled LMB helper: {e}. Extract the entire package."), false),
             };
@@ -148,7 +149,7 @@ impl LmbTab {
         super::page(ui, 720.0, |ui| {
             super::logo::show(ui, super::logo::Kind::Install);
             ui.label(RichText::new(if both { "Install for both runners" } else { "Install for Larpmorebetter" }).size(22.0).strong());
-            ui.label(theme::muted("One shared game directory for installation, Bindings and Settings. Input ownership checks and the existing backup format are retained."));
+            ui.label(theme::muted("One shared game directory for installation, Bindings and Settings."));
             ui.add_space(12.0);
             theme::card().show(ui, |ui| {
                 ui.set_width(ui.available_width());
@@ -208,7 +209,7 @@ impl LmbTab {
                         }
                     });
                 }
-                ui.label(RichText::new("Close both runners and the game. Existing R38/R39 backups stay intact. Verified R37 native files are archived.").color(theme::WARN));
+                ui.label(RichText::new("Close both runners and the game before installing, restoring or cleaning backups.").color(theme::WARN));
                 ui.add_enabled(!busy, egui::Checkbox::new(&mut self.confirmed_closed, "The runner and game are closed"));
                 let pending_ok = shared.settings.pending_label.is_empty()
                     || shared.settings.game_folder.is_empty()
@@ -228,6 +229,13 @@ impl LmbTab {
                         self.run("--restore", &ctx);
                     }
                 });
+                ui.add_space(8.0);
+                if ui.add_enabled(!busy && path_ok && self.confirmed_closed,
+                    egui::Button::new("Remove obsolete installation backups"))
+                    .on_hover_text("Deletes verified superseded installation snapshots. Keeps the latest restore point, native archives and unrecognized files.").clicked() {
+                    self.run("--cleanup-backups", &ctx);
+                }
+                ui.label(theme::muted("Backup cleanup keeps the latest verified restore point and skips unknown files and native archives."));
                 ui.label(theme::muted("No reinstall when switching runners. Restore LMB settings restores the latest pre-install settings; it does not remove the shared game runtime. Use the Bindings tab in any runner mode to edit the shared INI."));
             });
             if busy { ui.spinner(); ui.label("Working…"); }

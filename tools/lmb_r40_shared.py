@@ -1,5 +1,5 @@
 """Prepare LMB for the single game-directory TrueKeys runtime. No DLL installed into mods."""
-import argparse, json, pathlib, re, sys, tomllib, codecs
+import argparse, json, pathlib, re, sys, tomllib, codecs, stat, tempfile
 from lmb_r37_install import (layout, normal, sha, atomic_write, exclusive, profile,
                              FILES, DLL, RECEIPT, BACKUP, LEGACY)
 from lmb_preflight import modern_profile
@@ -37,6 +37,83 @@ def modern_shared(text):
     if tomllib.loads(result)!=expected: raise ValueError("Unexpected TOML change")
     return result
 
+def _plain(path, directory=False):
+    """Refuse links, junctions, special files and redirected paths."""
+    normal(path)
+    info = path.lstat()
+    if (getattr(info, "st_file_attributes", 0) & getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0x400)
+            or not (stat.S_ISDIR(info.st_mode) if directory else stat.S_ISREG(info.st_mode))):
+        raise ValueError(f"Not an ordinary {'directory' if directory else 'file'}: {path.name}")
+    return path
+
+def _snapshot(directory, schema, cfg_name):
+    _plain(directory, True)
+    receipt = _plain(directory/RECORD).read_bytes()
+    record = json.loads(receipt)
+    original = _plain(directory/"settings.original").read_bytes()
+    if (not isinstance(record, dict) or record.get("schema") != schema or record.get("settings") != cfg_name
+            or type(record.get("existed")) is not bool or sha(original) != record.get("before")
+            or not isinstance(record.get("after"), str)
+            or not re.fullmatch(r"[0-9a-f]{64}", record["after"])):
+        raise ValueError("Receipt or settings checksum not verified")
+    return record, receipt, original
+
+def cleanup_backups(root, game):
+    """Explicitly prune verified superseded installation snapshots only.
+    Always protect the latest usable R40 restore point and legacy native archives.
+    Never change active settings, game files, profiles or unrecognized backup contents.
+    """
+    root = root.resolve(strict=True); game = game.resolve(strict=True)
+    if root == game: raise ValueError("Runner and game folders must be distinct")
+    fam, cfg, _ = layout(root)
+    if fam == "modern":
+        configured = tomllib.loads(cfg.read_text(encoding="utf-8-sig")).get("meta", {}).get("game_dir")
+        if configured and pathlib.Path(configured).resolve() != game:
+            raise ValueError("Selected game folder differs from LMB game_dir")
+    current = _plain(cfg).read_bytes()
+    candidates = []
+    for schema, prefix in (*PREVIOUS_STATES, (40, STATE)):
+        for item in root.iterdir():
+            match = re.fullmatch(re.escape(prefix)+r"(?:-([1-9][0-9]*))?", item.name)
+            if match: candidates.append((schema, int(match[1] or 0), item))
+    latest = max((x for x in candidates if x[0] == 40), default=None)
+    if latest is None: raise ValueError("No current restore point; no backups removed")
+    current_record, _, _ = _snapshot(latest[2], 40, cfg.name)
+    if sha(current) != current_record["after"]:
+        raise ValueError("Active settings changed since the latest restore point; no backups removed")
+    removed = 0
+    for schema, _, path in sorted(candidates):
+        if path == latest[2]: continue
+        try:
+            _plain(path, True)
+            # Native archives, unknown extras, missing receipts and links are never deleted.
+            if {p.name for p in path.iterdir()} != {RECORD, "settings.original"}:
+                raise ValueError("Legacy archive, unverified or additional contents")
+            _, receipt, original = _snapshot(path, schema, cfg.name)
+            if _plain(cfg).read_bytes() != current:
+                raise ValueError("Active settings changed")
+            # Move verified snapshot to a unique staging directory on the same volume,
+            # so a partial filesystem failure cannot obstruct normal legacy preflight.
+            stage = pathlib.Path(tempfile.mkdtemp(prefix=".trukey-cleanup-", dir=root))
+            target = stage/path.name
+            try:
+                path.rename(target)
+                if ({p.name for p in target.iterdir()} != {RECORD, "settings.original"}
+                    or _plain(target/RECORD).read_bytes() != receipt
+                    or _plain(target/"settings.original").read_bytes() != original):
+                    target.rename(path)
+                    raise ValueError("Snapshot changed before cleanup")
+                (target/RECORD).unlink()
+                (target/"settings.original").unlink()
+                target.rmdir()
+                removed += 1
+                print(f"Removed obsolete installation backup: {path.name}")
+            finally:
+                if not any(stage.iterdir()): stage.rmdir()
+        except (OSError, ValueError, KeyError, TypeError) as e:
+            print(f"Skipped {path.name}: {e}")
+    print(f"Removed {removed} obsolete installation backup folder(s). Latest restore point, native archives and other files retained.")
+
 def run(root, game, action, vodka_exe=None):
     root=root.resolve(strict=True); game=game.resolve(strict=True)
     if root==game: raise ValueError("Runner and game folders must be distinct")
@@ -69,7 +146,7 @@ def run(root, game, action, vodka_exe=None):
         if r["existed"]: atomic_write(cfg,original)
         else: cfg.unlink()
         receipt.unlink()
-        print("Pre-R40 runner settings restored; shared game DLL untouched. Earlier backups retained.")
+        print("Previous runner settings restored; shared game DLL untouched.")
         return
     for version, prefix in PREVIOUS_STATES:
         earlier=[]
@@ -86,11 +163,11 @@ def run(root, game, action, vodka_exe=None):
                     raise ValueError(f"Invalid R{version} receipt")
                 if sha(normal(prior/"settings.original").read_bytes())!=r["before"]:
                     raise ValueError(f"R{version} backup checksum mismatch")
-                print(f"R{version} backup verified and retained: {prior.name}")
+                print(f"Legacy backup verified: {prior.name}")
                 if sha(before)!=r["after"]:
-                    print(f"Settings changed since R{version}; preserving current settings.")
+                    print("Settings changed since the legacy installation; preserving current settings.")
             else:
-                print(f"R{version} backup without active receipt retained: {prior.name}")
+                print(f"Legacy backup without active receipt retained: {prior.name}")
     # Always archive the current settings, not the stale pre-R37 or pre-R38 values.
     original=before; existed=cfg.exists(); current_existed=existed
     archive={}
@@ -120,12 +197,12 @@ def run(root, game, action, vodka_exe=None):
             if sha(normal(state/"settings.original").read_bytes())!=r["before"]:
                 raise ValueError("R40 backup checksum mismatch")
             if before==updated and not archive:
-                print("R40 input profile already prepared; current settings and backups retained.")
+                print("Shared input profile already prepared; current settings and backups retained.")
                 return
         state=normal(root/(STATE+"-"+str(revisions[-1][0]+1)))
         receipt=normal(state/RECORD)
-        print("A new R40 backup revision will preserve your latest settings.")
-    print("R37 migration: "+("verified and ready to archive" if archive else "not needed"))
+        print("A new restore point will preserve your latest settings.")
+    if archive: print("Verified legacy native files will be archived.")
     print("Runner profile: "+("already matches" if before==updated else "requires changes"))
     if action=="check": print("Dry run only; no files changed."); return
     state.mkdir()
@@ -156,7 +233,7 @@ def main():
     p.add_argument("runner",type=pathlib.Path,help="LMB directory, or shared game directory for --game-only")
     p.add_argument("game",type=pathlib.Path,nargs="?")
     p.add_argument("--vodka-exe",type=pathlib.Path)
-    g=p.add_mutually_exclusive_group(); g.add_argument("--install",action="store_true");g.add_argument("--restore",action="store_true");g.add_argument("--game-only",action="store_true")
+    g=p.add_mutually_exclusive_group(); g.add_argument("--install",action="store_true");g.add_argument("--restore",action="store_true");g.add_argument("--game-only",action="store_true");g.add_argument("--cleanup-backups",action="store_true")
     a=p.parse_args()
     if a.game_only:
         if a.game is not None: p.error("--game-only accepts just the game folder")
@@ -164,6 +241,9 @@ def main():
         print("Dry run only; no files changed.")
         return
     if a.game is None: p.error("shared game directory required")
+    if a.cleanup_backups:
+        cleanup_backups(a.runner,a.game)
+        return
     run(a.runner,a.game,"install" if a.install else "restore" if a.restore else "check",a.vodka_exe)
 if __name__=="__main__":
     try: main()
