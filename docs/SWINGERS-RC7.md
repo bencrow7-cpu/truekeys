@@ -3,7 +3,7 @@
 Based on frozen Baseline 10 (RC6/R47). The gameplay mapping body and runtime
 sources are unchanged. The approved visual uses cyan/pink keyboard and car keyring,
 truekeys, the requested singular "Swinger Edition" subtitle, and a heart on the
-briefs hanging directly from the y. The product name and internal filenames remain
+briefs hanging diagonally downward, directly from the y (approved angled revision). The product name and internal filenames remain
 compatible. The installer artwork is a transparent standalone rendering of the
 approved reference; the existing Windows/taskbar icon is unchanged.
 
