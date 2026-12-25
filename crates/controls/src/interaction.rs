@@ -101,6 +101,13 @@ impl Hints {
                 && matches!(label.as_str(), "THROW_CANCEL" | "THROWABLE_INCREASE_THROW_SPEED" | "THROWABLE_DECREASE_THROW_SPEED") {
                 add("r32_native_throw");
             }
+            // RC8 opt-in: distinguish a fresh explicit SHOVE hint from generic attack
+            // hints. This is an experimental proxy, not a proven door identifier.
+            if cfg.has_section("r49_armed_shove") &&
+                (matches!(label.as_str(), "SHOVE" | "ATTACK" | "CONTEXT_RT" | "CONTEXT_LT" | "THROW_CANCEL")
+                    || label.starts_with("MELEE_ATTACK") || label.starts_with("MELEE_GRAPPLE")) {
+                add("r49_shove");
+            }
             if MOUSE_HINTS.contains(&label.as_str()) {
                 add("melee");
                 if cfg.has_section("melee_timing") { add("melee_timing"); }
@@ -203,6 +210,18 @@ impl Hints {
     // neutral empty-hand state may use this hint. It is not a globally unique door ID.
     pub fn context_attack(&self, now: u64) -> bool {
         self.0.lock().iter().any(|h| h.source == "melee" && matches!(h.label.as_str(), "ATTACK" | "SHOVE") && fresh(h.seen, now))
+    }
+
+    /// Conservative RC8 trial: only a fresh SHOVE-only hint. Any concurrent
+    /// combat/throw/trigger hint vetoes the trial; generic ATTACK never opts in.
+    pub fn r49_shove_hint(&self, now: u64) -> bool {
+        let entries = self.0.lock();
+        let mut shove = false;
+        for h in entries.iter().filter(|h| h.source == "r49_shove" && fresh(h.seen, now)) {
+            if h.label != "SHOVE" || fresh(h.ring, now) { return false; }
+            shove = true;
+        }
+        shove
     }
 
     fn for_button<T>(
@@ -552,6 +571,34 @@ mod tests {
         let legacy = configured(&older);
         legacy.observe("INPUT_THROW_CANCEL", 1100);
         assert!(!legacy.carried_hint(1101));
+    }
+
+    #[test]
+    fn r49_shove_trial_rejects_shared_attack_and_stale_or_competing_hints() {
+        let (cfg, notes) = Config::parse(include_str!("../../../config/truekeys-swingers-rc8.ini"));
+        assert!(notes.is_empty(), "{notes:?}");
+        let hints = configured(&cfg);
+        assert!(!hints.r49_shove_hint(100));
+        for token in ["INPUT_ATTACK", "INPUT_MELEE_ATTACK", "INPUT_CONTEXT_RT", "INPUT_THROW_CANCEL"] {
+            hints.clear();
+            hints.observe(token, 100);
+            assert!(!hints.r49_shove_hint(101));
+            hints.observe("INPUT_SHOVE", 102);
+            assert!(!hints.r49_shove_hint(103));
+        }
+        hints.clear();
+        hints.observe_icons("INPUT_SHOVE", 100, true);
+        assert!(!hints.r49_shove_hint(101));
+        hints.clear();
+        hints.observe("INPUT_SHOVE", 100);
+        assert!(hints.r49_shove_hint(101));
+        assert!(!hints.r49_shove_hint(221));
+        hints.clear();
+        assert!(!hints.r49_shove_hint(102));
+        let (old, _) = Config::parse(include_str!("../../../config/truekeys-swingers-rc7.ini"));
+        let old = configured(&old);
+        old.observe("INPUT_SHOVE", 100);
+        assert!(!old.r49_shove_hint(101));
     }
 
     #[test]

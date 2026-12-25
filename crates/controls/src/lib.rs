@@ -2853,9 +2853,18 @@ mod game {
         let context_attack = r12 && !r27_weapon && (hand_empty || (r13 && !confirmed_firearm && (confirmed_combat || confirmed_throwable))) && !aim && watch_interactions && combat_context
             && !carry_hint && !carried && (!r14 || !carried_item) && !phone_here && !wheel_key
             && (!r15 || !grapple_active) && runtime::INTERACTIONS.context_attack(now);
+        // RC8 experimental neutral armed SHOVE-only route. Do not use a generic ATTACK
+        // prompt as door evidence; unknown items, lock-on, carried items and UI retain R48.
+        let r49_armed_shove = k.cfg.has_section("r49_armed_shove") && r27_weapon && recognized_melee
+            && !aim && !hand_changed && !grapple_active && !carried_item && !carry_hint
+            && !phone_here && !wheel_key && watch_interactions && combat_context
+            && !k.r25_throw.precision() && !k.r26_session.recovery
+            && !layers.iter().any(|n| n == "radio")
+            && now.saturating_sub(k.wheel_key_ms) >= 300
+            && runtime::INTERACTIONS.r49_shove_hint(now);
         // V cannot turn into grapple/firearm strike when a context disappears mid-press.
         if !throw_down { k.r12_v_latched = false; }
-        if throw_down && (carried || targeted_throw || context_attack) { k.r12_v_latched = true; }
+        if throw_down && (carried || targeted_throw || context_attack || r49_armed_shove) { k.r12_v_latched = true; }
         if context_attack { layers.push(String::from("context_attack")); }
         // R21: never swap initiation into release or vice versa within a physical
         // press. A context loss cancels the owned press until the key is released.
@@ -2904,7 +2913,7 @@ mod game {
         if unarmed_timing { layers.push(String::from(if unarmed_adaptive { "unarmed_adaptive" } else { "unarmed_timing" })); }
         if unarmed_defense { layers.push(String::from("unarmed_defense")); }
         if r18_guard { layers.push(String::from(if r19 { "unarmed_native_defense" } else { "unarmed_guard" })); }
-        if r12 && k.r12_v_latched && !(carried || targeted_throw || context_attack) {
+        if r12 && k.r12_v_latched && !(carried || targeted_throw || context_attack || r49_armed_shove) {
             layers.push(String::from("throw_release"));
         }
         if r12 && confirmed_firearm && watch_interactions && combat_context && !wheel_key && !phone_here && !carry_hint {
@@ -3085,6 +3094,7 @@ mod game {
             _ => {}
         }
         if r32_activity { layers.push(String::from("r32_activity_triggers")); }
+        if r49_armed_shove { layers.push(String::from("r49_armed_shove")); }
         // The world map, the lockpick minigames and the cue ball have sections of their own, as layers.
         for (on, n) in [(on_map, "map"), (lockpick, "minigame"), (pool_ball, "pool_ball"), (pool_cue, "pool_cue")] {
             if on && k.cfg.has_section(n) && !layers.iter().any(|l| l == n) {

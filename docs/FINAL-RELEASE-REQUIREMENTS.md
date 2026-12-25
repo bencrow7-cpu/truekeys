@@ -1,8 +1,8 @@
 # TrueKeYs Swingers Edition — Final release requirements
 
-**Status:** Approved requirements; implementation deferred to final release preparation.  
+**Status:** Approved requirements; Baseline 11 (RC7/R48) is the current accepted development baseline. Final release remains pending.  
 **Development reference:** Baseline 6 (R42), `325761cdd30ee64aa9f79657d7be3f8b289e801d`.  
-**Scope:** Planning documentation only. Do not modify Baseline 6 or any prior baseline.
+**Scope:** Requirements and implementation status. Preserve every frozen baseline.
 
 ## 1. Official release branding
 - Use the exact approved name **TrueKeYs Swingers Edition**, including capitalization.
@@ -36,4 +36,16 @@
 - Present manual test groups using vertically stacked interactive Pass/Fail/Partial/Skip controls, notes, and a Submit test results button.
 
 ## 5. Implementation status
-All requirements above are documented for future implementation. No runtime, installer, editor, mapping, branding, logging, workflow or runner behavior has been changed by this document. No prior baseline has been modified.
+See [Baseline 11 acceptance and provenance](BASELINE-11.md) for the current verified source and artifact.
+
+| Area | Current status |
+|---|---|
+| Installer/edition branding | Accepted in RC6 and RC7 (approved angled neon artwork); internal filenames and existing taskbar icon retained. |
+| Unified VODKA/LMB/Both operation | Accepted in targeted manual checks; future runner modularization remains a requirement. |
+| Prelaunch installation recognition | RC3/R44 corrected the reported R42 issue; verified in subsequent candidates, including R48. |
+| VISE F4 and Backspace recovery | RC2 and RC4 corrections accepted; regression checks passed in R48. |
+| Production diagnostic suppression | RC5/R46 manual checks passed; production CI and selected marker checks continue. No performance benchmark claimed. |
+| Obsolete backup cleanup | RC7/R48 explicit verified cleanup and restoration passed; essential and unverified files retained. |
+| Release validation | Optimized Windows RC7 build passed; 13 prior acceptance checks and 10 gameplay checks passed, with 2 Partial results for door-kick prompt/execution. Investigate context-specific V mapping for melee-equipped door kicks without conflicts; see Baseline 11 gameplay record. Final release remains pending. |
+
+This documentation update does not change the frozen source or regenerate the tested artifact.

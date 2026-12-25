@@ -323,6 +323,15 @@ pub fn shop_hint_key(action: &str, tabs: bool, tab_keys: [u16; 2]) -> Option<u16
 
 /// The key a `layer:` section that is on binds to `action` (the first of `layers` that does).
 pub fn layer_key_for_action(cfg: &Config, layers: &[&str], action: &str) -> Option<u16> {
+    if layers.contains(&"r49_armed_shove") && matches!(action, "SHOVE" | "CONTEXT_X") {
+        // Follow the configured native melee alias rather than hard-code V.
+        if let Some((_, alias)) = cfg.keybind.iter().find(|(a, _)| a == "MELEE_ATTACK") {
+            return cfg.sections.iter().find(|s| s.name == "r49_armed_shove")
+                .and_then(|s| s.binds.iter().find(|(_, ts)| ts.iter().any(|t|
+                    matches!(t.what, What::Key(k) if k == *alias))))
+                .map(|(key, _)| *key);
+        }
+    }
     if cfg.has_section("combat_intent") && layers.contains(&"context_attack")
         && matches!(action, "ATTACK" | "SHOVE" | "CONTEXT_X" | "MELEE_ATTACK") {
         if let Some((_, alias)) = cfg.keybind.iter().find(|(a, _)| a == "MELEE_ATTACK") {
@@ -581,6 +590,20 @@ mod tests {
         assert_eq!(layer_key_for_action(&cfg, &["unarmed_timing"], "MELEE_ATTACK_HEAVY"), key_code("N"));
         let remap = Config::parse(&ini.replace("N = tap(0-500):key:F23", "J = tap(0-500):key:F23")).0;
         assert_eq!(layer_key_for_action(&remap, &["unarmed_timing"], "MELEE_ATTACK_HEAVY"), key_code("J"));
+    }
+
+    #[test]
+    fn r49_shove_hint_follows_configured_trial_key_only_in_its_layer() {
+        let ini = include_str!("../../../config/truekeys-swingers-rc8.ini");
+        let (cfg, notes) = Config::parse(ini);
+        assert!(notes.is_empty(), "{notes:?}");
+        assert_eq!(layer_key_for_action(&cfg, &["r49_armed_shove"], "SHOVE"), key_code("V"));
+        assert_eq!(layer_key_for_action(&cfg, &["r49_armed_shove"], "CONTEXT_X"), key_code("V"));
+        assert_eq!(layer_key_for_action(&cfg, &[], "SHOVE"), None);
+        assert_eq!(layer_key_for_action(&cfg, &["r49_armed_shove"], "ATTACK"), None);
+        let (remap, notes) = Config::parse(&ini.replace("V = tap(0-100):key:F23  # RC8 trial", "J = tap(0-100):key:F23  # RC8 trial"));
+        assert!(notes.is_empty(), "{notes:?}");
+        assert_eq!(layer_key_for_action(&remap, &["r49_armed_shove"], "SHOVE"), key_code("J"));
     }
 
     #[test]
