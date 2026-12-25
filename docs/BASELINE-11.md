@@ -65,10 +65,12 @@ selected production diagnostic-marker checks, and build-provenance validation.
 
 Owner observation: door kick prompt shows V with a firearm equipped, and LMB with a melee weapon equipped or unarmed. The owner prefers V for door kicking while a melee weapon is equipped, if this does not introduce conflicts. No failure mode beyond the reported inconsistency is inferred.
 
-### Next candidate scope (proposed, not implemented)
+### RC8 (R49) candidate scope (owner approved, implementation pending)
 
 Investigate native door-context detection and prompt/action agreement. Prefer V for a confirmed door-kick context with a melee weapon, retaining existing mappings and behavior elsewhere, particularly melee attacks, grappling, melee-weapon throwing, firearm strikes and aimed throw cancellation. Do not bind V globally to an attack or introduce duplicate keys; retain the native-action and one-function/one-key rules. Confirm the actual action and the visible prompt in both runners, including firearm, melee-equipped and unarmed contexts; test normal combat and context exit for conflicts. If reliable context isolation is unavailable, stop and report rather than changing stable bindings.
 
-Earlier test results do not establish present failures. The current INI intentionally does not expose an unverified grapple-turn action. Baseline 11 remains frozen; the observation does not constitute a candidate fix or approval.
+**Owner direction:** include door-kick work in the next planned development build and its normal test cycle rather than requiring a standalone diagnostic candidate. Keep any additional diagnostic instrumentation restricted to development/testing; optimized production logging suppression remains required. The known ATTACK/SHOVE hints are shared with combat and the armed-weapon guard must not be removed solely on that evidence. The mapping is not yet implemented or verified.
+
+Earlier test results do not establish present failures. The current INI intentionally does not expose an unverified grapple-turn action. Baseline 11 remains frozen; the observation does not constitute a candidate fix or baseline promotion.
 
 Future runner adapter expansion remains a development requirement; no additional runner was introduced by RC7. Preserve all earlier frozen baselines and the exact tested artifact. Do not promote a new candidate without explicit owner approval and the required CI/manual gates.
