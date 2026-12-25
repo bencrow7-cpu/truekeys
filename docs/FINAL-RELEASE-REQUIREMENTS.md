@@ -46,6 +46,6 @@ See [Baseline 11 acceptance and provenance](BASELINE-11.md) for the current veri
 | VISE F4 and Backspace recovery | RC2 and RC4 corrections accepted; regression checks passed in R48. |
 | Production diagnostic suppression | RC5/R46 manual checks passed; production CI and selected marker checks continue. No performance benchmark claimed. |
 | Obsolete backup cleanup | RC7/R48 explicit verified cleanup and restoration passed; essential and unverified files retained. |
-| Release validation | Optimized Windows RC7 build passed; 13 prior acceptance checks and 10 gameplay checks passed, with 2 Partial results for door-kick prompt/execution. Investigate context-specific V mapping for melee-equipped door kicks without conflicts; see Baseline 11 gameplay record. Final release remains pending. |
+| Release validation | Optimized Windows RC7 build passed; 13 prior acceptance checks and 10 gameplay checks passed, with 2 Partial results for door-kick prompt/execution. RC8/R49 compiled but failed the survival-knife V door-kick target in both runners on the initial and corrected targeted retest (6 Pass / 2 Fail). No unrelated regressions reported. Keep R48 as the approved baseline; the V preference remains open pending verified door-specific context. See Baseline 11 gameplay record. Final release remains pending. |
 
 This documentation update does not change the frozen source or regenerate the tested artifact.
