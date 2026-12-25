@@ -602,7 +602,7 @@ pub fn take_host_pad_seen() -> bool {
 }
 
 // R39: bounded startup telemetry only. These flags never participate in filtering.
-static HOST_PAD_TRACE_ENABLED: AtomicU32 = AtomicU32::new(1);
+static HOST_PAD_TRACE_ENABLED: AtomicU32 = AtomicU32::new(if cfg!(feature = "production") { 0 } else { 1 });
 static HOST_PAD_TRACE: AtomicU32 = AtomicU32::new(0);
 
 fn trace_host_pad(active: bool, suppressed: bool) {

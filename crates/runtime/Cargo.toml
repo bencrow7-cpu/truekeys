@@ -11,6 +11,8 @@ name = "truekeys_runtime"
 crate-type = ["cdylib"]
 
 [features]
+# Explicitly opt in for the production Windows package; diagnostic candidates stay unchanged.
+production = ["truekeys-host/production", "truekeys-controls/production"]
 # Build the runtime as a stand-in for the game's FidelityFX loader DLL (`amd_fidelityfx_loader_xbox.dll`):
 # the host maps it like the game's other DLLs, its DllMain starts truekeys on the unmodified game
 # exe, and its exports go on to the original (renamed `amd_fidelityfx_loader_xbox_original.dll`).

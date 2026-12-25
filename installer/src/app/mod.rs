@@ -11,3 +11,5 @@ pub mod game;
 pub mod hotkeys;
 pub mod profiles;
 pub mod share;
+
+pub mod runner_modes;

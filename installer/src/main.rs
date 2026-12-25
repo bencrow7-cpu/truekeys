@@ -20,6 +20,8 @@ use std::path::Path;
 
 use eframe::egui;
 
+pub const PRODUCT_NAME: &str = "TrueKeYs Swingers Edition";
+
 
 fn main() -> eframe::Result<()> {
     // `truekeys --install <dir>` / `--uninstall <dir>` / `--status <dir>`: the same
@@ -65,7 +67,7 @@ fn main() -> eframe::Result<()> {
     }
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
-            .with_title("truekeys")
+            .with_title(PRODUCT_NAME)
             .with_app_id("truekeys")
             // Windows and X11 show this; Wayland's taskbar uses the desktop entry (Settings adds it).
             .with_icon(ui::logo::window_icon())
@@ -77,13 +79,13 @@ fn main() -> eframe::Result<()> {
         ..Default::default()
     };
     eframe::run_native(
-        "truekeys",
+        PRODUCT_NAME,
         options,
         Box::new(|cc| {
             #[cfg(windows)]
             if let Err(e) = fonts::install(&cc.egui_ctx) {
                 rfd::MessageDialog::new()
-                    .set_title("truekeys")
+                    .set_title(PRODUCT_NAME)
                     .set_description(format!("Can't show the window: {e}.\n\nThe command line works without it: truekeys --install <game folder>"))
                     .set_level(rfd::MessageLevel::Error)
                     .show();

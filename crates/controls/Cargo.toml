@@ -10,6 +10,7 @@ publish.workspace = true
 name = "truekeys_controls"
 
 [features]
+production = ["truekeys-host/production"]
 lmb = []
 
 [dependencies]

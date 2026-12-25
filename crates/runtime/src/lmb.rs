@@ -52,6 +52,7 @@ unsafe fn file_present(name: &[u8]) -> bool {
     a != u32::MAX && a & (0x10 | 0x400) == 0
 }
 unsafe fn note(s: &[u8], first: bool) {
+    if cfg!(feature = "production") { return; }
     let p = data_path(b"trukey_lmb_r37.log");
     let h = CreateFileW(p.as_ptr(), if first {0x40000000} else {4}, 1, 0, if first {2} else {4}, 0x80, 0);
     if h != usize::MAX && h != 0 {

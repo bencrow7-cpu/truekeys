@@ -152,11 +152,15 @@ mod game {
 
     impl Log {
         fn open() -> Log {
+            if cfg!(feature = "production") {
+                return Log { file: None, buf: String::new(), t0: 0, mode: LogMode::Off };
+            }
             Log { file: None, buf: String::new(), t0: sys::now_ms(), mode: LogMode::Waiting }
         }
         /// `log = on` / `off` from truekeys.ini (read again on every change, so it can be switched
         /// while the game runs).
         fn set_enabled(&mut self, on: bool) {
+            if cfg!(feature = "production") { return; }
             match (on, self.mode) {
                 (true, LogMode::On) | (false, LogMode::Off) => {}
                 (true, _) => {
@@ -176,6 +180,7 @@ mod game {
             }
         }
         fn line(&mut self, s: &str) {
+            if cfg!(feature = "production") { return; }
             if self.mode == LogMode::Off || (self.mode == LogMode::Waiting && self.buf.len() > LOG_WAIT_MAX) {
                 return;
             }
@@ -183,6 +188,7 @@ mod game {
             let _ = write!(self.buf, "{:>8}.{:03} {}\n", t / 1000, t % 1000, s);
         }
         fn flush(&mut self) {
+            if cfg!(feature = "production") { return; }
             if self.buf.is_empty() || self.mode == LogMode::Waiting {
                 return;
             }
@@ -893,6 +899,16 @@ mod game {
                 }
             };
             let (mut cfg, notes) = Config::parse(&text);
+            // Production ignores legacy diagnostic settings without changing the saved INI.
+            if cfg!(feature = "production") {
+                cfg.log = false;
+                cfg.log_reads = false;
+                cfg.diagnostic_dump_key = None;
+                cfg.diagnostic_record_key = None;
+                cfg.write_watch = false;
+                cfg.snap_action = None;
+                cfg.scan_action = None;
+            }
             self.log.set_enabled(cfg.log || cfg.log_reads);
             for n in &notes {
                 let l = alloc::format!("CONFIG {INI} {n}");
@@ -1837,7 +1853,7 @@ mod game {
         if !k.frame_driven || stalled {
             tick(k);
         }
-        if now >= k.frame_report_at + 5000 {
+        if !cfg!(feature = "production") && now >= k.frame_report_at + 5000 {
             let fallback = hooks::FALLBACK_STEPS.swap(0, Ordering::Relaxed);
             let input = hooks::INPUT_STEPS.swap(0, Ordering::Relaxed);
             let pad = hooks::PAD_STEPS.swap(0, Ordering::Relaxed);
@@ -1981,7 +1997,7 @@ mod game {
             k.device.reset()
         };
         let pad_mode = k.device.pad;
-        if !k.device_trace.done {
+        if !cfg!(feature = "production") && !k.device_trace.done {
             let raw = hooks::take_host_pad_trace();
             let flags = [
                 raw & 1 != 0, raw & 2 != 0, raw & 4 != 0, pad_seen,
@@ -3272,7 +3288,7 @@ mod game {
                     || (r16 && source == "unarmed_timing") || (r18 && source == "unarmed_adaptive"));
             let Some(targets) = k.interaction_presses.lookup(&k.cfg, &chain, code) else { continue };
             if pressed {
-                new_presses.push((code, targets.to_vec()));
+                if !cfg!(feature = "production") { new_presses.push((code, targets.to_vec())); }
                 if targets.iter().any(|t| t.toggle && toggle_allowed(t)) {
                     if let Some(i) = k.toggled.iter().position(|(c, _)| *c == code) {
                         k.toggled.remove(i);
@@ -4247,6 +4263,7 @@ mod game {
         k.last = next_last;
 
 
+        if !cfg!(feature = "production") {
         // Learn: for a key that sends pad input, which game actions the game read (non-zero)
         // from the press until shortly after release, leaving out ones already active before.
         // Native keys (keybind) get a learn window too, labelled "native".
@@ -4501,6 +4518,7 @@ mod game {
                 }
             }
         }
+        } // diagnostic-only press, trace and dev-tool work
         k.down.clear();
         for code in held {
             k.down.insert(code, true);

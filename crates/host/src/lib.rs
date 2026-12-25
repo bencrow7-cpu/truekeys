@@ -18,7 +18,16 @@ pub mod fs;
 pub mod heap;
 pub mod hook;
 pub mod lock;
+#[cfg(not(feature = "production"))]
 pub mod log;
+#[cfg(feature = "production")]
+pub mod log {
+    //! Production diagnostics sink. No filesystem, buffer or debugger output.
+    #[inline(always)] pub fn open() {}
+    #[inline(always)] pub fn settle(_: &[u16]) {}
+    #[inline(always)] pub fn set_enabled(_: bool) {}
+    #[inline(always)] pub fn line(_: core::fmt::Arguments<'_>) {}
+}
 pub mod mem;
 pub mod native;
 pub mod win;

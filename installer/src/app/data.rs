@@ -85,7 +85,7 @@ impl Settings {
             let (k, v) = (k.trim(), v.trim());
             match k {
                 "game_folder" => s.game_folder = v.to_string(),
-                "runner_mode" => s.runner_mode = v.parse::<u8>().ok().filter(|n| *n <= 2).unwrap_or(0),
+                "runner_mode" => s.runner_mode = v.parse::<u8>().ok().filter(|n| super::runner_modes::valid(*n)).unwrap_or(0),
                 "lmb_folder" => s.lmb_folder = v.to_string(),
                 "vodka_exe" => s.vodka_exe = v.to_string(),
                 "verify_swap" => s.verify_swap = on(v).unwrap_or(s.verify_swap),

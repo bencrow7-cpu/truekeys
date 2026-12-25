@@ -23,12 +23,12 @@ BEGIN
         BLOCK "040904b0"
         BEGIN
             VALUE "CompanyName",      "FiveNine"
-            VALUE "FileDescription",  "truekeys: installer and bindings editor (keyboard and mouse controls plug-in)"
+            VALUE "FileDescription",  "TrueKeYs Swingers Edition installer and bindings editor"
             VALUE "FileVersion",      "@VER@"
             VALUE "InternalName",     "truekeys"
             VALUE "LegalCopyright",   "GNU GPL v3.0. Source: https://github.com/FiveNine/truekeys"
             VALUE "OriginalFilename", "truekeys.exe"
-            VALUE "ProductName",      "truekeys"
+            VALUE "ProductName",      "TrueKeYs Swingers Edition"
             VALUE "ProductVersion",   "@VER@"
         END
     END

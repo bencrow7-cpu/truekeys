@@ -7,6 +7,8 @@ license.workspace = true
 publish.workspace = true
 
 [features]
+# Final release: no host diagnostic log or debugger output.
+production = []
 # Test builds only: every hook goes through a jump stub in the game image, as when the DLL is
 # loaded out of a call's reach (hook.rs reach).
 force-stubs = []

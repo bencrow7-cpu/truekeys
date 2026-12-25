@@ -427,9 +427,9 @@ impl App {
             let can_switch = !self.shared.busy() && !self.bindings.dirty() && !self.lmb.busy() && !self.install.busy();
             let was = self.runner;
             ui.add_enabled_ui(can_switch, |ui| {
-                ui.selectable_value(&mut self.runner, 0, "VODKA");
-                ui.selectable_value(&mut self.runner, 1, "Larpmorebetter");
-                ui.selectable_value(&mut self.runner, 2, "Both runners");
+                for mode in crate::app::runner_modes::MODES {
+                    ui.selectable_value(&mut self.runner, mode.id, mode.label);
+                }
             });
             if was != self.runner {
                 self.shared.settings.runner_mode = self.runner;
@@ -441,7 +441,8 @@ impl App {
         });
         ui.horizontal(|ui| {
             ui.add_space(4.0);
-            logo::show(ui, logo::Kind::Bar).on_hover_text(format!("truekeys {}", env!("CARGO_PKG_VERSION")));
+            logo::show(ui, logo::Kind::Bar).on_hover_text(format!("{} {}", crate::PRODUCT_NAME, env!("CARGO_PKG_VERSION")));
+            ui.label(RichText::new("Swingers Edition").strong());
             ui.add_space(16.0);
             let installing = self.install.busy();
             #[cfg(windows)]
@@ -590,8 +591,8 @@ impl eframe::App for App {
             Tab::Install => {
                 egui::CentralPanel::default().frame(egui::Frame::new().fill(theme::BG)).show(ctx, |ui| {
                     #[cfg(windows)]
-                    if self.runner != 0 {
-                        self.lmb.ui(ui, self.runner == 2, &mut self.shared);
+                    if let Some(both) = crate::app::runner_modes::lmb_route(self.runner) {
+                        self.lmb.ui(ui, both, &mut self.shared);
                         return;
                     }
                     self.install.ui(ui, &mut self.shared);
