@@ -1,0 +1,83 @@
+name: Publish approved Baseline 11 initial test release
+on:
+  push:
+    branches: [trukey-initial-test-release]
+    paths: [.github/workflows/publish-baseline11-test.yml]
+permissions:
+  contents: write
+  actions: read
+concurrency:
+  group: trukey-baseline11-test-release
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: bencrow7-cpu/truekeys
+      BASELINE: 11d30378e6b80e31782ec754ff133c2f627b27d4
+      TAG: baseline-11-r48-test.1
+      FILE: TrueKeYs-Swingers-Edition-RC7-Windows-x64.zip
+      DIGEST: de2e6d38bb65b3c7a4ede6511c9e630cec942e8ba3a48340bbad5eadcae9e92d
+      RUN: '51755799778'
+      ARTIFACT: '17835784184'
+    steps:
+      - name: Verify the original successful build and download its immutable artifact
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(gh api "repos/$GH_REPO/git/ref/heads/trukey-baseline-11" --jq '.object.sha')" = "$BASELINE"
+          gh api "repos/$GH_REPO/actions/runs/$RUN" > run.json
+          jq -e --arg sha "$BASELINE" '.conclusion == "success" and .head_sha == $sha' run.json
+          gh api "repos/$GH_REPO/actions/artifacts/$ARTIFACT" > artifact.json
+          jq -e --arg sha "$BASELINE" --arg digest "sha256:$DIGEST" '.expired == false and .digest == $digest and .workflow_run.head_sha == $sha and .size_in_bytes == 11795426' artifact.json
+          gh api "repos/$GH_REPO/actions/artifacts/$ARTIFACT/zip" > "$FILE"
+          printf '%s  %s\n' "$DIGEST" "$FILE" > "$FILE.sha256"
+          sha256sum -c "$FILE.sha256"
+          unzip -t "$FILE"
+          unzip -p "$FILE" BUILD-PROVENANCE.txt | grep -F "$BASELINE"
+      - name: Create draft pre-release and verify uploaded asset
+        shell: bash
+        run: |
+          set -euo pipefail
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo 'Release already exists; refusing to replace it.'
+            exit 1
+          fi
+          cat > RELEASE-NOTES.md <<'RELEASE_NOTES'
+          # Initial public testing release — Baseline 11 (R48)
+          
+          This is a **test pre-release**, not the final release. It contains the exact previously approved RC7 (R48) Windows x64 package, without the RC8 door-kick experiment or RC9 development changes.
+          
+          ## What is working
+          - Shared TrueKeYs Swingers Edition installer for VODKA, LMB and Both runners.
+          - Installation recognition before launching the game, Bindings/Settings, profile persistence and restoration.
+          - F4 VISE overlay and Backspace navigation/input recovery.
+          - Approved angled neon branding, explicit obsolete-backup cleanup and production diagnostic suppression.
+          - Tested light/heavy melee, locked-on attacks, defense and reflex-sight fine aim.
+          
+          ## Download and test
+          Download the attached Windows x64 ZIP, extract all files into one folder, close the runners and game, launch truekeys.exe, choose your runner mode, verify the paths and use the installer. Back up your installation independently before testing and preserve its current restoration point. Use a disposable installation for restoration/cleanup checks.
+          
+          Known limitation: door kicking uses V with a firearm and LMB when unarmed or equipped with a melee weapon. The preferred V mapping with a melee weapon is deferred. Additional runner adapters and expanded binding context are under development; they are not included here. No final compatibility or performance claim.
+          
+          ## Verification and project goals
+          - 13/13 baseline acceptance checks passed; additional gameplay checks: 10 Pass, 2 Partial.
+          - Original optimized Windows build [51755799778](https://github.com/bencrow7-cpu/truekeys/actions/runs/51755799778), exact commit `11d30378e6b80e31782ec754ff133c2f627b27d4`.
+          - [Current goals and progress](https://github.com/bencrow7-cpu/truekeys/blob/main/docs/FINAL-RELEASE-REQUIREMENTS.md)
+          - [Baseline 11 acceptance](https://github.com/bencrow7-cpu/truekeys/blob/main/docs/BASELINE-11.md)
+          
+          The ZIP includes the original build provenance, licensing, documentation, and per-file checksums. Its provenance's gameplay-unverified label refers to the original CI build before subsequent owner testing; the acceptance results are documented above.
+          RELEASE_NOTES
+          gh release create "$TAG" "$FILE" "$FILE.sha256" --target "$BASELINE" --draft --prerelease --latest=false --title "TrueKeYs Swingers Edition — Initial Test Release (Baseline 11 / R48)" --notes-file RELEASE-NOTES.md
+          mkdir -p verified
+          gh release download "$TAG" --pattern "$FILE" --dir verified
+          printf '%s  %s\n' "$DIGEST" "verified/$FILE" | sha256sum -c -
+      - name: Publish the verified pre-release
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh release edit "$TAG" --draft=false --prerelease --latest=false
+          test "$(gh api "repos/$GH_REPO/git/ref/tags/$TAG" --jq '.object.sha')" = "$BASELINE"
+          gh release view "$TAG" --json url,isDraft,isPrerelease,tagName,assets
