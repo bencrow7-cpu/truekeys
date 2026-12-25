@@ -53,3 +53,46 @@ Don't break these, even when asked to "just make it work":
 You can't verify a controls change without someone playing the game. Say what you changed, what the
 tests covered and what still needs an in-game check. Don't call a key fixed until a person has
 confirmed it in game. One working try isn't enough for taps and holds.
+
+## Mandatory Trukey build standard
+
+Applies to every new custom candidate and release (including Swingers Edition).
+The original upstream controls rules and regression requirements above still apply.
+
+- Start from the latest user-approved baseline or candidate as appropriate. Preserve all
+  existing candidate branches, artifacts, mappings, compatibility, and production features.
+  Do not promote an untested candidate or publish private source without authorization.
+- Use the existing `trukey-build-optimized` rolling build branch for authorized public
+  Windows builds, retaining immutable candidate snapshots by commit/tag. For private source,
+  use an authorized private rolling branch/repository instead; never copy private source
+  to the public branch. Integrate the correct current source before building; do not regress
+  to the older R42 code just because that was the cache validation baseline.
+- Before the next necessary build, adopt the [optimized RC1 workflow template](https://github.com/bencrow7-cpu/truekeys/blob/trukey-build-optimized/docs/ci/optimized-windows.yml)
+  or its later descendant. Keep exactly one active candidate build workflow on the rolling
+  ref; update candidate identity, config, docs and artifact provenance together.
+- Cache installer **dependencies only** using the validated Rust cache step, with compiler,
+  lockfile, and Windows/MSVC environment compatibility. Never reuse first-party release
+  executables, generated payloads, or test outcomes as substitutes for fresh builds/tests.
+  A cold cache or failed restore must continue with a clean normal build. Save only on
+  successful builds; keep dependency locks and use `--locked` for all `cargo test` and `cargo build` invocations.
+- Keep the same release optimization settings, target, production feature set, license
+  files, one shared INI, checksums, artifact contents and runtime behavior. Do not change
+  gameplay or installer code for build speed.
+- **Required CI gates:** carry forward every existing automated regression gate, including
+  Python migration/preflight/patcher tests, Rust runtime/controls tests (both development
+  and production feature sets where applicable), layered editor and custom fixture tests,
+  registration/persistence, candidate replacement and runner-mode compatibility tests,
+  mapping-body and package integrity checks, frozen helper dry-run/install/restore and
+  conflict detection. Add tests for new functionality. Do not skip or weaken existing
+  tests to save time. No release artifact may be promoted without successful gates.
+- Batch targeted edits and cheap preflight checks before starting one necessary Windows
+  build. Cancel superseded runs on the rolling ref; never cancel unrelated builds.
+  Documentation-only commits may skip CI only if they cannot affect the package or build;
+  never skip CI for source, dependency, workflow, mapping or package changes being released.
+- Record run/commit, cold versus warm cache, elapsed stage times, test outcomes and
+  artifact integrity. Evaluate cache savings on the next necessary candidate, not on
+  redundant benchmark builds. If caching is slower or invalid, retain every gate and
+  fix/disable the cache rather than sacrificing correctness.
+- Deliver the minimal verified precompiled Windows package and focused interactive
+  gameplay tests with Pass/Fail/Partial/Skip for each test and a Submit test results
+  button. Clearly distinguish CI success from manual gameplay verification.
