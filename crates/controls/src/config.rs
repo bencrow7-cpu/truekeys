@@ -221,6 +221,8 @@ pub struct Config {
     /// The game runs under VODKA (set by the installer's VODKA option): its own keyboard and
     /// mouse mode is switched off in the bindings file it uses (vodka.rs).
     pub vodka: bool,
+    /// Physical key for the external overlay handoff; None disables it.
+    pub overlay_key: Option<u16>,
     /// Actions whose analog value the meter scales whatever presses them (native keys too).
     /// `*level` targets use the meter as their value already.
     pub pressure_actions: Vec<String>,
@@ -266,7 +268,7 @@ pub struct Config {
 
 impl Default for Config {
     fn default() -> Self {
-        Config { sections: Vec::new(), aim_key: None, tap_ms: 120, hold_ms: 220, wheel_ms: 120, wheel_gap_ms: 130, host_pad: HostPad::Auto, log: false, log_reads: false, pressure_key: Some(0xA4), pressure_counts: 500.0, pressure_note: true, vodka: false, pressure_actions: Vec::new(), map_pan_speed: 600.0, map_cursor_speed: 1.0, map_click_slop: 30, diagnostic_dump_key: key_code("F11"), diagnostic_record_key: key_code("F8"), write_watch: false, map_drag_invert: false, map_wheel_invert: false, write_actions: Vec::new(), snap_action: None, caller_action: None, watch_action: None, scan_action: None, rebind: Vec::new(), memscan_action: None, rebind_copy: Vec::new(), native_actions: Vec::new(), keybind: Vec::new(), kinds: Vec::new(), mouse: Mouse::default() }
+        Config { sections: Vec::new(), aim_key: None, tap_ms: 120, hold_ms: 220, wheel_ms: 120, wheel_gap_ms: 130, host_pad: HostPad::Auto, log: false, log_reads: false, pressure_key: Some(0xA4), pressure_counts: 500.0, pressure_note: true, vodka: false, overlay_key: None, pressure_actions: Vec::new(), map_pan_speed: 600.0, map_cursor_speed: 1.0, map_click_slop: 30, diagnostic_dump_key: key_code("F11"), diagnostic_record_key: key_code("F8"), write_watch: false, map_drag_invert: false, map_wheel_invert: false, write_actions: Vec::new(), snap_action: None, caller_action: None, watch_action: None, scan_action: None, rebind: Vec::new(), memscan_action: None, rebind_copy: Vec::new(), native_actions: Vec::new(), keybind: Vec::new(), kinds: Vec::new(), mouse: Mouse::default() }
     }
 }
 
@@ -672,6 +674,7 @@ impl Config {
         match key {
             "aim_key" if value.is_empty() => self.aim_key = None,
             "aim_key" => self.aim_key = Some(key_code(value).ok_or_else(|| alloc::format!("unknown key {value}"))?),
+            "overlay_key" => self.overlay_key = diagnostic_key()?,
             "diagnostic_dump_key" => self.diagnostic_dump_key = diagnostic_key()?,
             "diagnostic_record_key" => self.diagnostic_record_key = diagnostic_key()?,
             "tap_ms" => self.tap_ms = ms()?,
@@ -1352,6 +1355,26 @@ WheelUp = SNIPER_ZOOM_IN_SECONDARY
         assert_eq!(custom.diagnostic_record_key, None);
         let (_, notes) = Config::parse("[options]\ndiagnostic_dump_key = WheelUp\ndiagnostic_record_key = Mouse1\n");
         assert_eq!(notes.len(), 2, "{notes:?}");
+    }
+
+    #[test]
+    fn rc2_vise_overlay_key_has_no_gameplay_route() {
+        let source = include_str!("../../../config/truekeys-swingers-rc2.ini");
+        let (c, notes) = Config::parse(source);
+        assert!(notes.is_empty(), "{notes:?}");
+        let f4 = key_code("F4").unwrap();
+        let aim = key_code("NumDecimal").unwrap();
+        assert_eq!(c.overlay_key, Some(f4));
+        assert!(c.keybind.iter().any(|(a,k)| a == "AIM" && *k == aim));
+        assert!(!c.keybind.iter().any(|(_,k)| *k == f4));
+        assert!(!c.sections.iter().any(|s| s.binds.iter().any(|(k,targets)| *k == f4 ||
+            targets.iter().any(|t| matches!(t.what, What::Key(v) if v == f4)))));
+        for key in ["F2", "F3", "F7"] {
+            assert!(!c.keys().contains(&key_code(key).unwrap()));
+        }
+        assert_eq!(Config::parse("[options]\noverlay_key =\n").0.overlay_key, None);
+        assert_eq!(Config::parse("[options]\noverlay_key = F6\n").0.overlay_key, key_code("F6"));
+        assert!(!Config::parse("[options]\noverlay_key = WheelUp\n").1.is_empty());
     }
 
     #[test]

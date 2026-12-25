@@ -35,6 +35,8 @@ mod runfiles;
 #[cfg_attr(not(windows), allow(dead_code))]
 mod toast;
 mod ui;
+#[cfg_attr(test, allow(dead_code))]
+mod overlay;
 mod peek;
 mod picker;
 mod weapons;
@@ -434,6 +436,7 @@ mod game {
         kb_dev: u8,
         /// Keys the mod holds down in the game's input queue (key: targets, native mouse buttons).
         virt_down: Vec<u16>,
+        overlay: crate::overlay::Switch,
         /// Held keys that don't open [talk] until they are let go: a mouse button it binds was already
         /// held for the game when they went down.
         talk_shut: Vec<u16>,
@@ -1904,9 +1907,20 @@ mod game {
         if host::native::on() {
             native_mouse(k, now);
         }
-        let focus = host::os::focused_window();
+        let window = host::os::focused_window();
+        // Poll OS state, never the synthetic native-key queue used by the AIM alias.
+        let key = k.cfg.overlay_key;
+        let down = key.is_some_and(|c| host::os::async_key_down(i32::from(c)));
+        let inputs_down = crate::overlay::on() && k.keys.iter().any(|&c|
+            c < 0x100 && Some(c) != key && host::os::async_key_down(i32::from(c)));
+        if let Some(on) = k.overlay.step(key, window.is_some(), down, inputs_down) {
+            k.overlay.publish();
+            k.log.line(if on { "VISE overlay handoff on" } else { "VISE overlay handoff off" });
+        }
+        let overlay = crate::overlay::on();
+        let focus = window.filter(|_| !overlay);
         camera::set_focused(focus.is_some());
-        if let Some(h) = focus.filter(|_| !host::native::on()) {
+        if let Some(h) = window.filter(|_| !host::native::on()) {
             hook_wheel(h);
             if k.cfg.mouse.camera != CameraMode::Off {
                 camera::start_raw_input_thread();
@@ -1915,7 +1929,8 @@ mod game {
         // Scroll notches become key presses one at a time: each press lasts wheel_ms, then the key
         // stays up for a gap before the next, and at most 2 notches wait (a fast spin is 1-2
         // steps, not a jump through the whole list).
-        let wheel_sample = WHEEL.swap(0, Ordering::Relaxed);
+        let sampled = WHEEL.swap(0, Ordering::Relaxed);
+        let wheel_sample = if overlay { 0 } else { sampled };
         let wheel_delta = (wheel_sample >> 32) as i32;
         let wheel = wheel_sample as i32;
         if wheel != 0 {
@@ -2039,8 +2054,28 @@ mod game {
             // The slow work changes the lists: now, in this frame.
             runtime::slow_now();
         }
-        if pad_mode {
+        if pad_mode || overlay {
             held.clear();
+        }
+        if let Some(key) = key { held.retain(|&c| c != key); }
+        if overlay {
+            // Cancel queued gameplay rather than replaying a click/tap when the menu closes.
+            k.wheel_queue = 0;
+            k.wheel_until = [0; 2];
+            k.wheel_next = 0;
+            k.taps.clear();
+            k.pad_taps.clear();
+            k.key_taps.clear();
+            k.toggled.clear();
+            k.tap_hold.clear();
+            k.r12_attack_pulse = None;
+            k.r15_buffer = Default::default();
+            k.r25_throw = Default::default();
+            k.r26_session = Default::default();
+            k.r12_v_latched = false;
+            k.r14_combat_intent = false;
+            k.r31_activity_press = Default::default();
+            k.r32_activity_owned = false;
         }
         // The lists changed their sources: the game files its input listeners again, in every
         // frame until the routing is rebuilt (the slow work set the byte for this one).
@@ -3550,6 +3585,12 @@ mod game {
             k.pressure_let_go = let_go;
             k.log.line(if let_go { "PRESSURE trigger buttons let go for the game" } else { "PRESSURE trigger buttons pressed for the game again" });
         }
+        if overlay {
+            virt.clear();
+            k.taps.clear();
+            k.pad_taps.clear();
+            k.key_taps.clear();
+        }
         virt.sort_unstable();
         virt.dedup();
         if r6 && state == "foot" && k.cfg.log {
@@ -3935,7 +3976,18 @@ mod game {
                 hooks::set_right_stick(None);
             }
         }
-        crate::confine::sync_state(focus, play_cursor, want_out, now);
+        if overlay {
+            crate::confine::sync_state(window, false, true, now);
+            values.clear();
+            buttons = 0;
+            lt = 0.0;
+            rt = 0.0;
+            stick = None;
+            rstick.set(None);
+            hooks::set_right_stick(None);
+        } else {
+            crate::confine::sync_state(focus, play_cursor, want_out, now);
+        }
         match rstick.get() {
             Some(rs) => {
                 hooks::set_right_stick(Some(rs));
@@ -4761,6 +4813,7 @@ mod game {
                 mg_ptr: (0.0, 0.0),
                 kb_dev: 0xFF,
                 virt_down: Vec::new(),
+                overlay: Default::default(),
                 talk_shut: Vec::new(),
                 picker_open: false,
                 picker_scan_at: 0,

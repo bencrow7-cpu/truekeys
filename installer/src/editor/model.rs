@@ -510,6 +510,7 @@ pub enum Src {
 
 /// The [options] keys truekeys watches itself: (option, label, what it does, a state it counts in).
 pub static KEY_OPTIONS: &[(&str, &str, &str)] = &[
+    ("overlay_key", "VISE overlay handoff", "Press the VISE menu hotkey F4 to release gameplay input; press again to resume. Changing this option does not change VISE itself."),
     ("aim_key", "Aim layer", "Held on foot, the Aiming keys come in front of the on-foot ones. Aiming itself is the game's AIM action (on right mouse by default)."),
     ("pressure_key", "Pressure meter", "Tap it to open the trigger pressure meter, then move the mouse up / down (the throttle in vehicles, how hard minigame triggers press); tap again to close. Or hold it to adjust only while held."),
 ];
@@ -518,6 +519,7 @@ pub static KEY_OPTIONS: &[(&str, &str, &str)] = &[
 pub fn key_option_in(option: &str, state: &State) -> bool {
     match option {
         "aim_key" => state.classes.contains(&"foot"),
+        "overlay_key" => true,
         _ => !state.classes.contains(&"menu"),
     }
 }
