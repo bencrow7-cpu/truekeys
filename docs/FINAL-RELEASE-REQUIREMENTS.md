@@ -38,7 +38,7 @@
 ## 5. Project goals and completion — December 25, 2026
 
 **Latest public test release:** [Baseline 13 / RC10 (R51)](https://github.com/bencrow7-cpu/truekeys/releases/tag/baseline-13-r51-test.3), published as a pre-release; R48 and R50 releases remain available.  
-**Latest development:** RC11 / R52: runner backend contract and lean Windows distribution from approved R51.
+**Latest development:** [RC11 / R52](https://github.com/bencrow7-cpu/truekeys/tree/trukey-swingers-rc11) — optimized Windows CI passed; exact ten-file distribution and runner backend contract verified; manual acceptance pending.
 **Accepted baseline:** R51. [Full acceptance and provenance](BASELINE-13.md).
 
 **Milestone completion: 10 of 13 (77%) complete/accepted for their stated scope; 1 ongoing, 1 deferred, 1 pending.** This is an equally weighted milestone count, not an estimate of engineering effort, ETA, complete control coverage, or final release readiness.
@@ -76,3 +76,5 @@
 This status page is maintained on the default branch; frozen baseline source and release asset remain unchanged.
 
 - RC10/R51: [optimized Windows CI passed](https://github.com/bencrow7-cpu/truekeys/actions/runs/51858996493); exact R50 mapping body and automated target tests passed; 10 individual-runner checks passed; the owner clarified the initial four shared failures reflected a third-runner expectation. Corrected shared retest 4 Pass / 0 Fail; authoritative combined results 14 Pass / 0 Fail / 0 Partial / 0 Skip. R51 approved as Baseline 13 and exact public test release 3 published. See [Baseline 12 candidate record](BASELINE-12.md).
+
+- R52: [optimized Windows CI passed](https://github.com/bencrow7-cpu/truekeys/actions/runs/51867162111); all retained tests and six new backend tests passed. One user guide, exact ten-file ZIP independently verified. Owner testing pending. See [Baseline 13 candidate record](BASELINE-13.md).
