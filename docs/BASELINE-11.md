@@ -114,3 +114,10 @@ The owner requested a retest after a possible testing error. The corrected submi
 | Normal combat and V interactions remain unaffected | Pass | Pass |
 
 **6 Pass / 2 Fail / 0 Partial / 0 Skip.** No additional notes. The corrected retest independently confirms the target V mapping remains unsuccessful in both runners; prior broader regression passes remain recorded separately, not double-counted. RC8 is not approved for baseline promotion. Preserve the working R48 mappings and do not carry the failed experimental route into unrelated development.
+
+## RC9 / R50 candidate — 2026-12-25
+
+- Baseline 11 remains R48. RC8's failed survival-knife V door-kick trial is deferred; the R50 control body matches R48 exactly.
+- RC9 adds a typed runner adapter foundation (VODKA/LMB/Both unchanged) and searchable action notes plus an INI-derived read-only conditional mapping reference in the Bindings UI. No new runner or runtime mapping changes.
+- Candidate: [trukey-swingers-rc9](https://github.com/bencrow7-cpu/truekeys/tree/trukey-swingers-rc9), commit `9677fcc1c7655df0f37618004da505cd5ad90a31`. Build: [optimized Windows run 51854901607](https://github.com/bencrow7-cpu/truekeys/actions/runs/51854901607), success, 19 steps. Dependency cache hit and restored; workspace source rebuilt. Runtime 204 controls + 86 runtime tests in each mode; editor 38, new adapter 3 and binding-context 2 passed, all other retained gates passed. Runtime release compilation 27.27s; UI release compilation 40.86s; run setup to artifact upload approx. 3m31s.
+- Artifact [17875672471](https://github.com/bencrow7-cpu/truekeys/actions/runs/51854901607/artifacts/17875672471), 11,809,327 bytes; SHA-256 `a8839cc83da139db56bf2ec08847a319c9a6b3f4fb84f7dbc8bc9167178feae2`. Downloaded ZIP integrity, internal manifest checksums, x64 PE files, exact R50 INI and provenance verified. Manual gameplay and UI checks pending; not promoted.
