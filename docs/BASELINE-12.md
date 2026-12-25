@@ -31,7 +31,7 @@ The R50 mapping body equals R48; no R49 trial code is present. V door kick with 
 - [Candidate source](https://github.com/bencrow7-cpu/truekeys/tree/trukey-swingers-rc10), exact commit `7ce37a76a28814fc6716413d42f245729e9508bc`, parent frozen R50. Installer target snapshots and verified registration centralized; pending native edits prevent cross-target VODKA mutations; read-only inspection remains. Existing runtime, editor, helpers and R50 mapping body unchanged. No new runner introduced.
 - [Optimized Windows build 51858996493](https://github.com/bencrow7-cpu/truekeys/actions/runs/51858996493) succeeded (19 steps); dependency-only cache hit/restored, first-party source freshly compiled. Runtime controls 204 + runtime 86 each development and production; layered editor 38, R50 adapter 3, context 2, new R51 target 3 passed, prior regressions and package gates passed. Runtime compile 35.87s, UI compile 52.52s, setup to artifact upload ~3m58s. No performance gain claimed.
 - [Windows artifact 17877665534](https://github.com/bencrow7-cpu/truekeys/actions/runs/51858996493/artifacts/17877665534), 11,815,687 bytes, SHA-256 `ebaebe9e140947dbf4cf2d7ddd505eff6de8ac56e07f868e55d3d63577e22ac4`. Downloaded ZIP, internal manifest, Windows x64 PE, single exact R51 INI and provenance verified.
-- Individual runner tests passed; initial shared failures resulted from a misunderstood third-runner expectation and await corrected retest (record below); public pre-release and accepted Baseline 12 remain R50.
+- Individual runner and corrected shared tests all passed (record below); eligible for Baseline 13 promotion pending explicit owner approval; public pre-release and accepted Baseline 12 remain R50.
 
 ## RC10 (R51) manual testing — owner-reported
 
@@ -59,3 +59,14 @@ The R50 mapping body equals R48; no R49 trial code is present. V door kick with 
 ### Corrected shared verification — retest requested
 
 Owner clarified that all four initial shared failures reflected an expectation of a third independent runner, not an observed failure of the existing Both runners mode. Retain the original submission as historical context; the four shared checks are now inconclusive pending corrected retest of the exact R51 candidate in the existing VODKA/LMB/Both modes. The 10 individual-runner passes stand. No new build or promotion; no inference of actual backup/profile loss. The requested leaner distribution remains a next-candidate task.
+
+### Corrected Both runners retest — owner-reported results
+
+| Shared verification | Result |
+|---|---|
+| Switching between VODKA, Larpmorebetter and Both runners retains correct paths and settings | Pass |
+| Both runners installation, cleanup and restoration work on a disposable installation | Pass |
+| Profiles and current restoration point remain intact | Pass |
+| Pending native binding changes prevent switching installation targets without altering saved paths | Pass |
+
+**Corrected retest: 4 Pass / 0 Fail / 0 Partial / 0 Skip.** No additional notes. This supersedes the four initial shared results recorded above; combine with the 10 original individual-runner passes for **14 Pass / 0 Fail / 0 Partial / 0 Skip**. All scheduled R51 manual acceptance checks passed. No third independent runner was introduced or tested. R51 is eligible for Baseline 13 promotion, pending explicit owner approval; R50 remains the accepted public test release until then. Next candidate: clean the distribution ZIP of historical Markdown files while preserving essential documentation, licenses, checksums, build provenance and the verified functionality. Continue modular runner support only with a defined compatibility scope.
