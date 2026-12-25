@@ -1,4 +1,4 @@
-//! R40 shared game runtime and LMB profile setup.
+//! R41 shared game runtime and LMB profile setup.
 use std::{path::PathBuf, process::Command, os::windows::process::CommandExt, sync::mpsc};
 use eframe::egui::{self, RichText};
 use super::theme;
@@ -76,7 +76,7 @@ impl LmbTab {
         super::page(ui, 720.0, |ui| {
             super::logo::show(ui, super::logo::Kind::Install);
             ui.label(RichText::new(if both { "Install for both runners" } else { "Install for Larpmorebetter" }).size(22.0).strong());
-            ui.label(theme::muted("R40 installs one shared game-directory runtime and INI. Current LMB settings are backed up separately, including changes since R39. VODKA compatibility stays enabled."));
+            ui.label(theme::muted("R41 installs one shared game-directory runtime and INI. R40 input ownership checks and runner backup format are retained. VODKA compatibility stays enabled."));
             ui.add_space(12.0);
             theme::card().show(ui, |ui| {
                 ui.set_width(ui.available_width());
