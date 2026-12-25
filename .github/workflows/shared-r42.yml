@@ -1,10 +1,15 @@
-name: Trukey R42 shared Windows installer
+name: Trukey R42 shared Windows installer (cached build)
 on:
   push:
-    branches: ['trukey-shared-r42']
+    branches: ['trukey-build-optimized']
   workflow_dispatch:
 permissions:
   contents: read
+# Keep one rolling build branch so cache entries survive candidate iterations.
+# Immutable candidate branches and their artifacts remain untouched.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   windows:
     runs-on: windows-latest
@@ -34,13 +39,30 @@ jobs:
       - name: Install build dependencies
         run: |
           python -m pip install --only-binary=:all: Pillow==11.3.0 pyinstaller==6.16.0
-      - name: Test and compile shared runtime
+      - name: Restore Rust installer dependency cache
+        id: rust_cache
+        # Cache dependencies, not first-party crates or final release executables.
+        # Cold/missed caches must never bypass compilation or testing.
+        uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+        continue-on-error: true
+        with:
+          workspaces: installer -> target
+          key: trukey-windows-msvc-deps-v1
+          env-vars: "CARGO CC CFLAGS CXX CMAKE RUST ImageOS ImageVersion VCToolsVersion WindowsSDKVersion"
+          cache-workspace-crates: 'false'
+          cache-bin: 'false'
+          cache-on-failure: 'false'
+      - name: Test shared runtime
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          cargo test --target x86_64-pc-windows-msvc -p truekeys-controls -p truekeys-runtime
+          cargo test --locked --target x86_64-pc-windows-msvc -p truekeys-controls -p truekeys-runtime
           if ($LASTEXITCODE -ne 0) { throw 'Runtime tests failed' }
-          cargo build --release -p truekeys-runtime --features standin --target-dir target/standin
+      - name: Compile shared runtime and icon library
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          cargo build --locked --release -p truekeys-runtime --features standin --target-dir target/standin
           if ($LASTEXITCODE -ne 0) { throw 'VODKA build failed' }
           python tools/build_icon_library.py
           if ($LASTEXITCODE -ne 0) { throw 'Icon build failed' }
@@ -51,12 +73,12 @@ jobs:
           Push-Location installer
           try {
             $env:CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER = 'link.exe'
-            cargo test --target x86_64-pc-windows-msvc editor::
+            cargo test --locked --target x86_64-pc-windows-msvc editor::
             if ($LASTEXITCODE -ne 0) { throw 'Layered editor tests failed' }
-            cargo test --target x86_64-pc-windows-msvc r42_
+            cargo test --locked --target x86_64-pc-windows-msvc r42_
             if ($LASTEXITCODE -ne 0) { throw 'Shared registration and persistence tests failed' }
           } finally { Pop-Location; Remove-Item Env:CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER -ErrorAction SilentlyContinue }
-      - name: Generate shared R42 config and compile unified UI
+      - name: Generate shared R42 config and test candidate UI
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
@@ -66,13 +88,29 @@ jobs:
           Push-Location installer
           try {
             $env:CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER = 'link.exe'
-            cargo test --target x86_64-pc-windows-msvc candidate_install_replaces_previous_ini_without_merging
+            cargo test --locked --target x86_64-pc-windows-msvc candidate_install_replaces_previous_ini_without_merging
             if ($LASTEXITCODE -ne 0) { throw 'Installer tests failed' }
-            cargo test --target x86_64-pc-windows-msvc r41_custom_
+            cargo test --locked --target x86_64-pc-windows-msvc r41_custom_
             if ($LASTEXITCODE -ne 0) { throw 'Custom editor tests failed' }
-            cargo build --release --target x86_64-pc-windows-msvc
+          } finally { Pop-Location; Remove-Item Env:CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER -ErrorAction SilentlyContinue }
+      - name: Compile unified UI
+        shell: pwsh
+        env:
+          TRUKEY_CANDIDATE: r42
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Push-Location installer
+          try {
+            $env:CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER = 'link.exe'
+            cargo build --locked --release --target x86_64-pc-windows-msvc
             if ($LASTEXITCODE -ne 0) { throw 'Installer build failed' }
           } finally { Pop-Location; Remove-Item Env:CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER -ErrorAction SilentlyContinue }
+      - name: Package unified UI and frozen helper
+        shell: pwsh
+        env:
+          TRUKEY_CANDIDATE: r42
+        run: |
+          $ErrorActionPreference = 'Stop'
           New-Item -ItemType Directory unified-package -Force | Out-Null
           Copy-Item target/standin/x86_64-pc-windows-msvc/release/truekeys_runtime.dll unified-package/truekeys.dll
           Copy-Item installer/target/x86_64-pc-windows-msvc/release/truekeys.exe unified-package/
@@ -115,7 +153,7 @@ jobs:
           if ($LASTEXITCODE -ne 0 -or (Test-Path fixture-lmb/mods/trukey_lmb_r37.dll) -or (Get-FileHash fixture-lmb/lmb.toml).Hash -ne $before) { throw 'Frozen helper uninstall failed' }
       - uses: actions/upload-artifact@v4
         with:
-          name: trukey-r42-shared-windows-x64
+          name: trukey-r42-shared-windows-x64-optimized
           path: unified-package/
           if-no-files-found: error
           retention-days: 30
