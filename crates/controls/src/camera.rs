@@ -295,7 +295,7 @@ pub fn resolve_raw_input() -> &'static str {
 
 /// Called from the window subclass for `WM_INPUT` (before the host's own handler).
 pub fn on_raw_input(lparam: isize) {
-    SEEN.fetch_add(1, Ordering::Relaxed);
+    diagnostic_only! { SEEN.fetch_add(1, Ordering::Relaxed); }
     let f = GET_RAW.load(Ordering::Acquire);
     if f == 0 {
         return;
@@ -308,8 +308,8 @@ pub fn on_raw_input(lparam: isize) {
     // SAFETY: room for 64 bytes (a mouse RAWINPUT is 48); the header is 24 bytes on x64.
     let got = unsafe { get(lparam, RID_INPUT, buf.as_mut_ptr().cast(), &mut size, 24) };
     if got == u32::MAX || got < 48 {
-        FAILED.fetch_add(1, Ordering::Relaxed);
-        LAST_FAIL.store(got as i32, Ordering::Relaxed);
+        diagnostic_only! { FAILED.fetch_add(1, Ordering::Relaxed); }
+        diagnostic_only! { LAST_FAIL.store(got as i32, Ordering::Relaxed); }
         return;
     }
     let b = buf.as_ptr().cast::<u8>();
@@ -327,13 +327,13 @@ pub fn on_raw_input(lparam: isize) {
             }
         }
         if flags & MOUSE_MOVE_ABSOLUTE != 0 {
-            ABSOLUTE.fetch_add(1, Ordering::Relaxed);
+            diagnostic_only! { ABSOLUTE.fetch_add(1, Ordering::Relaxed); }
             return;
         }
         let (dx, dy) = (b.add(36).cast::<i32>().read_unaligned(), b.add(40).cast::<i32>().read_unaligned());
         add_counts(dx, dy);
     }
-    RAW_EVENTS.fetch_add(1, Ordering::Relaxed);
+    diagnostic_only! { RAW_EVENTS.fetch_add(1, Ordering::Relaxed); }
 }
 
 /// Mouse movement, in counts.
@@ -541,7 +541,7 @@ unsafe extern "system" fn look_pull(block: usize, flag: usize) -> u64 {
     }
     // The mod's step, when the pad update doesn't run it: it gathers the mouse counts taken below.
     crate::hooks::fallback_frame();
-    LOOK_CALLS_SEEN.fetch_add(1, Ordering::Relaxed);
+    diagnostic_only! { LOOK_CALLS_SEEN.fetch_add(1, Ordering::Relaxed); }
     LAST_BLOCK.store(block, Ordering::Relaxed);
     if NO_COAST.load(Ordering::Relaxed) {
         // Only when all three read as plain numbers (the layout is as noted).
@@ -574,8 +574,8 @@ unsafe extern "system" fn look_pull(block: usize, flag: usize) -> u64 {
         LATCH_US.store(now, Ordering::Relaxed);
         LATCH_ENGINE_MS.store(engine_ms, Ordering::Relaxed);
         LATCH_DELTA.set(dx, dy);
-        LOOK_DX.fetch_add(dx, Ordering::Relaxed);
-        LOOK_DY.fetch_add(dy, Ordering::Relaxed);
+        diagnostic_only! { LOOK_DX.fetch_add(dx, Ordering::Relaxed); }
+        diagnostic_only! { LOOK_DY.fetch_add(dy, Ordering::Relaxed); }
         (dx, dy)
     };
     if dx == 0 && dy == 0 {
@@ -598,8 +598,8 @@ unsafe extern "system" fn look_pull(block: usize, flag: usize) -> u64 {
     b.add(0x8C).cast::<f32>().write_unaligned(1.0);
     b.add(0x90).cast::<u32>().write_unaligned(engine_ms);
     b.add(0x94).write(1);
-    LOOK_MRAD_H.fetch_add((dh * 1000.0) as i32, Ordering::Relaxed);
-    LOOK_MRAD_P.fetch_add((dp * 1000.0) as i32, Ordering::Relaxed);
+    diagnostic_only! { LOOK_MRAD_H.fetch_add((dh * 1000.0) as i32, Ordering::Relaxed); }
+    diagnostic_only! { LOOK_MRAD_P.fetch_add((dp * 1000.0) as i32, Ordering::Relaxed); }
     r
 }
 

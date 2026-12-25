@@ -18,6 +18,28 @@ extern crate alloc;
 #[cfg(not(test))]
 extern crate truekeys_host as host;
 
+// Diagnostic-only work must be compiled out before evaluating its arguments.
+// A no-op logger alone still allows formatting, game reads and atomic counters.
+macro_rules! diagnostic_only {
+    ($($work:tt)*) => {{
+        #[cfg(not(feature = "production"))]
+        { $($work)* }
+    }};
+}
+
+#[cfg(test)]
+mod production_diagnostic_tests {
+    #[test]
+    fn rc5_diagnostic_work_is_not_evaluated_in_production() {
+        let calls = core::cell::Cell::new(0);
+        diagnostic_only! {
+            calls.set(calls.get() + 1);
+            let _message = alloc::format!("diagnostic {}", calls.get());
+        }
+        assert_eq!(calls.get(), if cfg!(feature = "production") { 0 } else { 1 });
+    }
+}
+
 mod camera;
 #[cfg_attr(test, allow(dead_code))]
 mod config;
@@ -789,7 +811,7 @@ mod game {
         let (dx, dy) = pointer::take_motion();
         camera::add_counts(dx, dy);
         add_wheel(pointer::take_wheel());
-        camera::SEEN.store(pointer::events() as i32, Ordering::Relaxed);
+        diagnostic_only! { camera::SEEN.store(pointer::events() as i32, Ordering::Relaxed); }
     }
 
     /// Set once the window subclass is in: (hwnd, previous window procedure), for the log.
@@ -806,7 +828,7 @@ mod game {
                 OLD_WNDPROC.store(prev, Ordering::Release);
                 HOOKED_HWND.store(hwnd as isize, Ordering::Release);
                 host::os::set_window_long_ptr(hwnd, host::os::GWLP_WNDPROC, wheel_wndproc as *const () as isize);
-                HOOK_NOTE.store(hwnd as isize, Ordering::Release);
+                diagnostic_only! { HOOK_NOTE.store(hwnd as isize, Ordering::Release); }
             }
         }
     }
@@ -911,6 +933,9 @@ mod game {
                 cfg.write_watch = false;
                 cfg.snap_action = None;
                 cfg.scan_action = None;
+                cfg.caller_action = None;
+                cfg.watch_action = None;
+                cfg.memscan_action = None;
             }
             self.log.set_enabled(cfg.log || cfg.log_reads);
             for n in &notes {
@@ -1073,13 +1098,15 @@ mod game {
                 let same_frame = k.cam_frame == Some(frame);
                 if !same_frame {
                     if let Some((h0, p0, ah, ap)) = k.cam_pending.take() {
-                        // The camera has used the last request: what did it do?
-                        // SAFETY: as above.
-                        let (h, p) = unsafe { camera::relative(base) };
-                        k.stats[2] += ah;
-                        k.stats[3] += ap;
-                        k.stats[4] += camera::diff(h0, h);
-                        k.stats[5] += p - p0;
+                        diagnostic_only! {
+                            // The camera has used the last request: what did it do?
+                            // SAFETY: as above.
+                            let (h, p) = unsafe { camera::relative(base) };
+                            k.stats[2] += ah;
+                            k.stats[3] += ap;
+                            k.stats[4] += camera::diff(h0, h);
+                            k.stats[5] += p - p0;
+                        }
                     }
                 }
                 if dx == 0 && dy == 0 {
@@ -1102,8 +1129,10 @@ mod game {
                 k.cam_target = unsafe { camera::turn(base, h, p, dh, dp) };
                 k.cam_frame = Some(frame);
                 k.cam_pending = Some((h0, p0, ah0 + dh, ap0 + dp));
-                k.stats[0] += dx as f32;
-                k.stats[1] += dy as f32;
+                diagnostic_only! {
+                    k.stats[0] += dx as f32;
+                    k.stats[1] += dy as f32;
+                }
             }
             CameraMode::Look => {
                 // Stick-like: counts per tick to a deflection (full at ~40 counts a frame).
@@ -1116,8 +1145,10 @@ mod game {
                         }
                     }
                 }
-                k.stats[0] += dx as f32;
-                k.stats[1] += dy as f32;
+                diagnostic_only! {
+                    k.stats[0] += dx as f32;
+                    k.stats[1] += dy as f32;
+                }
             }
             _ => {}
         }
@@ -2025,11 +2056,11 @@ mod game {
                 pad_seen && !auto_ok,
             ];
             if let Some(c) = k.device_trace.observe(now, flags) {
-                k.log.line(&alloc::format!(
+                diagnostic_only! { k.log.line(&alloc::format!(
                     "R39 PADTRACE cumulative frames: writer={} raw_active={} suppressed_button={} qualified={} unfocused={} kbm_activity={} quiet_wait={} auto_unavailable={}; auto={} ready={} focus={} pad_mode={} quiet_age_ms={}",
                     c[0], c[1], c[2], c[3], c[4], c[5], c[6], c[7],
                     auto, auto_ok, focus.is_some(), pad_mode, diag_quiet_age
-                ));
+                )); }
             }
             if k.device_trace.done {
                 hooks::stop_host_pad_trace();
@@ -2113,12 +2144,12 @@ mod game {
                 Ok(true) => {
                     note.done();
                     k.note_until = now + crate::toast::SHOW_MS;
-                    k.log.line(&alloc::format!("TOAST shown: {}", crate::vodka::RESTART_NOTE));
+                    diagnostic_only! { k.log.line(&alloc::format!("TOAST shown: {}", crate::vodka::RESTART_NOTE)); }
                 }
                 Ok(false) => {}
                 Err(e) => {
                     note.done();
-                    k.log.line(&alloc::format!("TOAST not shown: {e}"));
+                    diagnostic_only! { k.log.line(&alloc::format!("TOAST not shown: {e}")); }
                 }
             }
         }
@@ -2129,12 +2160,12 @@ mod game {
                 match unsafe { crate::toast::post(base, &text) } {
                     Ok(true) => {
                         k.pressure_note.done();
-                        k.log.line(&alloc::format!("TOAST shown: {text}"));
+                        diagnostic_only! { k.log.line(&alloc::format!("TOAST shown: {text}")); }
                     }
                     Ok(false) => {}
                     Err(e) => {
                         k.pressure_note.done();
-                        k.log.line(&alloc::format!("TOAST not shown: {e}"));
+                        diagnostic_only! { k.log.line(&alloc::format!("TOAST not shown: {e}")); }
                     }
                 }
             }
@@ -2341,9 +2372,11 @@ mod game {
                 hand_changed = true;
                 k.hand_raw = raw;
                 k.hand_classification = None;
-                let what = raw.flatten().map_or_else(|| String::from("empty"), |g| alloc::format!("{} (gun: {:?})", k.slots.describe(g), k.slots.firearm(g)));
-                let l = alloc::format!("HAND right hand: {} | loadout: {}", if raw.is_none() { String::from("unreadable") } else { what }, crate::weapons::loadout_line(base));
-                k.log.line(&l);
+                diagnostic_only! {
+                    let what = raw.flatten().map_or_else(|| String::from("empty"), |g| alloc::format!("{} (gun: {:?})", k.slots.describe(g), k.slots.firearm(g)));
+                    let l = alloc::format!("HAND right hand: {} | loadout: {}", if raw.is_none() { String::from("unreadable") } else { what }, crate::weapons::loadout_line(base));
+                    k.log.line(&l);
+                }
                 // Each weapon's memory once, for finding what marks a gun.
                 if let Some(g) = raw.flatten() {
                     if k.cfg.log && !k.hand_dumped.contains(&g) {
@@ -2351,7 +2384,7 @@ mod game {
                         let mut rows = Vec::new();
                         crate::weapons::item_dump(base, g, &mut rows);
                         for r in rows {
-                            k.log.line(&alloc::format!("HANDDUMP {r}"));
+                            diagnostic_only! { k.log.line(&alloc::format!("HANDDUMP {r}")); }
                         }
                     }
                 }
@@ -2398,13 +2431,15 @@ mod game {
             // while an initially unknown definition becomes classified on a later tick.
             if k.hand_classification != Some(close_range) {
                 k.hand_classification = Some(close_range);
-                let hand = match raw {
-                    Some(Some(g)) => k.slots.describe(g),
-                    Some(None) => String::from("empty"),
-                    None => String::from("unreadable (possible cached class)"),
-                };
-                k.log.line(&alloc::format!("R5 HAND ROUTE: {hand}; class={close_range:?}; melee_when_aimed={}; melee_when_unaimed={}",
-                    close_range.melee_layer(gun, true), close_range.melee_layer(gun, false)));
+                diagnostic_only! {
+                    let hand = match raw {
+                        Some(Some(g)) => k.slots.describe(g),
+                        Some(None) => String::from("empty"),
+                        None => String::from("unreadable (possible cached class)"),
+                    };
+                    k.log.line(&alloc::format!("R5 HAND ROUTE: {hand}; class={close_range:?}; melee_when_aimed={}; melee_when_unaimed={}",
+                        close_range.melee_layer(gun, true), close_range.melee_layer(gun, false)));
+                }
             }
         }
         if pool_shot != k.pool_shot {
@@ -2845,7 +2880,7 @@ mod game {
                 k.r21_grapple_press.step(held_press, fresh, eligible, grapple_active);
             }
             if before != k.r21_grapple_press {
-                k.log.line(&alloc::format!("R21 GRAPPLE PRESS: {:?} -> {:?}; active={grapple_active}; aim={aim}; eligible={eligible}", before, k.r21_grapple_press));
+                diagnostic_only! { k.log.line(&alloc::format!("R21 GRAPPLE PRESS: {:?} -> {:?}; active={grapple_active}; aim={aim}; eligible={eligible}", before, k.r21_grapple_press)); }
             }
         }
         // R16 changes only positively identified empty-hand attacks; other R15
@@ -2924,7 +2959,7 @@ mod game {
         k.r25_throw.step(now, r25_held, r25_fresh,
             r25_ready && !hand_changed && k.hand_raw.is_some() && r32_release_allowed, r25_cancel);
         if r25_before != k.r25_throw {
-            k.log.line(&alloc::format!("R25 THROW: {:?} -> {:?}; ready={r25_ready}; class={close_range:?}", r25_before, k.r25_throw));
+            diagnostic_only! { k.log.line(&alloc::format!("R25 THROW: {:?} -> {:?}; ready={r25_ready}; class={close_range:?}", r25_before, k.r25_throw)); }
         }
         let old_recovery = k.r26_session.recovery;
         let old_cancel_owned = k.r26_session.cancel_owned;
@@ -2932,7 +2967,7 @@ mod game {
             k.r25_throw.firing(), r26_cancel_held, r25_before.precision()
                 || k.r25_throw.precision());
         if old_recovery != k.r26_session.recovery || old_cancel_owned != k.r26_session.cancel_owned {
-            k.log.line(&alloc::format!("R26 SESSION: recovery={}; cancel_owned={}", k.r26_session.recovery, k.r26_session.cancel_owned));
+            diagnostic_only! { k.log.line(&alloc::format!("R26 SESSION: recovery={}; cancel_owned={}", k.r26_session.recovery, k.r26_session.cancel_owned)); }
         }
         let r26_cancel_aim = r26 && r25_held
             && k.r25_throw == crate::weapons::ReleaseThrow::Cancelled && r25_selected;
@@ -3022,7 +3057,7 @@ mod game {
             r32_activity_eligible, r32_triggers_held, runtime::INTERACTIONS.dual_trigger_hint(now));
         let r32_activity = k.r32_activity_owned;
         if r32_activity_before != r32_activity {
-            k.log.line(&alloc::format!("R32 ACTIVITY: native paired triggers={r32_activity}"));
+            diagnostic_only! { k.log.line(&alloc::format!("R32 ACTIVITY: native paired triggers={r32_activity}")); }
         }
         let r31_eligible = r31 && watch_interactions && !confirmed_firearm && !confirmed_throwable
             && close_range == crate::weapons::CloseRange::Other && (!aim || r32_activity)
@@ -3039,8 +3074,8 @@ mod game {
         let r31_before = k.r31_activity_press;
         k.r31_activity_press.step(&held, r31_start, r31_eligible);
         if r31_before != k.r31_activity_press {
-            k.log.line(&alloc::format!("R31 ACTIVITY: {:?} -> {:?}; prompt={:?}", r31_before, k.r31_activity_press,
-                r31_start.and_then(|key| runtime::INTERACTIONS.activity_hint(key, now))));
+            diagnostic_only! { k.log.line(&alloc::format!("R31 ACTIVITY: {:?} -> {:?}; prompt={:?}", r31_before, k.r31_activity_press,
+                r31_start.and_then(|key| runtime::INTERACTIONS.activity_hint(key, now)))); }
         }
         let r31_owned = r32_activity || (r31 && k.r31_activity_press != crate::interaction::ActivityPress::Idle);
         match k.r31_activity_press {
@@ -3069,7 +3104,7 @@ mod game {
             }
             if let Some(b) = k.cfg.talk_takes(&chain, c, &k.virt_down) {
                 k.talk_shut.push(c);
-                k.log.line(&alloc::format!("TALK not opened by {}: {} is already held", config::key_name(c), config::key_name(b)));
+                diagnostic_only! { k.log.line(&alloc::format!("TALK not opened by {}: {} is already held", config::key_name(c), config::key_name(b))); }
             }
         }
         // Held keys' layers, looked up with the toggled ones in front (a layer's key can name
@@ -3130,7 +3165,7 @@ mod game {
                     k.r15_buffer.ready_by(now.saturating_add(40)));
             if !r12_timing_live || hand_changed || r15_scope_changed || now >= pulse.2 || early {
                 if early {
-                    k.log.line(&alloc::format!("R18 HEAVY: native heavy read, release at {}ms for recent follow-up", now.saturating_sub(pulse.1)));
+                    diagnostic_only! { k.log.line(&alloc::format!("R18 HEAVY: native heavy read, release at {}ms for recent follow-up", now.saturating_sub(pulse.1))); }
                 }
                 k.key_taps.retain(|t| *t != pulse);
                 k.r12_attack_pulse = None;
@@ -3191,14 +3226,18 @@ mod game {
             hooks::learn::set_map(&map);
             k.learn_map = map;
         }
+        #[cfg(not(feature = "production"))]
         let layer_names: String = layers.iter().map(|n| alloc::format!("+{n}")).collect();
+        #[cfg(feature = "production")]
+        let layer_names = String::new();
         if r27 && k.cfg.log && (r27_active || r27_drop) && held.iter().any(|c|
             !k.down.get(c).copied().unwrap_or(false) && (k.cfg.binds_in("r27_weapon_attack", *c)
             || k.cfg.binds_in("r27_drop", *c) || k.cfg.binds_in("melee_defense", *c) || Some(*c) == k.cfg.aim_key)) {
-            k.log.line(&alloc::format!("R27 ROUTE: class={close_range:?}; lock={r27_lock}; defense={r27_defense}; guard={r27_guard}; drop={r27_drop}; layers={layer_names}"));
+            diagnostic_only! { k.log.line(&alloc::format!("R27 ROUTE: class={close_range:?}; lock={r27_lock}; defense={r27_defense}; guard={r27_guard}; drop={r27_drop}; layers={layer_names}")); }
         }
 
-        let layer = if wheel_key { String::from("+wheel") } else if aim { String::from("+aim") } else { layer_names };
+        let layer = if cfg!(feature = "production") { String::new() }
+            else if wheel_key { String::from("+wheel") } else if aim { String::from("+aim") } else { layer_names };
 
         // Add up what the held keys drive.
         let mut values: BTreeMap<usize, f32> = BTreeMap::new();
@@ -3312,7 +3351,7 @@ mod game {
             let pressed = !k.down.get(&code).copied().unwrap_or(false);
             if pressed && watch_interactions {
                 if let Some(label) = k.interaction_presses.press(&k.cfg, &chain, &runtime::INTERACTIONS, code, now) {
-                    if r11 { k.log.line(&alloc::format!("R11 CONTEXT: {} prompt={label}", config::key_name(code))); }
+                    if r11 { diagnostic_only! { k.log.line(&alloc::format!("R11 CONTEXT: {} prompt={label}", config::key_name(code))); } }
                     if k.interaction_presses.awaiting_release_for(code) {
                         host::log::line(format_args!("truekeys: {label} prompt, melee only on short release"));
                     } else {
@@ -3391,17 +3430,17 @@ mod game {
                                 k.r12_attack_pulse = Some(pulse);
                                 k.key_taps.push(pulse);
                                 k.r18_heavy_start_hits = if unarmed_adaptive && end.saturating_sub(on) >= 400 { heavy_hits } else { None };
-                                k.log.line(&alloc::format!("{} TIMED MELEE: {} {}ms grapple={grapple_active}", if unarmed_adaptive { "R18" } else if unarmed_timing { "R16" } else if r15 { "R15" } else if r13 { "R13" } else { "R12" }, config::key_name(code), end.saturating_sub(on)));
+                                diagnostic_only! { k.log.line(&alloc::format!("{} TIMED MELEE: {} {}ms grapple={grapple_active}", if unarmed_adaptive { "R18" } else if unarmed_timing { "R16" } else if r15 { "R15" } else if r13 { "R13" } else { "R12" }, config::key_name(code), end.saturating_sub(on))); }
                             }
                             continue;
                         }
                         if (!shoulder || scoped_aim) && (!fine || fine_aim_context) && (!heavy || heavy_context) {
                             k.key_taps.push((*c, on, off));
                             if fine {
-                                k.log.line(&alloc::format!("{} FINE AIM pulse {}ms", if r13 { "R13" } else if r11 { "R11" } else if r10 { "R10" } else if r9 { "R9" } else { "R8" }, off.saturating_sub(on)));
+                                diagnostic_only! { k.log.line(&alloc::format!("{} FINE AIM pulse {}ms", if r13 { "R13" } else if r11 { "R11" } else if r10 { "R10" } else if r9 { "R9" } else { "R8" }, off.saturating_sub(on))); }
                             }
                             if heavy {
-                                k.log.line(&alloc::format!("R9 HEAVY pulse {}ms; class={close_range:?}; lockon={melee_lockon}", off.saturating_sub(on)));
+                                diagnostic_only! { k.log.line(&alloc::format!("R9 HEAVY pulse {}ms; class={close_range:?}; lockon={melee_lockon}", off.saturating_sub(on))); }
                             }
                         }
                     }
@@ -3533,7 +3572,7 @@ mod game {
         let split = k.split.levels;
         if turned && k.pressure_held && split.is_none() {
             let pct = (k.throttle * 100.0 + 0.5) as i32;
-            k.log.line(&alloc::format!("PRESSURE meter turned back up at {pct}%: a new press of the held trigger buttons"));
+            diagnostic_only! { k.log.line(&alloc::format!("PRESSURE meter turned back up at {pct}%: a new press of the held trigger buttons")); }
         }
         let pressure_button = |c: u16| k.cfg.keybind.iter().any(|(a, kc)| *kc == c && k.cfg.pressure_actions.iter().any(|p| p == a));
         // The button of the left (0) / right (1) trigger: a pressure action of that side is on it.
@@ -3603,39 +3642,39 @@ mod game {
             if new_input {
                 let keys: Vec<String> = virt.iter().map(|&c| config::key_name(c)).collect();
                 if r24 && hand_empty {
-                    k.log.line(&alloc::format!("R24 INPUT ROUTE: combat={r24_combat}; grapple={grapple_active}; press={:?}; aim={aim}; native={keys:?}", k.r21_grapple_press));
+                    diagnostic_only! { k.log.line(&alloc::format!("R24 INPUT ROUTE: combat={r24_combat}; grapple={grapple_active}; press={:?}; aim={aim}; native={keys:?}", k.r21_grapple_press)); }
                 } else if r22 && hand_empty {
-                    k.log.line(&alloc::format!("R22 INPUT ROUTE: grapple={grapple_active}; recent={recent_grapple}; press={:?}; aim={aim}; native={keys:?}", k.r21_grapple_press));
+                    diagnostic_only! { k.log.line(&alloc::format!("R22 INPUT ROUTE: grapple={grapple_active}; recent={recent_grapple}; press={:?}; aim={aim}; native={keys:?}", k.r21_grapple_press)); }
                 } else if r21 && grapple_active {
-                    k.log.line(&alloc::format!("R21 GRAPPLE ROUTE: press={:?}; native={keys:?}", k.r21_grapple_press));
+                    diagnostic_only! { k.log.line(&alloc::format!("R21 GRAPPLE ROUTE: press={:?}; native={keys:?}", k.r21_grapple_press)); }
                 } else if r20 && grapple_active {
-                    k.log.line(&alloc::format!("R20 GRAPPLE ROUTE: native={keys:?}"));
+                    diagnostic_only! { k.log.line(&alloc::format!("R20 GRAPPLE ROUTE: native={keys:?}")); }
                 } else if r19 {
-                    k.log.line(&alloc::format!("R19 INPUT ROUTE: gun={confirmed_firearm}; carried={carried_item}; empty={hand_empty}; adaptive={unarmed_adaptive}; native_defense={r18_guard}; door={context_attack}; grapple={grapple_active}; native={keys:?}"));
+                    diagnostic_only! { k.log.line(&alloc::format!("R19 INPUT ROUTE: gun={confirmed_firearm}; carried={carried_item}; empty={hand_empty}; adaptive={unarmed_adaptive}; native_defense={r18_guard}; door={context_attack}; grapple={grapple_active}; native={keys:?}")); }
                 } else if r18 {
-                    k.log.line(&alloc::format!("R18 INPUT ROUTE: gun={confirmed_firearm}; carried={carried_item}; empty={hand_empty}; adaptive={unarmed_adaptive}; guard={r18_guard}; door={context_attack}; grapple={grapple_active}; native={keys:?}"));
+                    diagnostic_only! { k.log.line(&alloc::format!("R18 INPUT ROUTE: gun={confirmed_firearm}; carried={carried_item}; empty={hand_empty}; adaptive={unarmed_adaptive}; guard={r18_guard}; door={context_attack}; grapple={grapple_active}; native={keys:?}")); }
                 } else if r16 {
-                    k.log.line(&alloc::format!("R16 INPUT ROUTE: gun={confirmed_firearm}; carried={carried_item}; unarmed={unarmed_timing}; unarmed_defense={unarmed_defense}; door={context_attack}; grapple={grapple_active}; native={keys:?}"));
+                    diagnostic_only! { k.log.line(&alloc::format!("R16 INPUT ROUTE: gun={confirmed_firearm}; carried={carried_item}; unarmed={unarmed_timing}; unarmed_defense={unarmed_defense}; door={context_attack}; grapple={grapple_active}; native={keys:?}")); }
                 } else if r15 {
-                    k.log.line(&alloc::format!("R15 INPUT ROUTE: gun={confirmed_firearm}; carried={carried_item}; dual={dual_melee}; door={context_attack}; lock={combat_lockon}; grapple={grapple_active}; defense={melee_defense}; native={keys:?}"));
+                    diagnostic_only! { k.log.line(&alloc::format!("R15 INPUT ROUTE: gun={confirmed_firearm}; carried={carried_item}; dual={dual_melee}; door={context_attack}; lock={combat_lockon}; grapple={grapple_active}; defense={melee_defense}; native={keys:?}")); }
                 } else if r14 {
-                    k.log.line(&alloc::format!("R14 INPUT ROUTE: gun={confirmed_firearm}; carried={carried_item}; throw={carried_throw}; door={context_attack}; intent={}; grapple={grapple_active}; defense={melee_defense}; native={keys:?}", k.r14_combat_intent));
+                    diagnostic_only! { k.log.line(&alloc::format!("R14 INPUT ROUTE: gun={confirmed_firearm}; carried={carried_item}; throw={carried_throw}; door={context_attack}; intent={}; grapple={grapple_active}; defense={melee_defense}; native={keys:?}", k.r14_combat_intent)); }
                 } else if r13 {
-                    k.log.line(&alloc::format!("R13 INPUT ROUTE: gun={confirmed_firearm}; carried={carried}; carrying_throw={carried_throw}; context_attack={context_attack}; target_aim={targeted_throw}; timed_melee={timed_melee}; grapple={grapple_active}; defense={melee_defense}; native={keys:?}"));
+                    diagnostic_only! { k.log.line(&alloc::format!("R13 INPUT ROUTE: gun={confirmed_firearm}; carried={carried}; carrying_throw={carried_throw}; context_attack={context_attack}; target_aim={targeted_throw}; timed_melee={timed_melee}; grapple={grapple_active}; defense={melee_defense}; native={keys:?}")); }
                 } else if r12 {
-                    k.log.line(&alloc::format!("R12 INPUT ROUTE: carried={carried}; carrying_throw={carried_throw}; V_throw={throw_down}; target_aim={targeted_throw}; timed_melee={timed_melee}; defense={melee_defense}; native={keys:?}"));
+                    diagnostic_only! { k.log.line(&alloc::format!("R12 INPUT ROUTE: carried={carried}; carrying_throw={carried_throw}; V_throw={throw_down}; target_aim={targeted_throw}; timed_melee={timed_melee}; defense={melee_defense}; native={keys:?}")); }
                 } else if r11 {
-                    k.log.line(&alloc::format!("R11 INPUT ROUTE: carried={carried}; carry_hint={carry_hint}; carrying_throw={carried_throw}; hand_empty={hand_empty}; target_aim={targeted_throw}; class={close_range:?}; firearm={confirmed_firearm}; combat={combat}; melee_native={melee_native}; defense={melee_defense}; native={keys:?}"));
+                    diagnostic_only! { k.log.line(&alloc::format!("R11 INPUT ROUTE: carried={carried}; carry_hint={carry_hint}; carrying_throw={carried_throw}; hand_empty={hand_empty}; target_aim={targeted_throw}; class={close_range:?}; firearm={confirmed_firearm}; combat={combat}; melee_native={melee_native}; defense={melee_defense}; native={keys:?}")); }
                 } else if r10 {
-                    k.log.line(&alloc::format!("R10 INPUT ROUTE: carried={carried}; carry_hint={carry_hint}; carrying_throw={carried_throw}; hand_empty={hand_empty}; target_aim={targeted_throw}; class={close_range:?}; firearm={confirmed_firearm}; combat={combat}; melee_native={melee_native}; native={keys:?}"));
+                    diagnostic_only! { k.log.line(&alloc::format!("R10 INPUT ROUTE: carried={carried}; carry_hint={carry_hint}; carrying_throw={carried_throw}; hand_empty={hand_empty}; target_aim={targeted_throw}; class={close_range:?}; firearm={confirmed_firearm}; combat={combat}; melee_native={melee_native}; native={keys:?}")); }
                 } else if r9 {
-                    k.log.line(&alloc::format!("R9 INPUT ROUTE: carried={carried}; carry_hint={carry_hint}; carrying_throw={carried_throw}; hand_empty={hand_empty}; target_aim={targeted_throw}; class={close_range:?}; firearm={confirmed_firearm}; combat={combat}; melee_lockon={melee_lockon}; native={keys:?}"));
+                    diagnostic_only! { k.log.line(&alloc::format!("R9 INPUT ROUTE: carried={carried}; carry_hint={carry_hint}; carrying_throw={carried_throw}; hand_empty={hand_empty}; target_aim={targeted_throw}; class={close_range:?}; firearm={confirmed_firearm}; combat={combat}; melee_lockon={melee_lockon}; native={keys:?}")); }
                 } else if r8 {
-                    k.log.line(&alloc::format!("R8 INPUT ROUTE: carried={carried}; carry_hint={carry_hint}; hand_empty={hand_empty}; target_aim={targeted_throw}; class={close_range:?}; firearm={confirmed_firearm}; combat={combat}; native={keys:?}"));
+                    diagnostic_only! { k.log.line(&alloc::format!("R8 INPUT ROUTE: carried={carried}; carry_hint={carry_hint}; hand_empty={hand_empty}; target_aim={targeted_throw}; class={close_range:?}; firearm={confirmed_firearm}; combat={combat}; native={keys:?}")); }
                 } else if r7 {
-                    k.log.line(&alloc::format!("R7 INPUT ROUTE: target_aim={targeted_throw}; class={close_range:?}; firearm={confirmed_firearm}; combat={combat}; exclusive_melee={exclusive_melee}; native={keys:?}"));
+                    diagnostic_only! { k.log.line(&alloc::format!("R7 INPUT ROUTE: target_aim={targeted_throw}; class={close_range:?}; firearm={confirmed_firearm}; combat={combat}; exclusive_melee={exclusive_melee}; native={keys:?}")); }
                 } else {
-                    k.log.line(&alloc::format!("R6 INPUT ROUTE: target_aim={targeted_throw}; combat={combat}; exclusive_melee={exclusive_melee}; native={keys:?}"));
+                    diagnostic_only! { k.log.line(&alloc::format!("R6 INPUT ROUTE: target_aim={targeted_throw}; combat={combat}; exclusive_melee={exclusive_melee}; native={keys:?}")); }
                 }
             }
         }
@@ -3657,9 +3696,9 @@ mod game {
                 let active: Vec<String> = held.iter().copied().filter(|&key| relevant(key)).map(config::key_name).collect();
                 let native: Vec<String> = virt.iter().copied().map(config::key_name).collect();
                 if r11 {
-                    k.log.line(&alloc::format!("R11 MELEE INPUT: class={close_range:?}; aim={aim}; defense={melee_defense}; edges={changes:?}; held={active:?}; native={native:?}"));
+                    diagnostic_only! { k.log.line(&alloc::format!("R11 MELEE INPUT: class={close_range:?}; aim={aim}; defense={melee_defense}; edges={changes:?}; held={active:?}; native={native:?}")); }
                 } else {
-                    k.log.line(&alloc::format!("R10 MELEE INPUT: class={close_range:?}; aim={aim}; edges={changes:?}; held={active:?}; native={native:?}"));
+                    diagnostic_only! { k.log.line(&alloc::format!("R10 MELEE INPUT: class={close_range:?}; aim={aim}; edges={changes:?}; held={active:?}; native={native:?}")); }
                 }
             }
         }
@@ -4007,86 +4046,88 @@ mod game {
             k.menu_ptr = (0.5, 0.5);
             crate::menu::set_pointer(false, 0.5, 0.5);
         }
-        // Mouse input diagnostics: the window hook, and what reaches it (every 3 s while it changes).
-        let note = HOOK_NOTE.swap(0, Ordering::AcqRel);
-        if note != 0 {
-            let l = alloc::format!(
-                "MOUSE window hook on window {note:#x} (previous procedure {:#x})",
-                OLD_WNDPROC.load(Ordering::Relaxed)
-            );
-            k.log.line(&l);
-        }
-        if now >= k.diag_at + 3000 {
-            k.diag_at = now;
-            let seen = camera::SEEN.load(Ordering::Relaxed);
-            let d = (
-                seen,
-                camera::raw_events(),
-                camera::FAILED.load(Ordering::Relaxed),
-                camera::ABSOLUTE.load(Ordering::Relaxed),
-            );
-            if d != k.diag_last {
-                let l = if host::native::on() {
-                    alloc::format!(
-                        "MOUSE input so far: {} events seen, {} moves read, {} reads failed (last {}), {} absolute (ignored); focus {}",
-                        d.0, d.1, d.2, camera::LAST_FAIL.load(Ordering::Relaxed), d.3, focus.is_some()
-                    )
-                } else {
-                    let (rt_state, rt_events) = camera::raw_thread_status();
-                    let rt_label = match rt_state {
-                        2 => "active",
-                        3 => "fallback",
-                        1 => "starting",
-                        _ => "off",
-                    };
-                    alloc::format!(
-                        "MOUSE input so far: {} WM_INPUT seen ({} raw-thread, status={}), {} moves read, {} reads failed (last {}), {} absolute (ignored); focus {}",
-                        d.0, rt_events, rt_label, d.1, d.2, camera::LAST_FAIL.load(Ordering::Relaxed), d.3, focus.is_some()
-                    )
-                };
-                k.log.line(&l);
-                k.diag_last = d;
-            } else if seen == 0 && !k.diag_warned && focus.is_some() && now > k.started_at + 15000 {
-                k.diag_warned = true;
-                k.log.line(if host::native::on() { "MOUSE nothing has come from the display server in 15 s (click into the game's window once)" } else { "MOUSE no WM_INPUT has reached the mod's window hook in 15 s (does the host pass raw mouse input? does the hook sit on the right window?)" });
-            }
-        }
-        k.ticks += 1;
-        if now >= k.stats_at + 1000 {
-            {
-                let calls = camera::LOOK_CALLS_SEEN.swap(0, Ordering::Relaxed);
-                let (dx, dy) = (camera::LOOK_DX.swap(0, Ordering::Relaxed), camera::LOOK_DY.swap(0, Ordering::Relaxed));
-                let (h, p) = (camera::LOOK_MRAD_H.swap(0, Ordering::Relaxed), camera::LOOK_MRAD_P.swap(0, Ordering::Relaxed));
-                if dx != 0 || dy != 0 {
-                    let deg = 180.0 / core::f32::consts::PI / 1000.0;
-                    let l = alloc::format!(
-                        "MOUSE 1s (native): counts {dx:+},{dy:+} | turned heading {:+.1}° pitch {:+.1}° | camera look updates {calls}",
-                        h as f32 * deg,
-                        p as f32 * deg
-                    );
-                    k.log.line(&l);
-                }
-            }
-            let s = k.stats;
-            // SAFETY: as for play_state.
-            let frame_now = unsafe { camera::frame(base) };
-            let frames = frame_now.wrapping_sub(k.frames_at);
-            k.frames_at = frame_now;
-            let ticks = core::mem::take(&mut k.ticks);
-            if s[0] != 0.0 || s[1] != 0.0 {
-                let l = alloc::format!("MOUSE cadence: {ticks} mod ticks, {frames} game frames in {} ms", now - k.stats_at);
-                k.log.line(&l);
-                let deg = 180.0 / core::f32::consts::PI;
+        diagnostic_only! {
+            // Mouse input diagnostics: the window hook, and what reaches it (every 3 s while it changes).
+            let note = HOOK_NOTE.swap(0, Ordering::AcqRel);
+            if note != 0 {
                 let l = alloc::format!(
-                    "MOUSE 1s ({}): counts {:+.0},{:+.0} | asked heading {:+.1}° pitch {:+.1}° | camera moved {:+.1}° / {:+.1}° | raw events {}",
-                    k.cfg.mouse.camera.name(),
-                    s[0], s[1], s[2] * deg, s[3] * deg, s[4] * deg, s[5] * deg,
-                    camera::raw_events()
+                    "MOUSE window hook on window {note:#x} (previous procedure {:#x})",
+                    OLD_WNDPROC.load(Ordering::Relaxed)
                 );
                 k.log.line(&l);
             }
-            k.stats = [0.0; 6];
-            k.stats_at = now;
+            if now >= k.diag_at + 3000 {
+                k.diag_at = now;
+                let seen = camera::SEEN.load(Ordering::Relaxed);
+                let d = (
+                    seen,
+                    camera::raw_events(),
+                    camera::FAILED.load(Ordering::Relaxed),
+                    camera::ABSOLUTE.load(Ordering::Relaxed),
+                );
+                if d != k.diag_last {
+                    let l = if host::native::on() {
+                        alloc::format!(
+                            "MOUSE input so far: {} events seen, {} moves read, {} reads failed (last {}), {} absolute (ignored); focus {}",
+                            d.0, d.1, d.2, camera::LAST_FAIL.load(Ordering::Relaxed), d.3, focus.is_some()
+                        )
+                    } else {
+                        let (rt_state, rt_events) = camera::raw_thread_status();
+                        let rt_label = match rt_state {
+                            2 => "active",
+                            3 => "fallback",
+                            1 => "starting",
+                            _ => "off",
+                        };
+                        alloc::format!(
+                            "MOUSE input so far: {} WM_INPUT seen ({} raw-thread, status={}), {} moves read, {} reads failed (last {}), {} absolute (ignored); focus {}",
+                            d.0, rt_events, rt_label, d.1, d.2, camera::LAST_FAIL.load(Ordering::Relaxed), d.3, focus.is_some()
+                        )
+                    };
+                    k.log.line(&l);
+                    k.diag_last = d;
+                } else if seen == 0 && !k.diag_warned && focus.is_some() && now > k.started_at + 15000 {
+                    k.diag_warned = true;
+                    k.log.line(if host::native::on() { "MOUSE nothing has come from the display server in 15 s (click into the game's window once)" } else { "MOUSE no WM_INPUT has reached the mod's window hook in 15 s (does the host pass raw mouse input? does the hook sit on the right window?)" });
+                }
+            }
+            k.ticks += 1;
+            if now >= k.stats_at + 1000 {
+                {
+                    let calls = camera::LOOK_CALLS_SEEN.swap(0, Ordering::Relaxed);
+                    let (dx, dy) = (camera::LOOK_DX.swap(0, Ordering::Relaxed), camera::LOOK_DY.swap(0, Ordering::Relaxed));
+                    let (h, p) = (camera::LOOK_MRAD_H.swap(0, Ordering::Relaxed), camera::LOOK_MRAD_P.swap(0, Ordering::Relaxed));
+                    if dx != 0 || dy != 0 {
+                        let deg = 180.0 / core::f32::consts::PI / 1000.0;
+                        let l = alloc::format!(
+                            "MOUSE 1s (native): counts {dx:+},{dy:+} | turned heading {:+.1}° pitch {:+.1}° | camera look updates {calls}",
+                            h as f32 * deg,
+                            p as f32 * deg
+                        );
+                        k.log.line(&l);
+                    }
+                }
+                let s = k.stats;
+                // SAFETY: as for play_state.
+                let frame_now = unsafe { camera::frame(base) };
+                let frames = frame_now.wrapping_sub(k.frames_at);
+                k.frames_at = frame_now;
+                let ticks = core::mem::take(&mut k.ticks);
+                if s[0] != 0.0 || s[1] != 0.0 {
+                    let l = alloc::format!("MOUSE cadence: {ticks} mod ticks, {frames} game frames in {} ms", now - k.stats_at);
+                    k.log.line(&l);
+                    let deg = 180.0 / core::f32::consts::PI;
+                    let l = alloc::format!(
+                        "MOUSE 1s ({}): counts {:+.0},{:+.0} | asked heading {:+.1}° pitch {:+.1}° | camera moved {:+.1}° / {:+.1}° | raw events {}",
+                        k.cfg.mouse.camera.name(),
+                        s[0], s[1], s[2] * deg, s[3] * deg, s[4] * deg, s[5] * deg,
+                        camera::raw_events()
+                    );
+                    k.log.line(&l);
+                }
+                k.stats = [0.0; 6];
+                k.stats_at = now;
+            }
         }
 
         // Publish: every action with a value now or last tick (so "just released" reads right).
