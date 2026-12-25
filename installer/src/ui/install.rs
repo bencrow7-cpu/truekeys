@@ -66,6 +66,13 @@ impl InstallTab {
 
     pub fn busy(&self) -> bool { self.busy.is_some() }
 
+    #[cfg(windows)]
+    pub fn refresh_from_shared(&mut self) {
+        self.started = false;
+        self.status = None;
+        self.log.clear();
+    }
+
     fn run(&mut self, job: Job, ctx: &egui::Context) {
         let dir = PathBuf::from(self.folder.trim());
         let (tx, rx) = mpsc::channel();
@@ -112,6 +119,8 @@ impl InstallTab {
         if !self.started {
             self.started = true;
             self.folder = shared.settings.game_folder.clone();
+            #[cfg(windows)]
+            { self.vodka_exe = shared.settings.vodka_exe.clone(); }
             if !self.folder.trim().is_empty() {
                 self.run(Job::Inspect, &ctx);
             }
@@ -120,9 +129,10 @@ impl InstallTab {
             if let Ok(done) = rx.try_recv() {
                 self.busy = None;
                 // A folder with the game in it becomes the app's game folder (the Bindings tab's too).
-                if done.status.as_ref().is_ok_and(|s| s.game.is_some()) && shared.settings.game_folder != self.folder.trim() {
-                    shared.settings.game_folder = self.folder.trim().to_string();
-                    shared.save_settings();
+                if done.status.as_ref().is_ok_and(|s| s.game.is_some()) && done.error.is_none() {
+                    #[cfg(windows)]
+                    { shared.settings.vodka_exe = self.vodka_exe.trim().to_owned(); }
+                    shared.register_game_folder(&self.folder);
                 }
                 self.status = Some(done.status);
                 if !done.log.is_empty() || done.error.is_some() {

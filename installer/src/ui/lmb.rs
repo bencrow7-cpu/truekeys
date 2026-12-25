@@ -1,7 +1,8 @@
-//! R41 shared game runtime and LMB profile setup.
+//! R42 shared game runtime and LMB profile setup.
 use std::{path::PathBuf, process::Command, os::windows::process::CommandExt, sync::mpsc};
 use eframe::egui::{self, RichText};
-use super::theme;
+use super::{theme, Shared};
+use crate::app::data::Settings;
 
 #[derive(Default)]
 pub struct LmbTab {
@@ -10,11 +11,24 @@ pub struct LmbTab {
     vodka_exe: String,
     confirmed_closed: bool,
     log: String,
-    job: Option<mpsc::Receiver<(bool, String)>>,
+    job: Option<mpsc::Receiver<(bool, String, bool)>>,
     ok: bool,
 }
 impl LmbTab {
     pub fn busy(&self) -> bool { self.job.is_some() }
+
+    pub fn from_settings(settings: &Settings) -> Self {
+        Self { folder: settings.lmb_folder.clone(), game: settings.game_folder.clone(),
+               vodka_exe: settings.vodka_exe.clone(), ..Self::default() }
+    }
+
+    pub fn sync_from_settings(&mut self, settings: &Settings) {
+        if !settings.game_folder.is_empty() { self.game = settings.game_folder.clone(); }
+        if !settings.lmb_folder.is_empty() { self.folder = settings.lmb_folder.clone(); }
+        if !settings.vodka_exe.is_empty() { self.vodka_exe = settings.vodka_exe.clone(); }
+        self.confirmed_closed = false;
+        self.log.clear();
+    }
 
     fn run(&mut self, action: &'static str, ctx: &egui::Context) {
         let folder = PathBuf::from(self.folder.trim());
@@ -52,31 +66,55 @@ impl LmbTab {
                 Ok(result)
             })();
             let message = match result {
-                Ok(output) => (
-                    output.status.success(),
-                    format!("{}{}", String::from_utf8_lossy(&output.stdout), String::from_utf8_lossy(&output.stderr)),
-                ),
-                Err(e) => (false, format!("Could not run the bundled LMB helper: {e}. Extract the entire package.")),
+                Ok(output) => {
+                    let ok = output.status.success();
+                    let mut log = format!("{}{}", String::from_utf8_lossy(&output.stdout), String::from_utf8_lossy(&output.stderr));
+                    // Only a successful check/install with a supported game may register
+                    // the editor path. Restore is intentionally not a registration event.
+                    let register = ok && action != "--restore" && match crate::core::inspect(&game) {
+                        Ok(status) if status.game.is_some() => {
+                            let installed = status.installed() && game.join(crate::core::INI).is_file();
+                            log.push_str(if installed { "\nShared TrueKeys installation detected." } else { "\nSupported game detected; TrueKeys is not installed yet." });
+                            action != "--install" || installed
+                        }
+                        _ => { log.push_str("\nCannot register editor: unsupported game folder."); false }
+                    };
+                    (ok && (register || action == "--restore"), log, register)
+                }
+                Err(e) => (false, format!("Could not run the bundled LMB helper: {e}. Extract the entire package."), false),
             };
             let _ = tx.send(message);
             ctx.request_repaint();
         });
     }
 
-    pub fn ui(&mut self, ui: &mut egui::Ui, both: bool) {
+    pub fn ui(&mut self, ui: &mut egui::Ui, both: bool, shared: &mut Shared) {
         if let Some(rx) = &self.job {
             match rx.try_recv() {
-                Ok((ok, log)) => { self.ok = ok; self.log = log; self.job = None; }
+                Ok((ok, log, register)) => {
+                    self.ok = ok; self.log = log; self.job = None;
+                    if register {
+                        if shared.register_game_folder(&self.game) {
+                            shared.settings.lmb_folder = self.folder.trim().to_owned();
+                            shared.settings.vodka_exe = self.vodka_exe.trim().to_owned();
+                            shared.save_settings();
+                            self.log.push_str("\nGame folder registered for Bindings and Settings.");
+                        } else {
+                            self.ok = false;
+                            self.log.push_str("\nEditor registration stopped: resolve pending binding changes first.");
+                        }
+                    }
+                }
                 Err(mpsc::TryRecvError::Disconnected) => { self.ok = false; self.log = "LMB helper did not return a result.".into(); self.job = None; }
                 Err(mpsc::TryRecvError::Empty) => {}
             }
         }
         let ctx = ui.ctx().clone();
-        let busy = self.busy();
+        let busy = self.busy() || shared.busy();
         super::page(ui, 720.0, |ui| {
             super::logo::show(ui, super::logo::Kind::Install);
             ui.label(RichText::new(if both { "Install for both runners" } else { "Install for Larpmorebetter" }).size(22.0).strong());
-            ui.label(theme::muted("R41 installs one shared game-directory runtime and INI. R40 input ownership checks and runner backup format are retained. VODKA compatibility stays enabled."));
+            ui.label(theme::muted("R42 uses one shared game directory for installation, Bindings and Settings. R40 input ownership checks and backup format are retained."));
             ui.add_space(12.0);
             theme::card().show(ui, |ui| {
                 ui.set_width(ui.available_width());
@@ -125,7 +163,13 @@ impl LmbTab {
                 }
                 ui.label(RichText::new("Close both runners. Existing R38/R39 backups stay intact. Verified R37 native files are archived.").color(theme::WARN));
                 ui.add_enabled(!busy, egui::Checkbox::new(&mut self.confirmed_closed, "The runner and game are closed"));
-                let path_ok = !self.folder.trim().is_empty() && PathBuf::from(self.folder.trim()).is_dir() && !self.game.trim().is_empty() && PathBuf::from(self.game.trim()).is_dir();
+                let pending_ok = shared.settings.pending_label.is_empty()
+                    || shared.settings.game_folder.is_empty()
+                    || shared.settings.game_folder == self.game.trim();
+                if !pending_ok {
+                    ui.label(RichText::new("Resolve pending native binding changes before selecting another game folder.").color(theme::WARN));
+                }
+                let path_ok = pending_ok && !self.folder.trim().is_empty() && PathBuf::from(self.folder.trim()).is_dir() && !self.game.trim().is_empty() && PathBuf::from(self.game.trim()).is_dir();
                 ui.horizontal(|ui| {
                     if ui.add_enabled(!busy && path_ok, egui::Button::new("Check (read-only)")).clicked() {
                         self.run("", &ctx);
@@ -137,7 +181,7 @@ impl LmbTab {
                         self.run("--restore", &ctx);
                     }
                 });
-                ui.label(theme::muted("No reinstall when switching runners. Restore LMB settings restores the latest pre-install settings; it does not remove the shared game runtime. Use the VODKA page for shared binding edits."));
+                ui.label(theme::muted("No reinstall when switching runners. Restore LMB settings restores the latest pre-install settings; it does not remove the shared game runtime. Use the Bindings tab in any runner mode to edit the shared INI."));
             });
             if busy { ui.spinner(); ui.label("Working…"); }
             if !self.log.is_empty() {
@@ -148,5 +192,27 @@ impl LmbTab {
                 });
             }
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn r42_lmb_tab_loads_and_refreshes_registered_paths() {
+        let mut settings = Settings::default();
+        settings.lmb_folder = "runner".into();
+        settings.vodka_exe = "launcher.exe".into();
+        settings.register_game_folder("shared").unwrap();
+        let mut tab = LmbTab::from_settings(&settings);
+        assert_eq!(tab.game, "shared");
+        assert_eq!(tab.folder, "runner");
+        assert_eq!(tab.vodka_exe, "launcher.exe");
+        settings.register_game_folder("new shared").unwrap();
+        tab.confirmed_closed = true;
+        tab.sync_from_settings(&settings);
+        assert_eq!(tab.game, "new shared");
+        assert!(!tab.confirmed_closed);
     }
 }
