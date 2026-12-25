@@ -38,7 +38,7 @@
 ## 5. Project goals and completion — December 25, 2026
 
 **Latest public test release:** [Baseline 12 / RC9 (R50)](https://github.com/bencrow7-cpu/truekeys/releases/tag/baseline-12-r50-test.2), published as a pre-release, not the final release. The previous R48 release remains available.  
-**Latest development:** RC10 / R51, continuing runner architecture from approved R50.  
+**Latest development:** [RC10 / R51](https://github.com/bencrow7-cpu/truekeys/tree/trukey-swingers-rc10) optimized Windows CI passed; manual acceptance pending. Runner target snapshot and atomic registration improvements continue the modular roadmap.  
 **Accepted baseline:** R50. [Full acceptance and provenance](BASELINE-12.md).
 
 **Milestone completion: 10 of 13 (77%) complete/accepted for their stated scope; 1 ongoing, 1 deferred, 1 pending.** This is an equally weighted milestone count, not an estimate of engineering effort, ETA, complete control coverage, or final release readiness.
@@ -74,3 +74,5 @@
 - R48 initial test release: exact precompiled ZIP from run 51755799778, verified SHA-256 `de2e6d38bb65b3c7a4ede6511c9e630cec942e8ba3a48340bbad5eadcae9e92d`. [Publication verification workflow](https://github.com/bencrow7-cpu/truekeys/actions/runs/51856647811). No gameplay or installer source changed to publish it.
 
 This status page is maintained on the default branch; frozen baseline source and release asset remain unchanged.
+
+- RC10/R51: [optimized Windows CI passed](https://github.com/bencrow7-cpu/truekeys/actions/runs/51858996493); verified target registration and pending-target safeguards, exact R50 mapping body; owner testing pending. See [Baseline 12 candidate record](BASELINE-12.md).
