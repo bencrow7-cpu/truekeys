@@ -6,7 +6,7 @@ use std::sync::mpsc;
 use eframe::egui::{self, RichText};
 
 use super::{theme, Shared};
-use crate::core::{self, Loader, Status};
+use crate::core::{self, DiskInstallState, Loader, Status};
 use crate::pengvin;
 
 /// A status in words, and whether it is good news.
@@ -40,6 +40,7 @@ enum Job {
 /// A finished job: the folder's status after it, and its log.
 struct Done {
     status: Result<Status, String>,
+    disk: Option<DiskInstallState>,
     log: Vec<String>,
     error: Option<String>,
 }
@@ -54,6 +55,7 @@ pub struct InstallTab {
     /// The same for VODKA (shown everywhere).
     vodka: Option<bool>,
     status: Option<Result<Status, String>>,
+    disk: Option<DiskInstallState>,
     log: Vec<String>,
     busy: Option<mpsc::Receiver<Done>>,
     started: bool,
@@ -61,7 +63,7 @@ pub struct InstallTab {
 
 impl InstallTab {
     pub fn new() -> Self {
-        InstallTab { folder: String::new(), #[cfg(windows)] vodka_exe: String::new(), pengvin: None, vodka: None, status: None, log: Vec::new(), busy: None, started: false }
+        InstallTab { folder: String::new(), #[cfg(windows)] vodka_exe: String::new(), pengvin: None, vodka: None, status: None, disk: None, log: Vec::new(), busy: None, started: false }
     }
 
     pub fn busy(&self) -> bool { self.busy.is_some() }
@@ -70,6 +72,7 @@ impl InstallTab {
     pub fn refresh_from_shared(&mut self) {
         self.started = false;
         self.status = None;
+        self.disk = None;
         self.log.clear();
     }
 
@@ -102,13 +105,18 @@ impl InstallTab {
             } else { Ok(()) };
             #[cfg(not(windows))]
             let preflight: Result<(), String> = Ok(());
-            let error = if let Err(e) = preflight { Some(e) } else { match job {
+            let installing = matches!(&job, Job::Install);
+            let mut error = if let Err(e) = preflight { Some(e) } else { match job {
                 Job::Inspect => None,
                 Job::Install => core::install(&dir, on_pengvin, on_vodka, config, &mut log).err(),
                 Job::Uninstall => core::uninstall(&dir, config, &mut log).err(),
             } };
             let status = core::inspect(&dir).map_err(|e| format!("Can't read {}: {e}", dir.display()));
-            let _ = tx.send(Done { status, log, error });
+            let disk = status.as_ref().ok().map(|s| s.disk_installation(&dir));
+            if installing && error.is_none() && !disk.is_some_and(DiskInstallState::current) {
+                error = Some("Installation completed but the on-disk verification did not confirm the current package.".into());
+            }
+            let _ = tx.send(Done { status, disk, log, error });
             ctx.request_repaint();
         });
         self.busy = Some(rx);
@@ -126,7 +134,8 @@ impl InstallTab {
             }
         }
         if let Some(rx) = &self.busy {
-            if let Ok(done) = rx.try_recv() {
+            match rx.try_recv() {
+            Ok(done) => {
                 self.busy = None;
                 // A folder with the game in it becomes the app's game folder (the Bindings tab's too).
                 if done.status.as_ref().is_ok_and(|s| s.game.is_some()) && done.error.is_none() {
@@ -135,6 +144,7 @@ impl InstallTab {
                     shared.register_game_folder(&self.folder);
                 }
                 self.status = Some(done.status);
+                self.disk = done.disk;
                 if !done.log.is_empty() || done.error.is_some() {
                     self.log = done.log;
                     if let Some(e) = done.error {
@@ -142,6 +152,13 @@ impl InstallTab {
                         self.log.push(format!("Stopped: {e}"));
                     }
                 }
+            }
+            Err(mpsc::TryRecvError::Disconnected) => {
+                self.busy = None;
+                self.status = Some(Err("Installer worker did not return a result. Check again.".into()));
+                self.disk = None;
+            }
+            Err(mpsc::TryRecvError::Empty) => {}
             }
         }
         let busy = self.busy.is_some();
@@ -179,8 +196,12 @@ impl InstallTab {
                 } else if let Some(s) = status {
                     match s {
                         Ok(s) => {
-                            let (text, good) = describe(s);
-                            status_line(ui, &text, if good { theme::GOOD } else { theme::WARN });
+                            if let Some(disk) = self.disk {
+                                status_line(ui, disk.message(), if disk.current() || disk == DiskInstallState::NotInstalled { theme::GOOD } else { theme::WARN });
+                            } else {
+                                let (text, good) = describe(s);
+                                status_line(ui, &text, if good { theme::GOOD } else { theme::WARN });
+                            }
                             if !s.patched_copies.is_empty() {
                                 status_line(ui, "An older truekeys (a patched copy of the game) is here; it isn't needed any more. Uninstall removes it.", theme::WARN);
                             }

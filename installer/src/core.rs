@@ -75,7 +75,52 @@ pub struct Status {
     pub files: Vec<PathBuf>,
 }
 
+/// On-disk installation evidence, independent of the live runtime heartbeat.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DiskInstallState {
+    Unsupported, NotInstalled, UnknownLoader, MissingOriginal,
+    MissingBindings, MissingIcons, Older, Current,
+}
+impl DiskInstallState {
+    pub fn current(self) -> bool { self == Self::Current }
+    pub fn message(self) -> &'static str {
+        match self {
+            Self::Unsupported => "No supported game found.",
+            Self::NotInstalled => "Supported game found; TrueKeys is not installed.",
+            Self::UnknownLoader => "Unknown loader; existing file left alone.",
+            Self::MissingOriginal => "Original loader missing or unverified; restore game files first.",
+            Self::MissingBindings => "TrueKeys loader found, but bindings are missing, empty or unreadable.",
+            Self::MissingIcons => "TrueKeys loader found, but the icon library is missing or empty.",
+            Self::Older => "Older TrueKeys installation detected on disk; update available.",
+            Self::Current => "Current TrueKeys loader and required files detected on disk. No game launch required.",
+        }
+    }
+}
 impl Status {
+    /// Uses the existing hash-checked loader and backup evidence. The INI may have
+    /// user edits: require readable nonempty bindings, not an exact default INI.
+    /// The live status/log files are deliberately not consulted.
+    pub fn disk_installation(&self, dir: &Path) -> DiskInstallState {
+        use DiskInstallState::*;
+        if self.game.is_none() { return Unsupported; }
+        match self.loader {
+            Loader::Unknown => UnknownLoader,
+            Loader::Original => NotInstalled,
+            Loader::Missing if self.original_kept => NotInstalled,
+            Loader::Missing => MissingOriginal,
+            Loader::Truekeys { current } => {
+                if !self.original_kept { return MissingOriginal; }
+                if !fs::read_to_string(dir.join(INI)).is_ok_and(|s| !s.trim().is_empty()) {
+                    return MissingBindings;
+                }
+                if !fs::metadata(dir.join(LIBRARY)).is_ok_and(|m| m.is_file() && m.len() > 0) {
+                    return MissingIcons;
+                }
+                if current { Current } else { Older }
+            }
+        }
+    }
+
     pub fn installed(&self) -> bool {
         matches!(self.loader, Loader::Truekeys { .. })
     }
@@ -449,6 +494,34 @@ mod tests {
         assert_eq!(fs::read_to_string(backup).unwrap(), earlier);
         assert_eq!(fs::read_to_string(&path).unwrap(), next);
         assert!(install_candidate_ini(&path, next).unwrap().is_none());
+        fs::remove_dir_all(d).unwrap();
+    }
+
+    #[test]
+    fn rc3_disk_recognition_does_not_need_runtime_heartbeat() {
+        use DiskInstallState::*;
+        let d = folder("rc3-disk-state");
+        let mut st = Status { game: Some(d.join("verified.exe")), loader: Loader::Truekeys { current: true },
+            original_kept: true, runtime: Loader::Missing, runtime_kept: false,
+            patched_copies: vec![], vodka: true, files: vec![] };
+        assert_eq!(st.disk_installation(&d), MissingBindings);
+        fs::write(d.join(INI), "[options]\noverlay_key = F4\n").unwrap();
+        assert_eq!(st.disk_installation(&d), MissingIcons);
+        fs::write(d.join(LIBRARY), b"icons").unwrap();
+        assert_eq!(st.disk_installation(&d), Current);
+        assert!(!d.join("truekeys-status.txt").exists());
+        fs::write(d.join("truekeys-status.txt"), "loads 1\n").unwrap();
+        assert_eq!(st.disk_installation(&d), Current);
+        st.loader = Loader::Truekeys { current: false };
+        assert_eq!(st.disk_installation(&d), Older);
+        st.original_kept = false;
+        assert_eq!(st.disk_installation(&d), MissingOriginal);
+        st.loader = Loader::Unknown;
+        assert_eq!(st.disk_installation(&d), UnknownLoader);
+        st.loader = Loader::Original;
+        assert_eq!(st.disk_installation(&d), NotInstalled);
+        st.game = None;
+        assert_eq!(st.disk_installation(&d), Unsupported);
         fs::remove_dir_all(d).unwrap();
     }
 

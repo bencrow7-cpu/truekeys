@@ -3,6 +3,12 @@ use std::{path::PathBuf, process::Command, os::windows::process::CommandExt, syn
 use eframe::egui::{self, RichText};
 use super::{theme, Shared};
 use crate::app::data::Settings;
+use crate::core::DiskInstallState;
+
+enum Done {
+    Disk(Result<DiskInstallState, String>),
+    Operation { ok: bool, log: String, register: bool, disk: Result<DiskInstallState, String> },
+}
 
 #[derive(Default)]
 pub struct LmbTab {
@@ -11,7 +17,9 @@ pub struct LmbTab {
     vodka_exe: String,
     confirmed_closed: bool,
     log: String,
-    job: Option<mpsc::Receiver<(bool, String, bool)>>,
+    job: Option<mpsc::Receiver<Done>>,
+    disk: Option<Result<DiskInstallState, String>>,
+    disk_requested: bool,
     ok: bool,
 }
 impl LmbTab {
@@ -28,6 +36,24 @@ impl LmbTab {
         if !settings.vodka_exe.is_empty() { self.vodka_exe = settings.vodka_exe.clone(); }
         self.confirmed_closed = false;
         self.log.clear();
+        self.disk = None;
+        self.disk_requested = false;
+    }
+
+    // Read only: no runner helper, registration, settings writes or runtime heartbeat.
+    fn refresh_disk(&mut self, ctx: &egui::Context) {
+        let game = PathBuf::from(self.game.trim());
+        let (tx, rx) = mpsc::channel();
+        let ctx = ctx.clone();
+        self.job = Some(rx);
+        self.disk_requested = true;
+        self.disk = None;
+        std::thread::spawn(move || {
+            let result = crate::core::inspect(&game)
+                .map(|s| s.disk_installation(&game)).map_err(|e| e.to_string());
+            let _ = tx.send(Done::Disk(result));
+            ctx.request_repaint();
+        });
     }
 
     fn run(&mut self, action: &'static str, ctx: &egui::Context) {
@@ -39,6 +65,8 @@ impl LmbTab {
         self.job = Some(rx);
         self.log.clear();
         self.confirmed_closed = false;
+        self.disk = None;
+        self.disk_requested = true;
         std::thread::spawn(move || {
             let result = (|| -> std::io::Result<_> {
                 let helper = std::env::current_exe()?.with_file_name("lmb-helper.exe");
@@ -65,24 +93,25 @@ impl LmbTab {
                 result.stdout = combined;
                 Ok(result)
             })();
-            let message = match result {
+            let disk = crate::core::inspect(&game)
+                .map(|s| s.disk_installation(&game)).map_err(|e| e.to_string());
+            let (ok, log, register) = match result {
                 Ok(output) => {
-                    let ok = output.status.success();
+                    let helper_ok = output.status.success();
                     let mut log = format!("{}{}", String::from_utf8_lossy(&output.stdout), String::from_utf8_lossy(&output.stderr));
-                    // Only a successful check/install with a supported game may register
-                    // the editor path. Restore is intentionally not a registration event.
-                    let register = ok && action != "--restore" && match crate::core::inspect(&game) {
-                        Ok(status) if status.game.is_some() => {
-                            let installed = status.installed() && game.join(crate::core::INI).is_file();
-                            log.push_str(if installed { "\nShared TrueKeys installation detected." } else { "\nSupported game detected; TrueKeys is not installed yet." });
-                            action != "--install" || installed
-                        }
-                        _ => { log.push_str("\nCannot register editor: unsupported game folder."); false }
-                    };
-                    (ok && (register || action == "--restore"), log, register)
+                    let verified = disk.as_ref().is_ok_and(|s| s.current());
+                    let supported = disk.as_ref().is_ok_and(|s| *s != DiskInstallState::Unsupported);
+                    let register = helper_ok && action != "--restore" && supported
+                        && (action != "--install" || verified);
+                    if action != "--restore" {
+                        log.push_str(if register { "\nShared game folder verified for editor registration." }
+                            else { "\nEditor registration not performed: check the operation and disk status." });
+                    }
+                    (helper_ok && (register || action == "--restore"), log, register)
                 }
                 Err(e) => (false, format!("Could not run the bundled LMB helper: {e}. Extract the entire package."), false),
             };
+            let message = Done::Operation { ok, log, register, disk };
             let _ = tx.send(message);
             ctx.request_repaint();
         });
@@ -91,8 +120,9 @@ impl LmbTab {
     pub fn ui(&mut self, ui: &mut egui::Ui, both: bool, shared: &mut Shared) {
         if let Some(rx) = &self.job {
             match rx.try_recv() {
-                Ok((ok, log, register)) => {
-                    self.ok = ok; self.log = log; self.job = None;
+                Ok(Done::Disk(disk)) => { self.disk = Some(disk); self.job = None; }
+                Ok(Done::Operation { ok, log, register, disk }) => {
+                    self.ok = ok; self.log = log; self.job = None; self.disk = Some(disk);
                     if register {
                         if shared.register_game_folder(&self.game) {
                             shared.settings.lmb_folder = self.folder.trim().to_owned();
@@ -105,11 +135,15 @@ impl LmbTab {
                         }
                     }
                 }
-                Err(mpsc::TryRecvError::Disconnected) => { self.ok = false; self.log = "LMB helper did not return a result.".into(); self.job = None; }
+                Err(mpsc::TryRecvError::Disconnected) => { self.ok = false; self.log = "Installer worker did not return a result.".into(); self.job = None; self.disk = Some(Err("No verification result. Refresh to retry.".into())); }
                 Err(mpsc::TryRecvError::Empty) => {}
             }
         }
         let ctx = ui.ctx().clone();
+        if !self.disk_requested && !self.busy() && !shared.busy()
+            && !self.game.trim().is_empty() && PathBuf::from(self.game.trim()).is_dir() {
+            self.refresh_disk(&ctx);
+        }
         let busy = self.busy() || shared.busy();
         super::page(ui, 720.0, |ui| {
             super::logo::show(ui, super::logo::Kind::Install);
@@ -138,12 +172,25 @@ impl LmbTab {
                 ui.horizontal(|ui| {
                     let w = ui.available_width() - 100.0;
                     if ui.add_enabled(!busy, egui::TextEdit::singleline(&mut self.game).hint_text("Game folder").desired_width(w)).changed() {
-                        self.confirmed_closed = false; self.log.clear();
+                        self.confirmed_closed = false; self.log.clear(); self.disk = None; self.disk_requested = false;
                     }
                     if ui.add_enabled(!busy, egui::Button::new("Browse…")).clicked() {
                         if let Some(p) = rfd::FileDialog::new().set_title("Shared game folder").pick_folder() {
                             self.game = p.display().to_string(); self.confirmed_closed = false; self.log.clear();
+                            self.disk = None; self.disk_requested = false;
                         }
+                    }
+                });
+                ui.horizontal_wrapped(|ui| {
+                    if let Some(disk) = &self.disk {
+                        match disk {
+                            Ok(s) => { ui.label(RichText::new(s.message()).color(if s.current() { theme::GOOD } else { theme::WARN })); }
+                            Err(e) => { ui.label(RichText::new(format!("Disk check failed: {e}")).color(theme::BAD)); }
+                        }
+                    }
+                    if ui.add_enabled(!busy && !self.game.trim().is_empty() && PathBuf::from(self.game.trim()).is_dir(),
+                        egui::Button::new("Refresh disk status")).clicked() {
+                        self.refresh_disk(&ctx);
                     }
                 });
                 if both {
