@@ -1,0 +1,108 @@
+name: Trukey R37 unified Windows installer
+on:
+  push:
+    branches: ['trukey-lmb-r37']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      - name: Test installers and patcher
+        run: |
+          python -m unittest discover -s tools -p test_lmb_r37_install.py
+          if ($LASTEXITCODE -ne 0) { throw 'LMB installer tests failed' }
+          python -m unittest discover -s tools -p test_lmb_preflight.py
+          if ($LASTEXITCODE -ne 0) { throw 'Profile tests failed' }
+          python -m unittest discover -s patcher
+          if ($LASTEXITCODE -ne 0) { throw 'Patcher tests failed' }
+      - name: Install build dependencies
+        run: |
+          python -m pip install --only-binary=:all: Pillow==11.3.0 pyinstaller==6.16.0
+      - name: Test and compile both runtime variants
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          cargo test --target x86_64-pc-windows-msvc -p truekeys-controls -p truekeys-runtime
+          if ($LASTEXITCODE -ne 0) { throw 'Runtime tests failed' }
+          cargo build --release -p truekeys-runtime --features standin --target-dir target/standin
+          if ($LASTEXITCODE -ne 0) { throw 'VODKA build failed' }
+          cargo build --release -p truekeys-runtime --features lmb --target-dir target/lmb
+          if ($LASTEXITCODE -ne 0) { throw 'LMB build failed' }
+          python tools/build_icon_library.py
+          if ($LASTEXITCODE -ne 0) { throw 'Icon build failed' }
+      - name: Generate shared R37 config and compile unified UI
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $env:TRUKEY_CANDIDATE = 'r37'
+          python -c "from pathlib import Path; p=Path('config/truekeys-custom-v1.5-candidate-r35.ini'); raw=p.read_bytes(); e=raw.index(b'\n'); body=raw[e:]; Path('config/truekeys.ini').write_bytes(b'# Trukey v1.5 Candidate R37: unified runner installer; R35 mapping body preserved.'+(b'\r' if raw[e-1:e]==b'\r' else b'')+body); assert Path('config/truekeys.ini').read_bytes().split(b'\n',1)[1]==raw.split(b'\n',1)[1]"
+          if ($LASTEXITCODE -ne 0) { throw 'Shared config generation failed' }
+          Push-Location installer
+          try {
+            $env:CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER = 'link.exe'
+            cargo test --target x86_64-pc-windows-msvc candidate_install_replaces_previous_ini_without_merging
+            if ($LASTEXITCODE -ne 0) { throw 'Installer tests failed' }
+            cargo build --release --target x86_64-pc-windows-msvc
+            if ($LASTEXITCODE -ne 0) { throw 'Installer build failed' }
+          } finally { Pop-Location; Remove-Item Env:CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER -ErrorAction SilentlyContinue }
+          New-Item -ItemType Directory unified-package -Force | Out-Null
+          Copy-Item target/standin/x86_64-pc-windows-msvc/release/truekeys_runtime.dll unified-package/truekeys.dll
+          Copy-Item target/lmb/x86_64-pc-windows-msvc/release/truekeys_runtime.dll unified-package/trukey_lmb_r37.dll
+          Copy-Item installer/target/x86_64-pc-windows-msvc/release/truekeys.exe unified-package/
+          Copy-Item config/truekeys.ini,out/input_icons_truekeys.gfx unified-package/
+          python -m PyInstaller --noconfirm --clean --onefile --console --name lmb-helper --distpath unified-package tools/lmb_r37_install.py
+          if ($LASTEXITCODE -ne 0) { throw 'Bundled LMB helper build failed' }
+          Copy-Item LICENSE unified-package/LICENSE.txt
+          Copy-Item THIRD-PARTY.md unified-package/THIRD-PARTY.txt
+          Copy-Item docs/R37-LMB.md unified-package/
+          @("Commit: $env:GITHUB_SHA", "Run: $env:GITHUB_RUN_ID", "Gameplay: unverified", "INI: R37 header, R35 mapping body unchanged") | Set-Content unified-package/BUILD-PROVENANCE.txt
+      - name: LMB refusal smoke test and artifact verification
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          cl /nologo /MT /EHsc /O2 /W4 lmb/probe_smoke.cpp /Fe:probe_smoke.exe
+          if ($LASTEXITCODE -ne 0) { throw 'Smoke executable failed to build' }
+          $env:LARP_CONTROLS='pad'
+          $env:LARP_MAP_MOUSE='0'
+          $env:LARP_MOUSE_CAMERA='off'
+          $env:LARP_PROMPTS='xbox'
+          $env:LARP_VEHICLE_AUTO_CENTER='on'
+          .\probe_smoke.exe (Resolve-Path unified-package/trukey_lmb_r37.dll).Path
+          if ($LASTEXITCODE -ne 0) { throw 'Adapter load failed' }
+          $log='unified-package/trukey_lmb_r37.log'
+          if (!(Test-Path $log) -or !(Select-String -Path $log -Pattern 'STOP: supported title not visible' -SimpleMatch)) { throw 'Expected clean refusal without game' }
+          Remove-Item $log
+          if ((Get-FileHash unified-package/truekeys.ini).Hash -ne (Get-FileHash config/truekeys.ini).Hash) { throw 'Mapping mismatch' }
+          if (@(Get-ChildItem unified-package -Filter '*.ini').Count -ne 1) { throw 'Expected one shared INI' }
+          foreach ($f in @('truekeys.exe','truekeys.dll','trukey_lmb_r37.dll','lmb-helper.exe','truekeys.ini','input_icons_truekeys.gfx')) {
+            if (!(Test-Path "unified-package/$f" -PathType Leaf) -or (Get-Item "unified-package/$f").Length -eq 0) { throw "Missing $f" }
+          }
+          Get-ChildItem unified-package -File | Get-FileHash -Algorithm SHA256 | ForEach-Object { "$($_.Hash)  $(Split-Path $_.Path -Leaf)" } | Set-Content unified-package/SHA256SUMS.txt
+          # Exercise the actual frozen helper against a disposable modern layout.
+          New-Item -ItemType Directory fixture-lmb -Force | Out-Null
+          New-Item -ItemType File fixture-lmb/larp-launcher.exe -Force | Out-Null
+          '[graphics]' | Set-Content fixture-lmb/lmb.toml
+          $before = (Get-FileHash fixture-lmb/lmb.toml).Hash
+          $fixture = (Resolve-Path fixture-lmb).Path
+          .\unified-package\lmb-helper.exe $fixture
+          if ($LASTEXITCODE -ne 0 -or (Test-Path fixture-lmb/mods)) { throw 'Frozen helper dry run failed' }
+          .\unified-package\lmb-helper.exe $fixture --install
+          if ($LASTEXITCODE -ne 0 -or !(Test-Path fixture-lmb/mods/trukey_lmb_r37.dll)) { throw 'Frozen helper install failed' }
+          .\unified-package\lmb-helper.exe $fixture --uninstall
+          if ($LASTEXITCODE -ne 0 -or (Test-Path fixture-lmb/mods/trukey_lmb_r37.dll) -or (Get-FileHash fixture-lmb/lmb.toml).Hash -ne $before) { throw 'Frozen helper uninstall failed' }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: trukey-r37-unified-windows-x64
+          path: unified-package/
+          if-no-files-found: error
+          retention-days: 30

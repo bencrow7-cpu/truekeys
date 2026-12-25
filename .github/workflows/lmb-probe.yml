@@ -1,0 +1,50 @@
+name: Trukey LMB loader probe
+
+on:
+  push:
+    branches:
+      - 'trukey-lmb-r36'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      - name: Verify installer safety
+        run: python -m unittest discover -s tools -p test_lmb_install.py
+      - name: Build and smoke-test diagnostic DLL
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          New-Item -ItemType Directory -Path lmb-probe-package -Force | Out-Null
+          cl /nologo /LD /MT /EHsc /O2 /W4 lmb/probe.cpp /link /OUT:lmb-probe-package/trukey_lmb_probe.dll
+          if ($LASTEXITCODE -ne 0) { throw "Probe compilation failed" }
+          cl /nologo /MT /EHsc /O2 /W4 lmb/probe_smoke.cpp /Fe:probe_smoke.exe
+          if ($LASTEXITCODE -ne 0) { throw "Smoke executable compilation failed" }
+          .\probe_smoke.exe (Resolve-Path lmb-probe-package/trukey_lmb_probe.dll).Path
+          if ($LASTEXITCODE -ne 0) { throw "DLL load failed" }
+          $log = 'lmb-probe-package/trukey_lmb_probe.log'
+          if (!(Test-Path $log)) { throw "Probe did not write a log" }
+          if (!(Select-String -Path $log -Pattern 'title_matches=0' -SimpleMatch)) { throw "Expected no title in smoke process" }
+          Remove-Item $log
+          Copy-Item tools/lmb_install.py lmb-probe-package/
+          Copy-Item docs/R36-LMB-PROBE.md lmb-probe-package/
+          Copy-Item LICENSE lmb-probe-package/LICENSE.txt
+          Get-ChildItem lmb-probe-package -File | Get-FileHash -Algorithm SHA256 | ForEach-Object { "$($_.Hash)  $(Split-Path $_.Path -Leaf)" } | Set-Content lmb-probe-package/SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: trukey-r36-lmb-probe-windows-x64
+          path: lmb-probe-package/
+          if-no-files-found: error
+          retention-days: 30

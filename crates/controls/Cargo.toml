@@ -9,5 +9,9 @@ publish.workspace = true
 [lib]
 name = "truekeys_controls"
 
+[features]
+production = ["truekeys-host/production"]
+lmb = []
+
 [dependencies]
 truekeys-host = { path = "../host" }

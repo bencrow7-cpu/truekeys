@@ -289,7 +289,7 @@ impl BindingsTab {
                 None => {
                     self.ed = None;
                     self.load_error = Some(if path.parent().is_some_and(|p| p.is_dir()) {
-                        "There's no truekeys.ini in the game folder yet. Install truekeys (Install tab), or start the game once: truekeys writes the default file.".into()
+                        "There's no truekeys.ini in the game folder yet. Install TrueKeYs Swingers Edition (Install tab), or start the game once: the runtime writes the default file.".into()
                     } else {
                         "The game folder can't be read. Choose it again on the Install tab.".into()
                     });
@@ -606,7 +606,7 @@ impl BindingsTab {
                     theme::card().show(ui, |ui| {
                         ui.set_width(ui.available_width());
                         theme::title(ui, "No bindings to edit yet", None);
-                        ui.label(theme::muted(self.load_error.clone().unwrap_or_else(|| "Pick the game folder first. Your key bindings show up here once truekeys is installed.".into())));
+                        ui.label(theme::muted(self.load_error.clone().unwrap_or_else(|| "Pick the game folder first. Your key bindings show up here once TrueKeYs Swingers Edition is installed.".into())));
                         ui.add_space(10.0);
                         if ui.add(theme::primary("Go to Install")).clicked() {
                             shared.show_install = true;
@@ -1190,7 +1190,7 @@ impl BindingsTab {
         let Some(ed) = self.ed.as_ref() else { return };
         if ed.warnings.is_empty() {
             ui.add_space(8.0);
-            ui.label(RichText::new("No issues: every key and action is one truekeys understands, nothing clashes, and everything the game needs has a key.").color(theme::GOOD));
+            ui.label(RichText::new("No issues: every key and action is one the runtime understands, nothing clashes, and everything the game needs has a key.").color(theme::GOOD));
             return;
         }
         let warnings = ed.warnings.clone();
@@ -1340,7 +1340,7 @@ impl BindingsTab {
             ui.add_space(6.0);
             ui.horizontal(|ui| {
                 ui.label(theme::muted("Add it as"));
-                ui.selectable_value(&mut pk.to, AddTo::Section, "This state, live").on_hover_text(format!("Goes in [{}]: works at once, also while the game runs.", state.sections[0]));
+                ui.selectable_value(&mut pk.to, AddTo::Section, "This state, live").on_hover_text(format!("Goes in [{}]: works at once, also while the game runs.", self.ed.as_ref().map_or(state.sections[0], |ed| state.edit_section(&ed.model))));
                 ui.selectable_value(&mut pk.to, AddTo::Native, "Native key").on_hover_text("The game's own binding: its prompts show this key. Applies when the game starts; each action has one native key.");
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     ui.checkbox(&mut pk.unnamed, RichText::new("Show unnamed and unusable actions").color(theme::MUTED).size(12.0));
@@ -1368,7 +1368,7 @@ impl BindingsTab {
                             let (r, p) = ui.allocate_painter(egui::vec2(4.0, 18.0), Sense::hover());
                             p.rect_filled(r.rect, CornerRadius::same(2), theme::ACCENT);
                             ui.label(RichText::new(*label).color(theme::TEXT).size(14.5));
-                            ui.label(RichText::new("truekeys key").color(theme::FAINT).size(12.0));
+                            ui.label(RichText::new("Runtime key").color(theme::FAINT).size(12.0));
                             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                                 ui.label(RichText::new(*name).monospace().size(11.5).color(theme::FAINT));
                             });
@@ -1602,11 +1602,11 @@ fn row_title(ui: &mut egui::Ui, row: &model::Row) {
         model::RowKind::Action(a) => action_name(ui, a, 14.5),
         model::RowKind::Group { word, .. } => {
             ui.label(RichText::new(row_label(row)).size(14.5).color(theme::TEXT));
-            ui.label(RichText::new(word).monospace().size(11.0).color(theme::FAINT)).on_hover_text("A truekeys group: one key for several game actions that mean the same direction");
+            ui.label(RichText::new(word).monospace().size(11.0).color(theme::FAINT)).on_hover_text("An action group: one key for several game actions that mean the same direction");
         }
         model::RowKind::Also(_) => {
             ui.label(RichText::new("More game actions on this key").size(14.5).color(theme::TEXT))
-                .on_hover_text("The game had these on the same controller button as this key's main action, for other prompts and minigames. truekeys keeps them here so those prompts work from the keyboard. Open the list to move or remove any of them.");
+                .on_hover_text("The game had these on the same controller button as this key's main action, for other prompts and minigames. The runtime keeps them here so those prompts work from the keyboard. Open the list to move or remove any of them.");
         }
         model::RowKind::Note(n) => {
             let r = ui.label(RichText::new(n).size(14.5).color(theme::TEXT));
@@ -1634,7 +1634,7 @@ fn row_tags(row: &model::Row) -> Vec<String> {
         model::RowSrc::Hidden { key } => t.push(format!("via hidden key {key}")),
         model::RowSrc::Line { section, inherited: true, .. } => t.push(format!("from [{section}]")),
         model::RowSrc::Line { .. } => {}
-        model::RowSrc::Option { .. } => t.push("truekeys key".into()),
+        model::RowSrc::Option { .. } => t.push("Runtime key".into()),
     }
     t
 }

@@ -208,17 +208,39 @@ pub fn key_for(cfg: &Config, state: &str, pad: Pad, name: &str) -> Option<u16> {
     primary(state, name).iter().find_map(|action| key_for_action(cfg, state, action))
 }
 
-/// Keys no keyboard has (F13-F24): the ini uses them as go-betweens (`F13 = FRONTEND_LB` in
-/// [native], `Q = key:F13` in [menu]).
-fn spare(code: u16) -> bool {
-    (0x7C..=0x87).contains(&code)
+/// F13-F24 are reserved go-betweens. F1-F12 are also aliases when a different configured
+/// physical key sends them: e.g. [native] F5 = VEH_HEADLIGHT_NEXT, [vehicle] Y = key:F5.
+/// Do not show those aliases as physical F-keys, but keep a genuinely direct F-key binding.
+fn function_alias(cfg: &Config, code: u16) -> bool {
+    (cfg.has_section("r27_drop") && cfg.keybind.iter().any(|(a,k)| a == "DROP_WEAPON" && *k == code))
+        || cfg.isolated_throw_cancel().is_some_and(|(_, alias)| alias == code)
+        || (cfg.has_section("unarmed_native_defense") && cfg.keybind.iter().any(|(a, k)| a == "MELEE_STRAFE" && *k == code))
+        || (cfg.has_section("grapple_timing") && cfg.keybind.iter().any(|(a, k)| a == "MELEE_GRAPPLE_ATTACK" && *k == code))
+        || (0x7C..=0x87).contains(&code)
+        || ((0x70..=0x7B).contains(&code) && cfg.sections.iter().any(|s| {
+            s.binds.iter().any(|(physical, targets)| *physical != code
+                && targets.iter().any(|t| matches!(&t.what, What::Key(k) if *k == code)))
+        }))
 }
 
 /// The key the player presses for `action` (no `INPUT_`) in `state`: a key a section binds to it
 /// (the state's own sections, then its aim and wheel layers), else the action's [native] key, or
-/// the key that presses that one when it is a spare key. None for an axis (a key pushes it the
+/// the key that presses that one when it is a function-key alias. None for an axis (a key pushes it the
 /// other way too): those keep the stick picture.
 pub fn key_for_action(cfg: &Config, state: &str, action: &str) -> Option<u16> {
+    if action == "DROP_WEAPON" && state == "foot" && cfg.has_section("r27_drop") {
+        let layer = cfg.with_layer(Vec::new(), "r27_drop");
+        if let Some(alias) = cfg.keybind.iter().find(|(a, _)| a == "DROP_WEAPON").map(|(_, c)| *c) {
+            if let Some(section) = layer.first().and_then(|i| cfg.sections.get(*i)) {
+                if let Some((key, _)) = section.binds.iter().find(|(_, targets)| targets.iter().any(|t| matches!(t.what, What::Key(c) if c == alias))) {
+                    return Some(*key);
+                }
+            }
+        }
+    }
+    if action == "THROW_CANCEL" && state == "foot" {
+        if let Some((key, _)) = cfg.isolated_throw_cancel() { return Some(key); }
+    }
     let plain = cfg.chain(state, false);
     let hit = |keys: &[(u16, usize, usize)], want: &dyn Fn(&What) -> bool| -> Option<u16> {
         let mut best: Option<(bool, usize, usize, u16)> = None;
@@ -256,7 +278,7 @@ pub fn key_for_action(cfg: &Config, state: &str, action: &str) -> Option<u16> {
             }
         }
     }
-    if !spare(native) {
+    if !function_alias(cfg, native) {
         return Some(native);
     }
     chains.iter().find_map(|keys| hit(keys, &|w| matches!(w, What::Key(k) if *k == native)))
@@ -301,12 +323,75 @@ pub fn shop_hint_key(action: &str, tabs: bool, tab_keys: [u16; 2]) -> Option<u16
 
 /// The key a `layer:` section that is on binds to `action` (the first of `layers` that does).
 pub fn layer_key_for_action(cfg: &Config, layers: &[&str], action: &str) -> Option<u16> {
+    if cfg.has_section("combat_intent") && layers.contains(&"context_attack")
+        && matches!(action, "ATTACK" | "SHOVE" | "CONTEXT_X" | "MELEE_ATTACK") {
+        if let Some((_, alias)) = cfg.keybind.iter().find(|(a, _)| a == "MELEE_ATTACK") {
+            if let Some((key, _)) = cfg.sections.iter().find(|s| s.name == "context_attack")
+                .and_then(|s| s.binds.iter().find(|(_, ts)| ts.iter().any(|t|
+                    matches!(t.what, What::Key(k) if k == *alias)))) {
+                return Some(*key);
+            }
+        }
+    }
+    if (layers.contains(&"unarmed_timing") || layers.contains(&"unarmed_adaptive")) && action == "MELEE_ATTACK_HEAVY" {
+        let name = if layers.contains(&"unarmed_adaptive") { "unarmed_adaptive" } else { "unarmed_timing" };
+        if let Some(section) = cfg.sections.iter().find(|s| s.name == name) {
+            if let Some((key, _)) = section.binds.iter().flat_map(|(key, ts)|
+                ts.iter().filter(|t| t.tap).map(move |t| (*key, t.window.1))).max_by_key(|(_, ms)| *ms) {
+                return Some(key);
+            }
+        }
+    }
+    // R20 has a single physical native grapple attack key for both tap and hold.
+    // Resolve it before inherited timed melee can incorrectly advertise N.
+    if layers.contains(&"grapple_native") && action.starts_with("MELEE_GRAPPLE_ATTACK") {
+        if let Some((_, alias)) = cfg.keybind.iter().find(|(a, _)| a == "MELEE_GRAPPLE_ATTACK") {
+            return cfg.sections.iter().find(|s| s.name == "grapple_native")
+                .and_then(|s| s.binds.iter().find(|(_, ts)| ts.iter()
+                    .any(|t| matches!(t.what, What::Key(k) if k == *alias))))
+                .map(|(key, _)| *key);
+        }
+    }
+    if cfg.has_section("grapple_timing") && layers.contains(&"grapple_timing")
+        && action == "MELEE_GRAPPLE_ATTACK_HEAVY" {
+        if let Some(section) = cfg.sections.iter().find(|s| s.name == "grapple_timing") {
+            if let Some((key, _)) = section.binds.iter().find(|(_, ts)| ts.iter().any(|t| t.tap && t.window.1 >= 450)) {
+                return Some(*key);
+            }
+        }
+    }
+    if cfg.has_section("melee_timing") {
+        // R12 uses the same native X action for the two attack durations; show N
+        // for explicitly heavy labels, and the V alias for the native throw/context action.
+        if layers.contains(&"melee_timing") && matches!(action, "MELEE_ATTACK_HEAVY" | "MELEE_GRAPPLE_ATTACK_HEAVY") {
+            if let Some(section) = cfg.sections.iter().find(|s| s.name == "melee_timing") {
+                if let Some((key, _)) = section.binds.iter().find(|(_, ts)| ts.iter().any(|t| t.tap && t.window.1 >= 900)) {
+                    return Some(*key);
+                }
+            }
+        }
+        if matches!(action, "ATTACK" | "CONTEXT_RT") {
+            if let Some((_, alias)) = cfg.keybind.iter().find(|(a, _)| a == "ATTACK") {
+                for n in ["context_attack", "carried_throw", "carried_aim", "throw_target"] {
+                    if layers.contains(&n) {
+                        if let Some(key) = cfg.sections.iter().find(|s| s.name == n)
+                            .and_then(|s| s.binds.iter().find(|(_, ts)| ts.iter().any(|t| matches!(t.what, What::Key(k) if k == *alias))))
+                            .map(|(k, _)| *k) { return Some(key); }
+                    }
+                }
+            }
+        }
+    }
+    let native_alias = cfg.keybind.iter().find(|(n, _)| n == action)
+        .map(|&(_, k)| k).filter(|&k| function_alias(cfg, k));
     layers.iter().find_map(|name| {
         let i = cfg.sections.iter().position(|s| s.name == *name)?;
         cfg.sections[i]
             .binds
             .iter()
-            .find(|(_, ts)| ts.iter().any(|t| matches!(&t.what, What::Action(n, _, v) if n == action && *v > 0.0)))
+            .find(|(_, ts)| ts.iter().any(|t|
+                matches!(&t.what, What::Action(n, _, v) if n == action && *v > 0.0)
+                    || matches!(&t.what, What::Key(k) if Some(*k) == native_alias)))
             .map(|&(c, _)| c)
     })
 }
@@ -351,6 +436,14 @@ pub fn key_for_action_anywhere(cfg: &Config, action: &str) -> Option<u16> {
     ["car", "vehicle", "motorbike", "boat", "heli", "plane", "bicycle", "foot", "passenger", "menu"]
         .iter()
         .find_map(|state| key_for_action(cfg, state, action))
+}
+
+/// Some contextual prompts use the button builder instead of an action token.
+pub fn context_button_key(cfg: &Config, state: &str, door: bool, icon: u32) -> Option<u16> {
+    if cfg.has_section("grapple_timing") && state == "foot" && door && matches!(icon, 32 | 37) {
+        return layer_key_for_action(cfg, &["context_attack"], "SHOVE");
+    }
+    None
 }
 
 /// (Xbox icon number, keycap icon number) for every button with a key in `state`.
@@ -403,6 +496,17 @@ pub fn fishing_reel_hint(token: &str) -> bool {
 #[cfg(test)]
 mod tests {
     #[test]
+    fn r26_cancel_prompt_shows_physical_c_not_internal_alias() {
+        use super::{key_for_action, layer_key_for_action, Config};
+        let (cfg, notes) = Config::parse(include_str!("../../../config/truekeys-custom-v1.5-candidate-r26.ini"));
+        assert!(notes.is_empty(), "{notes:?}");
+        let c = crate::config::key_code("C").unwrap();
+        assert_eq!(key_for_action(&cfg, "foot", "THROW_CANCEL"), Some(c));
+        assert_eq!(layer_key_for_action(&cfg, &["r26_throw_cancel"], "THROW_CANCEL"), Some(c));
+        assert_eq!(key_for_action(&cfg, "foot", "DUCK"), Some(c));
+    }
+
+    #[test]
     fn a_controller_in_use_gets_its_own_pictures() {
         use super::{pad_icon, PAD_STICK_BASE, PLAYSTATION_BASE};
         // A (30) and the left stick up (12): an Xbox pad keeps the game's button, a PlayStation
@@ -416,6 +520,98 @@ mod tests {
     }
 
     use super::*;
+
+    #[test]
+    fn r22_shared_x_uses_the_configured_grapple_prompt() {
+        use crate::config::key_code;
+        let ini = include_str!("../../../config/truekeys-custom-v1.5-candidate-r22.ini");
+        let (cfg, notes) = Config::parse(ini);
+        assert!(notes.is_empty(), "{notes:?}");
+        let layers = ["melee_timing", "grapple_active", "grapple_timing", "grapple_native"];
+        let remap = Config::parse(&ini.replace("\r\n", "\n").replace("Mouse1 = key:F23\nN =", "J = key:F23\nN =")).0;
+        for a in ["MELEE_GRAPPLE_ATTACK", "MELEE_GRAPPLE_ATTACK_LIGHT", "MELEE_GRAPPLE_ATTACK_HEAVY", "MELEE_GRAPPLE_ATTACK_HOLD_ON"] {
+            assert_eq!(layer_key_for_action(&cfg, &layers, a), key_code("Mouse1"));
+            assert_eq!(layer_key_for_action(&remap, &layers, a), key_code("J"));
+        }
+    }
+
+    #[test]
+    fn r20_grapple_prompt_uses_native_physical_attack_not_inherited_heavy() {
+        use crate::config::key_code;
+        let ini = include_str!("../../../config/truekeys-custom-v1.5-candidate-r20.ini");
+        let (cfg, notes) = Config::parse(ini);
+        assert!(notes.is_empty(), "{notes:?}");
+        let layers = ["melee_timing", "grapple_active", "grapple_timing", "grapple_native"];
+        let remap = Config::parse(&ini.replace("Mouse1 = key:NumDiv", "J = key:NumDiv")).0;
+        for a in ["MELEE_GRAPPLE_ATTACK", "MELEE_GRAPPLE_ATTACK_LIGHT", "MELEE_GRAPPLE_ATTACK_HEAVY", "MELEE_GRAPPLE_ATTACK_HOLD_ON"] {
+            assert_eq!(layer_key_for_action(&cfg, &layers, a), key_code("Mouse1"));
+            assert_eq!(layer_key_for_action(&remap, &layers, a), key_code("J"));
+        }
+    }
+
+    #[test]
+    fn r19_native_strafe_prompt_follows_physical_aim_key() {
+        use crate::config::key_code;
+        let ini = include_str!("../../../config/truekeys-custom-v1.5-candidate-r19.ini");
+        let (cfg, notes) = Config::parse(ini);
+        assert!(notes.is_empty(), "{notes:?}");
+        assert_eq!(layer_key_for_action(&cfg, &["unarmed_native_defense"], "MELEE_STRAFE"), key_code("Mouse2"));
+        let remap = Config::parse(&ini.replace("Mouse2 = key:Mouse2 key:F4 key:F11 key:NumMul", "J = key:Mouse2 key:F4 key:F11 key:NumMul")).0;
+        assert_eq!(layer_key_for_action(&remap, &["unarmed_native_defense"], "MELEE_STRAFE"), key_code("J"));
+        assert_eq!(layer_key_for_action(&cfg, &["unarmed_adaptive"], "MELEE_ATTACK_HEAVY"), key_code("N"));
+    }
+
+    #[test]
+    fn r18_adaptive_heavy_prompt_follows_configured_key() {
+        use crate::config::key_code;
+        let ini = include_str!("../../../config/truekeys-custom-v1.5-candidate-r18.ini");
+        let (cfg, notes) = Config::parse(ini);
+        assert!(notes.is_empty(), "{notes:?}");
+        assert_eq!(layer_key_for_action(&cfg, &["unarmed_adaptive"], "MELEE_ATTACK_HEAVY"), key_code("N"));
+        let remap = Config::parse(&ini.replace("N = tap(0-500):key:F23", "J = tap(0-500):key:F23")).0;
+        assert_eq!(layer_key_for_action(&remap, &["unarmed_adaptive"], "MELEE_ATTACK_HEAVY"), key_code("J"));
+    }
+
+    #[test]
+    fn r16_unarmed_heavy_prompt_follows_configured_key() {
+        use crate::config::key_code;
+        let ini = include_str!("../../../config/truekeys-custom-v1.5-candidate-r16.ini");
+        let (cfg, notes) = Config::parse(ini);
+        assert!(notes.is_empty(), "{notes:?}");
+        assert_eq!(layer_key_for_action(&cfg, &["unarmed_timing"], "MELEE_ATTACK_HEAVY"), key_code("N"));
+        let remap = Config::parse(&ini.replace("N = tap(0-500):key:F23", "J = tap(0-500):key:F23")).0;
+        assert_eq!(layer_key_for_action(&remap, &["unarmed_timing"], "MELEE_ATTACK_HEAVY"), key_code("J"));
+    }
+
+    #[test]
+    fn r15_contextual_button_builder_uses_door_key_only_in_context() {
+        use crate::config::key_code;
+        let ini = include_str!("../../../config/truekeys-custom-v1.5-candidate-r15.ini");
+        let (cfg, notes) = Config::parse(ini);
+        assert!(notes.is_empty(), "{notes:?}");
+        assert_eq!(context_button_key(&cfg, "foot", true, 32), key_code("N"));
+        assert_eq!(context_button_key(&cfg, "foot", true, 37), key_code("N"));
+        assert_eq!(context_button_key(&cfg, "foot", false, 32), None);
+        assert_eq!(context_button_key(&cfg, "car", true, 32), None);
+        assert_eq!(context_button_key(&cfg, "foot", true, 30), None);
+        let remap = Config::parse(&ini.replace("N = key:N tap(0-1000)", "J = key:N tap(0-1000)")).0;
+        assert_eq!(context_button_key(&remap, "foot", true, 32), key_code("J"));
+        assert_eq!(layer_key_for_action(&cfg, &["grapple_timing"], "MELEE_GRAPPLE_ATTACK_HEAVY"), key_code("N"));
+    }
+
+    #[test]
+    fn r14_context_door_prompt_follows_heavy_key() {
+        use crate::config::key_code;
+        let ini = include_str!("../../../config/truekeys-custom-v1.5-candidate-r14.ini");
+        for (text, key) in [(alloc::string::String::from(ini), "N"),
+            (ini.replace("N = key:N tap(0-1000)", "J = key:N tap(0-1000)"), "J")] {
+            let (cfg, notes) = Config::parse(&text);
+            assert!(notes.is_empty(), "{notes:?}");
+            for action in ["ATTACK", "SHOVE", "CONTEXT_X", "MELEE_ATTACK"] {
+                assert_eq!(layer_key_for_action(&cfg, &["context_attack"], action), key_code(key));
+            }
+        }
+    }
 
     #[test]
     fn walk_stick_pictures_follow_the_layout() {
@@ -553,6 +749,63 @@ mod tests {
         assert_eq!(layer_key_for_action(&c, &on, "HUD_QUICK_SELECT_AUDIO_SELECTION_NEXT"), Some(crate::config::WHEEL_DOWN));
         assert_eq!(nested_layer_key_for_action(&c, &on, "HUD_QUICK_SELECT_RIGHT_AXIS_Y"), Some((0x02, crate::config::WHEEL_DOWN)));
         assert_eq!(nested_layer_key_for_action(&c, &[], "HUD_QUICK_SELECT_RIGHT_AXIS_Y"), None);
+    }
+
+    #[test]
+    fn low_function_aliases_display_regular_keys() {
+        // A real, unaliased F7 remains F7; the headlight uses a short aliased F5.
+        // Remapped bindings must follow the physical key, not a hardcoded key name.
+        let (c, notes) = Config::parse("[native]\nF5 = VEH_HEADLIGHT_NEXT\nF7 = OPEN_PHOTO_MODE\nF6 = LOOK_BEHIND\nF9 = EMOTE_GREET\n[common]\nLCtrl = key:F6\n[foot]\nI = key:F9\n[vehicle]\nK = tap:key:F5\n[car : vehicle]\nLCtrl =\n");
+        assert!(notes.is_empty(), "{notes:?}");
+        assert_eq!(key_for_action(&c, "car", "VEH_HEADLIGHT_NEXT"), key_code("K"));
+        assert_eq!(key_for_action(&c, "foot", "OPEN_PHOTO_MODE"), key_code("F7"));
+        assert_eq!(key_for_action(&c, "foot", "EMOTE_GREET"), key_code("I"));
+        assert_eq!(key_for_action(&c, "foot", "LOOK_BEHIND"), key_code("LCtrl"));
+        assert_eq!(key_for_action(&c, "car", "LOOK_BEHIND"), None);
+        assert_eq!(key_for_action(&c, "foot", "VEH_HEADLIGHT_NEXT"), None);
+    }
+
+    #[test]
+    fn custom_v1_prompts_follow_user_confirmed_layout() {
+        let (c, notes) = Config::parse(include_str!("../../../config/truekeys-custom-baseline-v1.ini"));
+        assert!(notes.is_empty(), "{notes:?}");
+        for (state, action, key) in [
+            ("foot", "ID_2A5", "E"), ("foot", "ID_2B6", "E"),
+            ("car", "ID_2A5", "E"), ("car", "ID_2B6", "E"), ("car", "VEH_HEADLIGHT_NEXT", "Y"),
+            ("foot", "EMOTE_GREET", "E"), ("foot", "REVIVE", "E"),
+            ("foot", "EMOTE_TAUNT", "Q"), ("foot", "MELEE_GRAPPLE", "V"),
+            ("foot", "INTERACT_LOCKON_Y", "Mouse3"), ("foot", "LOOK_BEHIND", "LCtrl"),
+            ("car", "VEH_CAR_BOOST", "LCtrl"), ("foot", "NEXT_CAMERA", "RBracket"),
+            ("foot", "ACCURATE_AIM", "N"), ("foot", "SWITCH_SHOULDER", "Y"),
+            ("foot", "SNIPER_ZOOM_IN_SECONDARY", "WheelUp"), ("menu", "GAME_MENU_TAB_LEFT", "Q"),
+        ] {
+            assert_eq!(key_for_action(&c, state, action), key_code(key), "{state}: {action}");
+        }
+        assert_eq!(layer_key_for_action(&c, &["melee"], "MELEE_ATTACK"), key_code("Mouse1"));
+        assert_eq!(c.diagnostic_dump_key, key_code("End"));
+        assert_eq!(c.diagnostic_record_key, key_code("Home"));
+    }
+
+    #[test]
+    fn r7_new_aliases_keep_player_facing_prompts() {
+        let (c, notes) = Config::parse(include_str!("../../../config/truekeys-custom-v1.5-candidate-r7.ini"));
+        assert!(notes.is_empty(), "{notes:?}");
+        for (action, key) in [("AIM", "Mouse2"), ("INTERACT_LOCKON", "Mouse2"),
+            ("MELEE_STRAFE", "Mouse2"), ("ACCURATE_AIM", "N"), ("SWITCH_SHOULDER", "Y")] {
+            assert_eq!(key_for_action(&c, "foot", action), key_code(key), "{action}");
+        }
+        assert_eq!(layer_key_for_action(&c, &["throw_target"], "AIM"), key_code("Mouse2"));
+        assert_eq!(key_for_action(&c, "car", "VEH_HEADLIGHT_NEXT"), key_code("Y"));
+    }
+
+    #[test]
+    fn r6_lockon_prompts_show_the_mouse_not_the_internal_alias() {
+        let (c, notes) = Config::parse(include_str!("../../../config/truekeys-custom-v1.5-candidate-r6.ini"));
+        assert!(notes.is_empty(), "{notes:?}");
+        for a in ["AIM", "INTERACT_LOCKON", "MELEE_STRAFE"] {
+            assert_eq!(key_for_action(&c, "foot", a), key_code("Mouse2"), "{a}");
+        }
+        assert_eq!(key_for_action(&c, "foot", "INTERACT_LOCKON_VEH"), Some(key_code("Up").unwrap()));
     }
 
     #[test]

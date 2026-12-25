@@ -1,67 +1,10 @@
-//! The truekeys logo (the neon sign) and the app icon. The pixels are rendered ahead of time from
-//! the same source as the README banner (tools/logo/app_assets.sh writes installer/res/logo/), one
-//! image per display scale, and drawn 1:1: each image pixel lands on one screen pixel, unscaled.
-//!
-//! In the app the sign has no tile: just the neon tubes, rendered on the colour they sit on (the
-//! top bar or the page). Each image is opaque and its glow fades out inside its margin, so it
-//! looks transparent and still lands exactly as rendered. The sizes and backgrounds here must
-//! match tools/logo/app_assets.sh.
-
+//! Approved Swinger Edition neon artwork and the compatible desktop icon.
 use eframe::egui::{self, pos2, vec2, Color32, ColorImage, Rect, TextureHandle, TextureOptions};
 
-/// Display scales with their own render, in percent.
-const SCALES: [u32; 5] = [100, 125, 150, 175, 200];
-
-/// The tubes' box in sign units (the glow reaches about 19 units past it).
-const BOX: [f64; 2] = [327.3, 90.48];
-/// Room for the glow on every side of the box, in sign units.
-const MARGIN: f64 = 26.0;
-
-/// Where the logo appears.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub enum Kind {
-    /// The Install tab, above its heading, on the page (`theme::BG`).
-    Install,
-    /// The top bar, on the bar (`theme::PANEL`).
-    Bar,
-}
+pub enum Kind { Install, Bar }
 
-impl Kind {
-    /// Whether the layout keeps room for the glow above and below the tubes. The top bar doesn't:
-    /// there the glow falls on the bar's own padding.
-    fn room_above_and_below(self) -> bool {
-        self == Kind::Install
-    }
-
-    /// Points per sign unit.
-    fn scale(self) -> f64 {
-        match self {
-            Kind::Install => 1.1,
-            Kind::Bar => 0.31,
-        }
-    }
-    fn files(self) -> &'static [&'static [u8]; 5] {
-        match self {
-            Kind::Install => &INSTALL,
-            Kind::Bar => &BAR,
-        }
-    }
-}
-
-static INSTALL: [&[u8]; 5] = [
-    include_bytes!("../../res/logo/logo-install@100.png"),
-    include_bytes!("../../res/logo/logo-install@125.png"),
-    include_bytes!("../../res/logo/logo-install@150.png"),
-    include_bytes!("../../res/logo/logo-install@175.png"),
-    include_bytes!("../../res/logo/logo-install@200.png"),
-];
-static BAR: [&[u8]; 5] = [
-    include_bytes!("../../res/logo/logo-bar@100.png"),
-    include_bytes!("../../res/logo/logo-bar@125.png"),
-    include_bytes!("../../res/logo/logo-bar@150.png"),
-    include_bytes!("../../res/logo/logo-bar@175.png"),
-    include_bytes!("../../res/logo/logo-bar@200.png"),
-];
+const ART: &[u8] = include_bytes!("../../res/logo/swinger-edition.png");
 
 /// The app icon in the sizes the desktop uses (PNG files as they are): the neon cap alone on a
 /// transparent background, the small cut up to 48 px.
@@ -75,40 +18,25 @@ pub static ICONS: [(usize, &[u8]); 7] = [
     (256, include_bytes!("../../res/logo/icon-256.png")),
 ];
 
-/// Shows the logo. It takes the tubes' width in the layout (and, on the Install tab, the glow's
-/// height); the rest of the glow spills over the edges onto the same background. At a display scale with its own render (100, 125, 150, 175 or
-/// 200 %) the image is drawn pixel for pixel; at any other scale the nearest larger render is
-/// scaled to fit.
+/// Cache one transparent texture; preserve the artwork aspect ratio at every window/DPI size.
 pub fn show(ui: &mut egui::Ui, kind: Kind) -> egui::Response {
-    let k = kind.scale();
-    let room = if kind.room_above_and_below() { 2.0 * MARGIN * k } else { 0.0 };
-    let (rect, response) = ui.allocate_exact_size(vec2((BOX[0] * k) as f32, (BOX[1] * k + room) as f32), egui::Sense::hover());
-    let full = rect.expand2(vec2((MARGIN * k) as f32, ((MARGIN * k * 2.0 - room) / 2.0) as f32));
-    let ppp = ui.ctx().pixels_per_point();
-    let exact = SCALES.iter().position(|&s| (s as f32 / 100.0 - ppp).abs() < 0.005);
-    let i = exact.unwrap_or_else(|| SCALES.iter().position(|&s| s as f32 / 100.0 >= ppp).unwrap_or(SCALES.len() - 1));
-    let id = egui::Id::new(("truekeys-logo", kind, i));
+    let id = egui::Id::new("swinger-edition-logo");
     let texture = match ui.ctx().data_mut(|d| d.get_temp::<TextureHandle>(id)) {
         Some(t) => t,
         None => {
-            let (pw, ph, rgba) = decode_png(kind.files()[i]).expect("logo images are built with the app");
-            let options = if exact.is_some() { TextureOptions::NEAREST } else { TextureOptions::LINEAR };
-            let t = ui.ctx().load_texture(format!("truekeys-logo-{kind:?}-{}", SCALES[i]), ColorImage::from_rgba_unmultiplied([pw, ph], &rgba), options);
+            let (w, h, rgba) = decode_png(ART).expect("approved logo is bundled");
+            let t = ui.ctx().load_texture("swinger-edition-logo",
+                ColorImage::from_rgba_unmultiplied([w, h], &rgba), TextureOptions::LINEAR);
             ui.ctx().data_mut(|d| d.insert_temp(id, t.clone()));
             t
         }
     };
-    let drawn = if exact.is_some() {
-        // At the image's own size, centred on the tubes' space, on whole screen pixels.
-        let [pw, ph] = texture.size();
-        let size = vec2(pw as f32 / ppp, ph as f32 / ppp);
-        let min = full.center() - size / 2.0;
-        Rect::from_min_size(pos2((min.x * ppp).round() / ppp, (min.y * ppp).round() / ppp), size)
-    } else {
-        full
-    };
-    if ui.is_rect_visible(drawn) {
-        ui.painter().image(texture.id(), drawn, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
+    let max_width: f32 = match kind { Kind::Install => 440.0, Kind::Bar => 125.0 };
+    let width = max_width.min(ui.available_width().max(1.0));
+    let [w, h] = texture.size();
+    let (rect, response) = ui.allocate_exact_size(vec2(width, width * h as f32 / w as f32), egui::Sense::hover());
+    if ui.is_rect_visible(rect) {
+        ui.painter().image(texture.id(), rect, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
     }
     response
 }
@@ -192,36 +120,13 @@ fn decode_png(data: &[u8]) -> Result<(usize, usize, Vec<u8>), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ui::theme;
 
     #[test]
-    fn every_logo_has_its_pixel_size_and_its_glow_fades_out_inside() {
-        for kind in [Kind::Install, Kind::Bar] {
-            let bg = match kind {
-                Kind::Install => theme::BG,
-                Kind::Bar => theme::PANEL,
-            };
-            let bg = [bg.r(), bg.g(), bg.b(), 255];
-            for (i, s) in SCALES.iter().enumerate() {
-                let (w, h, px) = decode_png(kind.files()[i]).unwrap();
-                // Rounded half up (the same sums as tools/logo/app_assets.sh).
-                let k = kind.scale() * *s as f64 / 100.0;
-                assert_eq!(w, ((BOX[0] + 2.0 * MARGIN) * k + 0.5).floor() as usize, "{kind:?} @{s}");
-                assert_eq!(h, ((BOX[1] + 2.0 * MARGIN) * k + 0.5).floor() as usize, "{kind:?} @{s}");
-                // Every edge pixel is exactly the background: no glow is cut off.
-                let at = |x: usize, y: usize| &px[(y * w + x) * 4..(y * w + x) * 4 + 4];
-                for x in 0..w {
-                    assert_eq!(at(x, 0), bg, "{kind:?} @{s} top edge");
-                    assert_eq!(at(x, h - 1), bg, "{kind:?} @{s} bottom edge");
-                }
-                for y in 0..h {
-                    assert_eq!(at(0, y), bg, "{kind:?} @{s} left edge");
-                    assert_eq!(at(w - 1, y), bg, "{kind:?} @{s} right edge");
-                }
-                // And the sign is lit in the middle.
-                assert_ne!(at(w / 2, h / 2), bg);
-            }
-        }
+    fn rc7_logo_decodes_with_transparency_and_correct_aspect() {
+        let (w, h, px) = decode_png(ART).unwrap();
+        assert_eq!((w, h), (900, 300));
+        assert!(px.chunks_exact(4).any(|p| p[3] == 0));
+        assert!(px.chunks_exact(4).any(|p| p[3] >= 200));
     }
 
     #[test]

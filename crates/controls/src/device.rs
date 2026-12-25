@@ -64,6 +64,46 @@ impl Device {
     }
 }
 
+/// Read-only startup counters. Each flag counts frames, not individual events.
+pub const TRACE_MS: u64 = 120_000;
+pub const TRACE_INTERVAL_MS: u64 = 5_000;
+
+#[derive(Default)]
+pub struct StartupTrace {
+    started: Option<u64>,
+    next: u64,
+    pub done: bool,
+    counts: [u32; 8],
+}
+
+impl StartupTrace {
+    /// Flags: any host writer, active raw sample, suppressed raw button,
+    /// qualified sample, qualified without focus, qualified with KBM activity,
+    /// qualified while within quiet window, qualified while auto unavailable.
+    pub fn observe(&mut self, now: u64, flags: [bool; 8]) -> Option<[u32; 8]> {
+        if self.done { return None; }
+        let start = *self.started.get_or_insert(now);
+        let first = flags.iter().enumerate().any(|(i, &v)| v && self.counts[i] == 0);
+        for (count, &event) in self.counts.iter_mut().zip(flags.iter()) {
+            if event { *count = count.saturating_add(1); }
+        }
+        if now.saturating_sub(start) >= TRACE_MS {
+            self.done = true;
+        }
+        if first || now >= self.next || self.done {
+            self.next = now.saturating_add(TRACE_INTERVAL_MS);
+            Some(self.counts)
+        } else {
+            None
+        }
+    }
+}
+
+impl Device {
+    /// Diagnostic only; does not change the handoff threshold.
+    pub fn quiet_age(&self, now: u64) -> u64 { now.saturating_sub(self.kbm_at) }
+}
+
 /// After the binding lists changed their sources, the game is told to file its input listeners
 /// again (the controls' `LISTENERS_STALE`): frames left to tell it in. While the routing is still
 /// to be rebuilt the count only runs down (the listeners must be filed after it), then two more.
@@ -74,6 +114,20 @@ pub fn relisten_left(left: u8, routing_dirty: bool) -> u8 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn startup_trace_is_bounded_and_counts_first_events() {
+        let mut t = StartupTrace::default();
+        assert_eq!(t.observe(100, [false; 8]), Some([0; 8]));
+        assert_eq!(t.observe(101, [false; 8]), None);
+        let mut flags = [false; 8]; flags[0] = true; flags[3] = true;
+        assert_eq!(t.observe(102, flags).unwrap()[3], 1);
+        assert_eq!(t.observe(103, flags), None);
+        assert_eq!(t.observe(5102, [false; 8]).unwrap()[0], 2);
+        assert!(t.observe(120100, [false; 8]).is_some());
+        assert!(t.done);
+        assert_eq!(t.observe(120101, flags), None);
+    }
 
     #[test]
     fn the_listeners_are_filed_again_until_the_routing_is_rebuilt() {
@@ -158,3 +212,4 @@ mod tests {
         assert!(!d.reset());
     }
 }
+

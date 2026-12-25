@@ -109,8 +109,25 @@ pub enum Found {
 }
 
 /// The start-up check: `vodka`: the `vodka = on` option. Returns what it found and a log line.
-#[cfg(not(test))]
+#[cfg(all(not(test), feature = "lmb"))]
+pub fn check(_vodka: bool) -> (Found, String) {
+    (Found::NoFile, String::from("LMB: VODKA configuration integration disabled for this runtime"))
+}
+
+#[cfg(all(not(test), not(feature = "lmb")))]
 pub fn check(vodka: bool) -> (Found, String) {
+    // R38: the verified LMB profile owns no native keyboard hooks. Never edit
+    // VODKA bindings in a process matching this profile, even if a stale
+    // VODKA environment variable is present.
+    let profile = [("LARP_CONTROLS", "pad"), ("LARP_MAP_MOUSE", "0"),
+        ("LARP_PROMPTS", "xbox"), ("LARP_VEHICLE_AUTO_CENTER", "on")];
+    let matches = |name: &str, expected: &str| host::sys::env_var(name)
+        .is_some_and(|v| String::from_utf16_lossy(&v).trim().eq_ignore_ascii_case(expected));
+    if profile.iter().all(|(name, expected)| matches(name, expected))
+        && (matches("LARP_MOUSE_CAMERA", "off") || host::sys::env_var("LARP_MOUSE_CAMERA").is_none())
+    {
+        return (Found::NoFile, String::from("R38 SHARED: LMB-compatible pad profile detected; VODKA configuration untouched; host_pad follows shared INI"));
+    }
     if host::sys::env_var("LARP_MNK").is_some_and(|v| flag(&String::from_utf16_lossy(&v)) == Some(false)) {
         return (Found::NoFile, String::from("VODKA: its own keyboard mode is off (LARP_MNK=0)"));
     }

@@ -3,6 +3,8 @@
 
 pub mod bindings;
 pub mod install;
+#[cfg(windows)]
+mod lmb;
 pub mod logo;
 pub mod settings;
 pub mod theme;
@@ -236,6 +238,21 @@ impl Shared {
         }
     }
 
+    /// Register an inspected game directory for every tab and force fresh editor/status reads.
+    pub fn register_game_folder(&mut self, folder: &str) -> bool {
+        if let Err(e) = self.settings.register_game_folder(folder) {
+            self.toast(e, false);
+            return false;
+        }
+        self.ini_generation += 1;
+        self.last_poll = None;
+        self.was_running = None;
+        self.save_settings();
+        let ctx = self.ctx.clone();
+        self.poll(&ctx);
+        true
+    }
+
     pub fn save_settings(&mut self) {
         if let Err(e) = self.settings.save(&self.data_dir) {
             self.toast(format!("Couldn't save the app's settings: {e}"), false);
@@ -334,6 +351,10 @@ pub struct App {
     tab: Tab,
     shared: Shared,
     install: install::InstallTab,
+    #[cfg(windows)]
+    runner: u8,
+    #[cfg(windows)]
+    lmb: lmb::LmbTab,
     bindings: bindings::BindingsTab,
     settings: settings::SettingsTab,
     /// Closing with unsaved bindings: asked first.
@@ -350,12 +371,20 @@ impl App {
         theme::apply(&cc.egui_ctx);
         let shared = Shared::new(&cc.egui_ctx);
         // First start: install first. Afterwards the bindings are what people come back for.
-        let tab = if shared.settings.game_folder.is_empty() { Tab::Install } else { Tab::Bindings };
+        let tab = if cfg!(windows) || shared.settings.game_folder.is_empty() { Tab::Install } else { Tab::Bindings };
+        #[cfg(windows)]
+        let runner = shared.settings.runner_mode;
+        #[cfg(windows)]
+        let lmb = lmb::LmbTab::from_settings(&shared.settings);
         #[allow(unused_mut)]
         let mut app = App {
             tab,
             shared,
             install: install::InstallTab::new(),
+            #[cfg(windows)]
+            runner,
+            #[cfg(windows)]
+            lmb,
             bindings: bindings::BindingsTab::new(),
             settings: settings::SettingsTab::default(),
             confirm_close: false,
@@ -393,15 +422,37 @@ impl App {
     }
 
     fn top_bar(&mut self, ui: &mut egui::Ui) {
+        #[cfg(windows)]
+        ui.horizontal_wrapped(|ui| {
+            let can_switch = !self.shared.busy() && !self.bindings.dirty() && !self.lmb.busy() && !self.install.busy();
+            let was = self.runner;
+            ui.add_enabled_ui(can_switch, |ui| {
+                for mode in crate::app::runner_modes::MODES {
+                    ui.selectable_value(&mut self.runner, mode.id, mode.label);
+                }
+            });
+            if was != self.runner {
+                self.shared.settings.runner_mode = self.runner;
+                self.shared.save_settings();
+                self.install.refresh_from_shared();
+                self.lmb.sync_from_settings(&self.shared.settings);
+                self.tab = Tab::Install;
+            }
+        });
         ui.horizontal(|ui| {
             ui.add_space(4.0);
-            logo::show(ui, logo::Kind::Bar).on_hover_text(format!("truekeys {}", env!("CARGO_PKG_VERSION")));
+            ui.label(RichText::new(crate::PRODUCT_NAME).strong()).on_hover_text(format!("{} {}", crate::PRODUCT_NAME, env!("CARGO_PKG_VERSION")));
             ui.add_space(16.0);
-            for (tab, name) in [(Tab::Install, "Install"), (Tab::Bindings, "Bindings"), (Tab::Settings, "Settings")] {
-                if tab_button(ui, name, self.tab == tab).clicked() {
-                    self.tab = tab;
+            let installing = self.install.busy();
+            #[cfg(windows)]
+            let installing = installing || self.lmb.busy();
+            ui.add_enabled_ui(!installing, |ui| {
+                for (tab, name) in [(Tab::Install, "Install"), (Tab::Bindings, "Bindings"), (Tab::Settings, "Settings")] {
+                    if tab_button(ui, name, self.tab == tab).clicked() {
+                        self.tab = tab;
+                    }
                 }
-            }
+            });
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 ui.add_space(4.0);
                 if self.tab == Tab::Bindings {
@@ -520,7 +571,13 @@ impl eframe::App for App {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         #[cfg(debug_assertions)]
         self.snapshot(ctx);
-        self.shared.tick(ctx);
+        let installing = self.install.busy();
+        #[cfg(windows)]
+        let installing = installing || self.lmb.busy();
+        if !installing { self.shared.tick(ctx); }
+        if installing && ctx.input(|i| i.viewport().close_requested()) {
+            ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+        }
         egui::TopBottomPanel::top("top")
             .frame(egui::Frame::new().fill(theme::PANEL).inner_margin(egui::Margin::symmetric(12, 10)).stroke(egui::Stroke::new(1.0_f32, theme::LINE)))
             .show(ctx, |ui| self.top_bar(ui));
@@ -531,7 +588,14 @@ impl eframe::App for App {
         match self.tab {
             Tab::Bindings => self.bindings.ui(ctx, &mut self.shared),
             Tab::Install => {
-                egui::CentralPanel::default().frame(egui::Frame::new().fill(theme::BG)).show(ctx, |ui| self.install.ui(ui, &mut self.shared));
+                egui::CentralPanel::default().frame(egui::Frame::new().fill(theme::BG)).show(ctx, |ui| {
+                    #[cfg(windows)]
+                    if let Some(both) = crate::app::runner_modes::lmb_route(self.runner) {
+                        self.lmb.ui(ui, both, &mut self.shared);
+                        return;
+                    }
+                    self.install.ui(ui, &mut self.shared);
+                });
             }
             Tab::Settings => {
                 let mut req = settings::Requests::default();

@@ -305,6 +305,24 @@ unsafe fn row(count: u32, rows: *const Row, index: u32, state: *const u8, counte
             learn::source(state as usize, src);
         }
     }
+    // Overlay mode: every action is let go, with nothing in its history.
+    if crate::overlay::on() {
+        let mut copy = original.read_unaligned();
+        copy[..4].fill(0);
+        let cell = &CELLS[CELL_AT.fetch_add(1, Ordering::Relaxed) % CELLS.len()];
+        let out = cell.0.get();
+        let ring = &mut (*out).ring;
+        ring[..3].fill(0);
+        let ptr = ring.as_ptr() as u64;
+        copy[6] = (RING + 1) as u32;
+        copy[7] = 1;
+        copy[8] = ptr as u32;
+        copy[9] = (ptr >> 32) as u32;
+        copy[10] = 0;
+        copy[11] = 0;
+        (*out).row = copy;
+        return out.cast::<Row>().cast_const();
+    }
     let pressure = pressure_for(state as usize);
     let Some(slot) = find_slot(state as usize) else {
         // A pressure action the mod doesn't drive (a native key): its values scaled, the rest
@@ -369,6 +387,9 @@ unsafe fn row(count: u32, rows: *const Row, index: u32, state: *const u8, counte
 // --- Pressed bit ---------------------------------------------------------------------------
 
 unsafe extern "system" fn digital_press(action: *const u8) -> bool {
+    if crate::overlay::on() {
+        return false;
+    }
     let base = BASE.load(Ordering::Relaxed);
     let native: unsafe extern "system" fn(*const u8) -> bool = core::mem::transmute(base + DIGITAL_PRESS as usize);
     if native(action) {
@@ -421,6 +442,8 @@ pub mod learn {
     pub const POOL_READS: u32 = 32;
     pub const PHONE_READS: u32 = 64;
     pub const BINOCULAR_READS: u32 = 256;
+    pub const GRAPPLE_READS: u32 = 512;
+    pub const GRAPPLE_POSITION_READS: u32 = 1024;
 
     pub fn set_tracking(mask: u32, enabled: bool) {
         let current = READ_TRACKING.load(Ordering::Relaxed) & mask != 0;
@@ -447,7 +470,7 @@ pub mod learn {
     pub fn read(state: usize, tracking: u32) {
         if let Some(id) = id_of(state) {
             let binoculars = tracking & BINOCULAR_READS != 0 && crate::scope::watches_action(id);
-            if binoculars || tracking & LOG_READS != 0 || crate::fishing::watches_action(id) || crate::meter::watches_action(id) || crate::cable::watches_action(id) || crate::radiomenu::watches_action(id) || crate::pool::watches_action(id) || crate::phone_call::watches_action(id) {
+            if binoculars || (tracking & GRAPPLE_READS != 0 && matches!(id, 0x141..=0x145)) || (tracking & GRAPPLE_POSITION_READS != 0 && matches!(id, 0x146..=0x149)) || tracking & LOG_READS != 0 || crate::fishing::watches_action(id) || crate::meter::watches_action(id) || crate::cable::watches_action(id) || crate::radiomenu::watches_action(id) || crate::pool::watches_action(id) || crate::phone_call::watches_action(id) {
                 READ[id].store(frame(), Ordering::Relaxed);
             }
         }
@@ -599,6 +622,25 @@ pub fn take_host_pad_seen() -> bool {
     HOST_PAD_SEEN.swap(0, Ordering::Relaxed) != 0
 }
 
+// R39: bounded startup telemetry only. These flags never participate in filtering.
+static HOST_PAD_TRACE_ENABLED: AtomicU32 = AtomicU32::new(if cfg!(feature = "production") { 0 } else { 1 });
+static HOST_PAD_TRACE: AtomicU32 = AtomicU32::new(0);
+
+fn trace_host_pad(active: bool, suppressed: bool) {
+    if HOST_PAD_TRACE_ENABLED.load(Ordering::Relaxed) != 0 {
+        HOST_PAD_TRACE.fetch_or(1 | ((active as u32) << 1) | ((suppressed as u32) << 2), Ordering::Relaxed);
+    }
+}
+
+pub fn take_host_pad_trace() -> u32 {
+    HOST_PAD_TRACE.swap(0, Ordering::Relaxed)
+}
+
+pub fn stop_host_pad_trace() {
+    HOST_PAD_TRACE_ENABLED.store(0, Ordering::Relaxed);
+}
+
+
 pub fn set_take_keys(on: bool) {
     TAKE_KEYS.store(on as u32, Ordering::Relaxed);
 }
@@ -634,6 +676,7 @@ unsafe extern "system" fn write_button(device: *mut u8, index: u32, raw: u32) {
     let suppressed = index < 32
         && (SUPPRESS.load(Ordering::Relaxed) & (1 << index) != 0
             || (raw != 0 && TAKE_KEYS.load(Ordering::Relaxed) != 0 && stand_in_down(index)));
+    trace_host_pad(raw != 0, raw != 0 && suppressed);
     if raw != 0 && !suppressed {
         host_pad_seen();
     }
@@ -645,6 +688,7 @@ unsafe extern "system" fn write_button(device: *mut u8, index: u32, raw: u32) {
 unsafe fn trigger(device: *mut u8, axis: u32, raw: f32, dz: f32, limit: f32, add: f32) {
     let base = BASE.load(Ordering::Relaxed);
     let w: unsafe extern "system" fn(*mut u8, u32, f32, f32, f32) = core::mem::transmute(base + WRITE_TRIGGER as usize);
+    trace_host_pad(raw > HOST_PAD_FAR, false);
     if raw > HOST_PAD_FAR {
         host_pad_seen();
     }
@@ -662,6 +706,7 @@ unsafe extern "system" fn write_right_trigger(device: *mut u8, axis: u32, raw: f
 
 unsafe extern "system" fn write_left_stick(device: *mut u8, x: f32, y: f32) {
     let base = BASE.load(Ordering::Relaxed);
+    trace_host_pad(x.abs() > HOST_PAD_FAR || y.abs() > HOST_PAD_FAR, false);
     if x.abs() > HOST_PAD_FAR || y.abs() > HOST_PAD_FAR {
         host_pad_seen();
     }
@@ -801,6 +846,7 @@ unsafe extern "system" fn write_right_stick(device: *mut u8, x: f32, y: f32) {
         run_step(hook);
     }
     let base = BASE.load(Ordering::Relaxed);
+    trace_host_pad(x.abs() > HOST_PAD_FAR || y.abs() > HOST_PAD_FAR, false);
     if x.abs() > HOST_PAD_FAR || y.abs() > HOST_PAD_FAR {
         host_pad_seen();
     }
@@ -1001,3 +1047,4 @@ fn minigame_seen(state: usize) {
         }
     }
 }
+

@@ -42,6 +42,455 @@ pub const UNARMED: u32 = 0xA271_9263;
 const BINOCULARS: u32 = 0x316C_3F7E;
 const FLASHLIGHT: u32 = 0x44E7_75A3;
 const FISHING_ROD: u32 = 0x6260_CDB7;
+// The research notes and the user's inventory dump identify this as the knife.
+// Its projectile fire type is genuine; it can also perform the native melee actions.
+const DUAL_USE_KNIFE: u32 = 0x7155_CD2C;
+// R28: matched inventory GUID/equipment dump and R27 grenade-only input trace.
+// Do not infer other explosives from this item's slot or non-firearm metadata.
+const DEDICATED_GRENADE: u32 = 0x34C0_6751;
+// R27 bat session: native aim arc observed, ordinary melee remains intact.
+const OBSERVED_BAT: u32 = 0x5A1F_4C6E;
+// R5: run1(1) showed the first definition wrongly taking F23 while aimed;
+// run6 associated the second with successful native aimed throws. Exact object
+// names are not established. Keep inventory slots and unaimed routing unchanged.
+const OBSERVED_AIM_THROW: [u32; 2] = [0x8119_F208, 0x4E56_9F4C];
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CloseRange {
+    Other,
+    Melee,
+    ThrowableMelee,
+    ObservedThrowable,
+    DedicatedThrowable,
+}
+
+impl CloseRange {
+    // R4/R5: a positively read empty hand or a classified close-range item.
+    // ObservedThrowable retains the R4 melee_combat layer outside aim only:
+    // melee_layer() is false while aimed, before confirmed_combat is used.
+    // An unreadable hand or an unrecognized carried object must not opt in.
+    pub fn confirmed_combat(self, hand_empty: Option<bool>) -> bool {
+        match hand_empty {
+            Some(true) => true,
+            Some(false) => matches!(self, Self::Melee | Self::ObservedThrowable),
+            None => false,
+        }
+    }
+
+    // Ordinary melee retains the original layer behavior even when aiming.
+    // The dual-use knife gets the melee layer only outside aim so ATTACK throws it while aimed.
+    pub fn melee_layer(self, gun: bool, aim: bool) -> bool {
+        match self {
+            Self::ThrowableMelee | Self::ObservedThrowable => !aim,
+            Self::Melee => true,
+            Self::Other => !gun,
+            Self::DedicatedThrowable => false,
+        }
+    }
+
+    // R6: only a positively identified in-hand throwable opts into aim isolation.
+    // Do not infer a throwable from an unreadable/cached hand, an ordinary weapon,
+    // or a generic slot. The knife and the two R5 observed definitions are known.
+    pub fn targeted_throw(self, hand_present: bool) -> bool {
+        hand_present && matches!(self, Self::ThrowableMelee | Self::ObservedThrowable)
+    }
+
+    // R6 adds confirmed unaimed combat to R4's exclusive native melee path.
+    // Keep R5 behavior for older INIs and for unknown/unreadable or guarded contexts.
+    pub fn exclusive_melee(self, aim: bool, combat: bool, r6: bool) -> bool {
+        self.exclusive(aim) || (combat && (aim || r6))
+    }
+
+    // For unaimed close-range weapons, consume the native mouse ATTACK rather than adding it to
+    // the native F23 melee actions. Unarmed, gadgets and other layers keep their original behavior.
+    pub fn exclusive(self, aim: bool) -> bool {
+        !matches!(self, Self::Other | Self::DedicatedThrowable) && !aim
+    }
+}
+
+/// Carried hints are not proof that a melee weapon or grenade is a consumable.
+pub fn native_carried_route(class: CloseRange, positive_carry: bool) -> bool {
+    positive_carry && matches!(class, CloseRange::Other | CloseRange::ObservedThrowable)
+}
+
+#[cfg(test)]
+#[test]
+fn r30_native_carried_route_never_steals_melee_or_grenades() {
+    for class in [CloseRange::Other, CloseRange::ObservedThrowable] {
+        assert!(native_carried_route(class, true));
+        assert!(!native_carried_route(class, false));
+    }
+    for class in [CloseRange::Melee, CloseRange::ThrowableMelee, CloseRange::DedicatedThrowable] {
+        assert!(!native_carried_route(class, true));
+        assert!(!native_carried_route(class, false));
+    }
+}
+
+/// R8: retain positive carried-item prompt evidence for one aim session and
+/// one attack press; never carry it into a different hand, UI or aim session.
+#[derive(Default)]
+pub struct CarriedAim {
+    active: bool,
+    clicked: bool,
+}
+
+impl CarriedAim {
+    pub fn step(&mut self, eligible: bool, hint: bool, attack_down: bool) -> bool {
+        if !eligible {
+            *self = Self::default();
+            return false;
+        }
+        if self.clicked && !attack_down {
+            // A completed attack may have consumed the carried object.
+            self.active = false;
+            self.clicked = false;
+        }
+        self.active |= hint;
+        if self.active && attack_down {
+            self.clicked = true;
+        }
+        self.active
+    }
+}
+
+/// R25: one owned native throw per fresh press, on V release only.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ReleaseThrow {
+    #[default]
+    Idle,
+    Armed,
+    Cancelled,
+    Firing(u64),
+}
+
+impl ReleaseThrow {
+    pub fn step(&mut self, now: u64, held: bool, fresh: bool, eligible: bool, cancel: bool) {
+        *self = match *self {
+            Self::Armed if !eligible || cancel => if held { Self::Cancelled } else { Self::Idle },
+            Self::Armed if !held => Self::Firing(now.saturating_add(100)),
+            Self::Armed => Self::Armed,
+            Self::Cancelled if held => Self::Cancelled,
+            Self::Cancelled => Self::Idle,
+            Self::Firing(end) if eligible && !cancel && !held && now < end => Self::Firing(end),
+            Self::Firing(_) if held => Self::Cancelled,
+            Self::Firing(_) => Self::Idle,
+            Self::Idle if fresh && held && eligible && !cancel => Self::Armed,
+            Self::Idle => Self::Idle,
+        };
+    }
+    pub fn precision(self) -> bool {
+        matches!(self, Self::Armed | Self::Firing(_))
+    }
+    pub fn firing(self) -> bool {
+        matches!(self, Self::Firing(_))
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn r25_release_throw_owns_press_and_cancels_on_context_loss() {
+    use ReleaseThrow::*;
+    let mut t = Idle;
+    t.step(10, true, true, true, false);
+    assert_eq!(t, Armed);
+    t.step(500, true, false, true, false);
+    assert!(t.precision() && !t.firing());
+    t.step(510, false, false, true, false);
+    assert_eq!(t, Firing(610));
+    t.step(580, false, false, true, false);
+    assert!(t.firing());
+    t.step(610, false, false, true, false);
+    assert_eq!(t, Idle);
+    t.step(700, true, true, true, false);
+    t.step(800, true, false, true, true);
+    assert_eq!(t, Cancelled);
+    t.step(900, true, false, true, false);
+    assert_eq!(t, Cancelled);
+    t.step(1000, false, false, true, false);
+    assert_eq!(t, Idle);
+    t.step(1100, true, true, true, false);
+    t.step(1200, false, false, false, false);
+    assert_eq!(t, Idle);
+    t.step(1300, true, true, false, false);
+    t.step(1400, true, false, true, false);
+    assert_eq!(t, Idle);
+    t.step(1500, false, false, true, false);
+    assert_eq!(t, Idle);
+    t.step(1600, true, true, true, false);
+    t.step(1601, false, false, true, true);
+    assert_eq!(t, Idle);
+    t.step(1700, true, true, true, false);
+    t.step(1701, false, false, true, false);
+    assert!(t.firing());
+    t.step(1702, false, false, false, false);
+    assert_eq!(t, Idle);
+}
+
+/// R26: separate the one-shot attack pulse from the aim session which owns it.
+/// Keep the camera on pure aim until RMB is released, even after the hand empties.
+#[derive(Default, Debug, PartialEq, Eq)]
+pub struct ThrowSession {
+    pub recovery: bool,
+    pub cancel_owned: bool,
+}
+
+impl ThrowSession {
+    pub fn step(&mut self, aim_live: bool, foot_live: bool, new_nonempty_hand: bool,
+        fired: bool, cancel_held: bool, cancel_start: bool) {
+        self.recovery = aim_live && !new_nonempty_hand && (self.recovery || fired);
+        // Don't turn a cancellation press into a crouch when the throw is
+        // cancelled, or when RMB is released before C.
+        self.cancel_owned = foot_live && cancel_held && (self.cancel_owned || cancel_start);
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn r26_camera_session_outlives_throw_pulse_and_cancellation_owns_c() {
+    let mut s = ThrowSession::default();
+    s.step(true, true, false, true, false, false);
+    assert!(s.recovery);
+    s.step(true, true, false, false, false, false);
+    assert!(s.recovery); // native attack finished; hand may now be empty
+    s.step(false, true, false, false, false, false);
+    assert!(!s.recovery);
+    s.step(true, true, false, true, false, false);
+    s.step(true, true, true, false, false, false);
+    assert!(!s.recovery); // changing to another equipped weapon
+    s.step(true, true, false, false, true, true);
+    assert!(s.cancel_owned && !s.recovery);
+    s.step(false, true, false, false, true, false);
+    assert!(s.cancel_owned); // still held after aim release
+    s.step(false, true, false, false, false, false);
+    assert!(!s.cancel_owned);
+    s.step(true, true, false, true, true, true);
+    s.step(false, false, false, false, true, false);
+    assert_eq!(s, ThrowSession::default());
+}
+
+/// One explicit follow-up press, within the same combat route only.
+#[derive(Default)]
+pub struct AttackBuffer {
+    scope: u8,
+    pending: Option<(u16, u64, u64)>,
+}
+
+impl AttackBuffer {
+    pub fn sync(&mut self, scope: u8, reset: bool) -> bool {
+        let changed = reset || scope != self.scope;
+        if changed || scope == 0 { self.pending = None; }
+        self.scope = scope;
+        changed
+    }
+    pub fn offer(&mut self, key: u16, duration: u64) -> bool {
+        self.offer_recent(key, duration, 0, u64::MAX)
+    }
+    /// R16 only: never keep a follow-up beyond the input latency deadline.
+    pub fn offer_recent(&mut self, key: u16, duration: u64, now: u64, max_wait: u64) -> bool {
+        if self.pending.is_some_and(|(_, _, deadline)| now > deadline) { self.pending = None; }
+        if self.scope == 0 || self.pending.is_some() { return false; }
+        self.pending = Some((key, duration, now.saturating_add(max_wait)));
+        true
+    }
+    /// R18: keep the latest physical input rather than an older expired request.
+    pub fn offer_latest(&mut self, key: u16, duration: u64, now: u64, max_wait: u64) -> bool {
+        if self.scope == 0 { return false; }
+        self.pending = Some((key, duration, now.saturating_add(max_wait)));
+        true
+    }
+    pub fn ready_by(&self, start: u64) -> bool {
+        self.pending.is_some_and(|(_, _, deadline)| start <= deadline)
+    }
+    pub fn take(&mut self) -> Option<(u16, u64)> { self.take_at(0) }
+    pub fn take_at(&mut self, start: u64) -> Option<(u16, u64)> {
+        self.pending.take().and_then(|(key, duration, deadline)| (start <= deadline).then_some((key, duration)))
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn r15_attack_buffer_is_bounded_and_context_scoped() {
+    let mut b = AttackBuffer::default();
+    assert!(!b.offer(1, 100));
+    assert!(b.sync(1, false));
+    assert!(b.offer(9, 450));
+    assert!(!b.offer(10, 100));
+    assert!(!b.sync(1, false));
+    assert_eq!(b.take(), Some((9, 450)));
+    assert_eq!(b.take(), None);
+    assert!(b.offer(10, 100));
+    assert!(b.sync(2, false));
+    assert_eq!(b.take(), None);
+    assert!(b.offer(10, 100));
+    assert!(b.sync(2, true));
+    assert_eq!(b.take(), None);
+    assert!(b.sync(0, false));
+    assert!(!b.offer(10, 100));
+}
+
+#[cfg(test)]
+#[test]
+fn r16_attack_buffer_expires_and_never_replays_late() {
+    let mut b = AttackBuffer::default();
+    b.sync(5, false);
+    assert!(b.offer_recent(9, 500, 1000, 200));
+    assert_eq!(b.take_at(1201), None);
+    assert!(b.offer_recent(9, 500, 1300, 200));
+    assert!(!b.offer_recent(10, 100, 1400, 200));
+    assert_eq!(b.take_at(1500), Some((9, 500)));
+    assert!(b.offer_recent(9, 500, 1600, 200));
+    assert!(b.offer_recent(10, 100, 1801, 200));
+    assert_eq!(b.take_at(1900), Some((10, 100)));
+    assert!(b.offer_recent(9, 500, 2000, 200));
+    b.sync(6, false);
+    assert_eq!(b.take_at(2040), None);
+}
+
+/// A positive native heavy-action read is evidence, not proof of a strike.
+/// Preserve the full native hold unless a recent real input needs the next
+/// press, never shorten below 300ms, and never shorten a light pulse.
+pub fn adaptive_heavy_release(pulse: (u16, u64, u64), now: u64, acknowledged: bool, fresh_follow_up: bool) -> bool {
+    pulse.2.saturating_sub(pulse.1) >= 400 && now.saturating_sub(pulse.1) >= 300
+        && now < pulse.2 && acknowledged && fresh_follow_up
+}
+
+/// One physical grapple press selects its route once, even if the game
+/// enters or leaves the grapple state before the key is released.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum GrapplePress {
+    #[default]
+    Idle,
+    Initiate,
+    LockedInitiate,
+    Release,
+    Cancelled,
+}
+
+impl GrapplePress {
+    pub fn step(&mut self, held: bool, fresh: bool, eligible: bool, active: bool) {
+        if !held {
+            *self = Self::Idle;
+        } else if *self != Self::Idle && !eligible {
+            *self = Self::Cancelled;
+        } else if *self == Self::Idle && fresh && eligible {
+            *self = if active { Self::Release } else { Self::Initiate };
+        }
+    }
+
+    /// R24 matches the confirmed native distinction: social lock-on is not
+    /// a grapple context. Cancel that press rather than draw a weapon.
+    pub fn step_r24(&mut self, held: bool, fresh: bool, eligible: bool, active: bool,
+        aim: bool, combat: bool) {
+        if !held {
+            *self = Self::Idle;
+        } else if *self != Self::Idle && (!eligible || (*self == Self::LockedInitiate && !aim)) {
+            *self = Self::Cancelled;
+        } else if *self == Self::Idle && fresh && eligible {
+            *self = if active { Self::Release }
+                else if !aim { Self::Initiate }
+                else if combat { Self::LockedInitiate }
+                else { Self::Cancelled };
+        }
+    }
+}
+
+/// Recent explicit unarmed attack input (not aim or an attempted grapple)
+/// is a conservative proxy for an established fight, not a game stance flag.
+pub fn grapple_combat_window(since: &mut Option<u64>, now: u64, eligible: bool,
+    combat_input: bool) -> bool {
+    if !eligible { *since = None; return false; }
+    if combat_input { *since = Some(now); }
+    since.is_some_and(|t| now.saturating_sub(t) < 5000)
+}
+
+#[cfg(test)]
+#[test]
+fn r24_grapple_requires_prior_combat_and_owns_each_press() {
+    use GrapplePress::*;
+    let mut p = Idle;
+    let mut since = None;
+    assert!(!grapple_combat_window(&mut since, 0, true, false));
+    p.step_r24(true, true, true, false, true, false);
+    assert_eq!(p, Cancelled);
+    assert!(grapple_combat_window(&mut since, 100, true, true));
+    p.step_r24(true, false, true, false, true, true);
+    assert_eq!(p, Cancelled);
+    p.step_r24(false, false, true, false, true, true);
+    p.step_r24(true, true, true, false, true, true);
+    assert_eq!(p, LockedInitiate);
+    p.step_r24(true, false, true, true, true, false);
+    assert_eq!(p, LockedInitiate);
+    p.step_r24(true, false, true, true, false, false);
+    assert_eq!(p, Cancelled);
+    p.step_r24(false, false, true, true, false, false);
+    p.step_r24(true, true, true, true, true, false);
+    assert_eq!(p, Release);
+    p.step_r24(false, false, true, false, false, false);
+    p.step_r24(true, true, true, false, false, false);
+    assert_eq!(p, Initiate);
+    assert!(!grapple_combat_window(&mut since, 5100, true, false));
+    assert!(grapple_combat_window(&mut since, 5200, true, true));
+    assert!(!grapple_combat_window(&mut since, 5201, false, false));
+    assert!(!grapple_combat_window(&mut since, 5202, true, false));
+}
+
+#[cfg(test)]
+#[test]
+fn r21_grapple_press_cannot_switch_route_until_release() {
+    use GrapplePress::*;
+    let mut press = Idle;
+    press.step(true, true, true, false);
+    assert_eq!(press, Initiate);
+    press.step(true, false, true, true);
+    assert_eq!(press, Initiate);
+    press.step(false, false, true, true);
+    assert_eq!(press, Idle);
+    press.step(true, true, true, true);
+    assert_eq!(press, Release);
+    press.step(true, false, true, false);
+    assert_eq!(press, Release);
+    press.step(true, false, false, false);
+    assert_eq!(press, Cancelled);
+    press.step(true, false, true, false);
+    assert_eq!(press, Cancelled);
+    press.step(false, false, true, false);
+    assert_eq!(press, Idle);
+    press.step(true, true, false, false);
+    press.step(true, false, true, false);
+    assert_eq!(press, Idle); // do not steal a key pressed in another context
+}
+
+/// Only a sustained lock-on defense changes the native LT-family route.
+pub fn sustained_guard(since: &mut Option<u64>, active: bool, now: u64) -> bool {
+    if !active { *since = None; return false; }
+    now.saturating_sub(*since.get_or_insert(now)) >= 180
+}
+
+#[cfg(test)]
+#[test]
+fn r18_adaptive_heavy_preserves_unacknowledged_and_isolated_strikes() {
+    let p = (9, 1000, 1500);
+    assert!(!adaptive_heavy_release(p, 1299, true, true));
+    assert!(!adaptive_heavy_release(p, 1300, false, true));
+    assert!(!adaptive_heavy_release(p, 1300, true, false));
+    assert!(adaptive_heavy_release(p, 1300, true, true));
+    assert!(!adaptive_heavy_release((9, 1000, 1100), 1050, true, true));
+    let mut b = AttackBuffer::default();
+    b.sync(5, false);
+    assert!(b.offer_latest(9, 500, 1000, 200));
+    assert!(b.offer_latest(10, 100, 1100, 200));
+    assert!(b.ready_by(1300));
+    assert_eq!(b.take_at(1299), Some((10, 100)));
+    b.offer_latest(10, 100, 1500, 200);
+    assert!(!b.ready_by(1701));
+    assert_eq!(b.take_at(1701), None);
+    let mut since = None;
+    assert!(!sustained_guard(&mut since, true, 1000));
+    assert!(!sustained_guard(&mut since, true, 1179));
+    assert!(sustained_guard(&mut since, true, 1180));
+    assert!(!sustained_guard(&mut since, false, 1200));
+    assert!(!sustained_guard(&mut since, true, 1250));
+}
 
 static BASE: AtomicUsize = AtomicUsize::new(0);
 static INSTALLED: AtomicBool = AtomicBool::new(false);
@@ -54,6 +503,10 @@ static SEEN_NEW: AtomicBool = AtomicBool::new(false);
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Item {
+    // R33: equippable +0x20, distinct from the shared weapon-info hash.
+    pub catalog: u32,
+    // R34: native weapon category, independently corroborated by all 34 catalog dumps.
+    pub weapon_category: u32,
     pub guid: (u64, u64),
     pub key: u8,
     pub weapon: u32,
@@ -144,6 +597,43 @@ pub fn item_dump(base: usize, guid: (u64, u64), out: &mut Vec<String>) {
             return;
         }
     }
+}
+
+/// R13: a live equipped GUID can be omitted by the selectable inventory scan
+/// (e.g. duplicated model or unavailable slot config). Read only the already
+/// verified weapon info for that exact GUID, never guess from a previous hand.
+/// Type 2 is the observed bullet firearm; projectile knives remain excluded.
+pub fn equipped_bullet_weapon(base: usize, guid: (u64, u64)) -> bool {
+    let Some(inv) = component(base, 0x26) else { return false };
+    let tab = r64(r64(inv + 0x18) + 0x10);
+    if !ptr(tab) { return false; }
+    let groups = r32(tab + 0x60) as usize;
+    let table = r64(tab + 0x68);
+    if groups == 0 || groups > 1024 || !groups.is_power_of_two() || !ptr(table) { return false; }
+    const GROUP: usize = 0x190;
+    let Some(raw) = copy(table, groups * GROUP) else { return false };
+    let rd64 = |o: usize| u64::from_le_bytes(raw[o..o + 8].try_into().unwrap_or([0; 8]));
+    for g in 0..groups {
+        for i in 0..16 {
+            if raw[g * GROUP + i] & 0x80 != 0 { continue; }
+            let e = g * GROUP + 0x10 + i * 0x18;
+            if (rd64(e), rd64(e + 8)) != guid { continue; }
+            let at = rd64(e + 16) as usize;
+            if !ptr(at) { return false; }
+            let eq = r64(at + 0x78);
+            if !ptr(eq) { return false; }
+            let def = r64(eq + 0x28);
+            if !ptr(def) { return false; }
+            let info = r64(def + 0x10);
+            return ptr(info) && bullet_metadata(r32(info + 0x20), r32(info + 0x370));
+        }
+    }
+    false
+}
+
+fn bullet_metadata(weapon: u32, fire_type: u32) -> bool {
+    weapon != 0 && weapon != UNARMED && weapon != DUAL_USE_KNIFE
+        && !OBSERVED_AIM_THROW.contains(&weapon) && fire_type == 2
 }
 
 /// The six loadout places (hands, holsters, back) for the log: `-` when empty.
@@ -260,12 +750,13 @@ fn item_info(at: usize) -> Option<(usize, Item)> {
     if !hand {
         return None;
     }
-    let (mut weapon, mut ammo, mut firearm, mut def40) = (0, 0, false, 0);
+    let (mut weapon, mut ammo, mut firearm, mut def40, mut weapon_category) = (0, 0, false, 0, 0);
     if ptr(def) {
         def40 = r64(def + 0x40);
         let info = r64(def + 0x10);
         if ptr(info) {
             weapon = r32(info + 0x20);
+            weapon_category = r32(info + 0x30);
             // The fire type (+0x364 bit 1, noted before, is clear on the pistol and the rifle).
             firearm = matches!(r32(info + 0x370), 2..=5);
             if r16(info + 0x118) != 0 {
@@ -277,15 +768,43 @@ fn item_info(at: usize) -> Option<(usize, Item)> {
             }
         }
     }
-    let mut item = Item { guid: (0, 0), key: 0, weapon, ammo, firearm, slots, nslots, def40 };
+    let mut item = Item { catalog: r32(eq + 0x20), weapon_category, guid: (0, 0), key: 0, weapon, ammo, firearm, slots, nslots, def40 };
     item.key = classify(&item);
     Some((if ptr(def) { def } else { eq }, item))
 }
 
-/// The key an item goes on.
+// R33: matched equippable catalog IDs and weapon-info IDs from the ordered
+// R32 equipment diagnostics. The same weapon info can be used by multiple props.
+// Require the exact pair, zero ammo and the observed projectile/non-projectile
+// metadata. A shared info hash alone is not evidence of a melee weapon.
+fn r33_catalog_melee(i: &Item) -> bool {
+    i.ammo == 0 && match (i.weapon, i.catalog, i.firearm) {
+        (0x8119_F208, 0xF59F_9D17 | 0x92B2_4A47 | 0x72E7_B75C |
+            0xC64C_C482 | 0x6531_E559 | 0x3BB4_EDF6 | 0x573F_E73A |
+            0x2ADA_4BA0 | 0x5357_41A4, false) => true,
+        (0x54B1_5580, 0xBB98_E9A9, true) |
+        (0x8852_F2F6, 0x3DEF_9F33, true) => true,
+        _ => false,
+    }
+}
+
+// R34: category 1 is native melee (all 34 R32 catalog entries); 0 includes
+// carried props and dedicated throwables, 2 sidearms, 3 long guns. Source:
+// independent JF PC Native Controls wheel_keys.rs research, confirmed in our
+// own diagnostics. Category alone does not prove throw capability.
+fn r34_native_melee(i: &Item) -> bool {
+    i.weapon_category == 1 && i.ammo == 0 && i.weapon != 0 && i.weapon != UNARMED
+        && !matches!(i.weapon, DEDICATED_GRENADE | BINOCULARS | FLASHLIGHT | FISHING_ROD)
+}
+
+/// The key an item goes on. This is the keyboard shortcut only, not the native wheel or storage.
 pub fn classify(i: &Item) -> u8 {
     let slots = &i.slots[..i.nslots];
-    if matches!(i.weapon, BINOCULARS | FLASHLIGHT | FISHING_ROD) {
+    if i.weapon == DEDICATED_GRENADE {
+        6
+    } else if i.weapon == DUAL_USE_KNIFE || r33_catalog_melee(i) || r34_native_melee(i) {
+        2
+    } else if matches!(i.weapon, BINOCULARS | FLASHLIGHT | FISHING_ROD) {
         4
     } else if slots.iter().any(|&s| s >= 4) {
         5
@@ -387,10 +906,49 @@ impl Slots {
         self.buckets.iter().flatten().find(|i| i.guid == guid).map(|i| i.firearm)
     }
 
+    /// Close-range weapons use the existing melee slot classification, with a dual-use
+    /// knife exception and the two observed non-firearm aimed-throw definitions.
+    /// The R5 decision is routing-only; classify() and inventory ownership are unchanged.
+    pub fn close_range(&self, guid: (u64, u64)) -> CloseRange {
+        self.buckets.iter().flatten().find(|i| i.guid == guid).map_or(CloseRange::Other, |i| {
+            if i.weapon == DEDICATED_GRENADE {
+                CloseRange::DedicatedThrowable
+            } else if i.weapon == DUAL_USE_KNIFE {
+                CloseRange::ThrowableMelee
+            } else if i.key == 2 && (r33_catalog_melee(i) || r34_native_melee(i)) {
+                // Native melee category is independent of projectile/fire metadata.
+                // Keep ordinary melee, not forced ThrowableMelee.
+                CloseRange::Melee
+            } else if i.key == 2 && !i.firearm && OBSERVED_AIM_THROW.contains(&i.weapon) {
+                CloseRange::ObservedThrowable
+            } else if i.key == 2 && !i.firearm {
+                CloseRange::Melee
+            } else {
+                CloseRange::Other
+            }
+        })
+    }
+
+    /// R28: the tested bat is an ordinary melee weapon with an explicit V throw.
+    /// Do not infer that other non-firearm objects can be thrown by slot alone.
+    pub fn observed_bat(&self, guid: (u64, u64)) -> bool {
+        self.buckets.iter().flatten().any(|i| i.guid == guid && i.weapon == OBSERVED_BAT
+            && i.key == 2 && !i.firearm)
+    }
+
+    /// R34 limited candidate: restore the native V release attack for the
+    /// exact R33 corrected catalog pairs, only with corroborating native melee
+    /// metadata. This is an explicit aim/throw input, not proof that a throw
+    /// animation exists; actual game handling needs in-game validation.
+    pub fn r34_catalog_release(&self, guid: (u64, u64)) -> bool {
+        self.buckets.iter().flatten().any(|i| i.guid == guid && i.key == 2
+            && r34_native_melee(i) && r33_catalog_melee(i))
+    }
+
     /// The item `guid` for the log: weapon hash, whether it shoots, ammo type and key.
     pub fn describe(&self, guid: (u64, u64)) -> String {
         match self.buckets.iter().flatten().find(|i| i.guid == guid) {
-            Some(i) => alloc::format!("weapon {:08x} shoots {} ammo {:08x} key {}", i.weapon, i.firearm, i.ammo, i.key),
+            Some(i) => alloc::format!("weapon {:08x} shoots {} ammo {:08x} key {} catalog {:08x} category {}", i.weapon, i.firearm, i.ammo, i.key, i.catalog, i.weapon_category),
             None => String::from("not among the carried weapons"),
         }
     }
@@ -543,7 +1101,169 @@ mod tests {
     use super::*;
 
     fn item(key: u8, w: u32) -> Item {
-        Item { guid: (u64::from(w), 1), key, weapon: w, ammo: 0, firearm: false, slots: [0; 6], nslots: 1, def40: 0 }
+        Item { catalog: 0, weapon_category: 0, guid: (u64::from(w), 1), key, weapon: w, ammo: 0, firearm: false, slots: [0; 6], nslots: 1, def40: 0 }
+    }
+
+    #[test]
+    fn r33_exact_catalog_pair_routes_melee_without_forcing_throw() {
+        let variants = [
+            (0xF59F9D17, 0x8119F208, false), // Claw Hammer
+            (0x92B24A47, 0x8119F208, false), // Club Hammer
+            (0x72E7B75C, 0x8119F208, false), // Mallet
+            (0xC64CC482, 0x8119F208, false), // Torque Wrench
+            (0x6531E559, 0x8119F208, false), // Wrench
+            (0x3BB4EDF6, 0x8119F208, false), // Claw Hammer (01A)
+            (0x573FE73A, 0x8119F208, false), // Claw Hammer (03A)
+            (0x2ADA4BA0, 0x8119F208, false), // Pipe Wrench (01B)
+            (0x535741A4, 0x8119F208, false), // Wrench (04B)
+            (0xBB98E9A9, 0x54B15580, true), // EDC Knife
+            (0x3DEF9F33, 0x8852F2F6, true), // Switchblade
+        ];
+        for (catalog, weapon, firearm) in variants {
+            let mut i = item(0, weapon);
+            i.catalog = catalog;
+            i.firearm = firearm;
+            i.slots = [0, 1, 0, 0, 0, 0];
+            i.nslots = 2;
+            i.key = classify(&i);
+            assert_eq!(i.key, 2);
+            let mut s = Slots::new();
+            s.replace(alloc::vec![i]);
+            let class = s.close_range(i.guid);
+            assert_eq!(class, CloseRange::Melee);
+            assert!(class.melee_layer(firearm, true));
+            assert!(class.melee_layer(firearm, false));
+            assert!(class.confirmed_combat(Some(false)));
+            assert!(!class.targeted_throw(true));
+            assert!(!s.observed_bat(i.guid));
+            assert!(!native_carried_route(class, true));
+            assert!(!r33_catalog_melee(&Item { ammo: 1, ..i }));
+            assert!(!r33_catalog_melee(&Item { firearm: !firearm, ..i }));
+            assert!(!r33_catalog_melee(&Item { catalog: 0, ..i }));
+            assert!(!r33_catalog_melee(&Item { weapon: 0x34C06751, ..i }));
+        }
+    }
+
+    #[test]
+    fn r33_unknown_props_and_existing_native_routes_unchanged() {
+        let variants = [
+            (0, 0x8119F208, false, 2, CloseRange::ObservedThrowable),
+            (0x7834603F, 0x4E569F4C, false, 2, CloseRange::ObservedThrowable),
+            (0, 0x54B15580, true, 6, CloseRange::Other),
+            (0, 0x8852F2F6, true, 6, CloseRange::Other),
+            (0xA17B7528, DUAL_USE_KNIFE, true, 2, CloseRange::ThrowableMelee),
+            (0x29E48687, OBSERVED_BAT, false, 2, CloseRange::Melee),
+            (0, DEDICATED_GRENADE, true, 6, CloseRange::DedicatedThrowable),
+            (0, 0x32E2EB0A, true, 6, CloseRange::Other),
+        ];
+        for (catalog, weapon, firearm, key, expected) in variants {
+            let mut i = item(0, weapon);
+            i.catalog = catalog;
+            i.firearm = firearm;
+            i.slots = [0, 1, 0, 0, 0, 0];
+            i.nslots = 2;
+            i.key = classify(&i);
+            assert_eq!(i.key, key);
+            assert!(!r33_catalog_melee(&i));
+            let mut s = Slots::new();
+            s.replace(alloc::vec![i]);
+            assert_eq!(s.close_range(i.guid), expected);
+        }
+    }
+
+    #[test]
+    fn r34_native_category_distinguishes_melee_from_firearms_and_props() {
+        // 11 observed weapon-info families cover all 34 catalog entries.
+        for w in [0x5a1f4c6e, 0x13619090, 0xf7877dcc, 0x7155cd2c,
+            0x8119f208, 0xba5151e7, 0xca3f238f, 0x54b15580,
+            0x516b507a, 0x3d928a93, 0x8852f2f6] {
+            let mut i = item(0, w);
+            i.weapon_category = 1;
+            i.firearm = matches!(w, 0x7155cd2c | 0x54b15580 | 0x8852f2f6);
+            i.key = classify(&i);
+            assert_eq!(i.key, 2);
+            let mut slots = Slots::new();
+            slots.replace(alloc::vec![i]);
+            let expected = if w == DUAL_USE_KNIFE { CloseRange::ThrowableMelee } else { CloseRange::Melee };
+            assert_eq!(slots.close_range(i.guid), expected);
+            assert!(!native_carried_route(expected, true));
+            // A native category alone never widens the explicit release allowlist.
+            assert!(!slots.r34_catalog_release(i.guid));
+        }
+        for (w, category) in [(0x4e569f4c, 0), (DEDICATED_GRENADE, 0),
+            (0x5952603e, 2), (0x0b8dbec8, 3)] {
+            let mut i = item(0, w);
+            i.weapon_category = category;
+            assert!(!r34_native_melee(&i));
+        }
+    }
+
+    #[test]
+    fn r34_release_trial_requires_exact_pair_and_native_melee() {
+        for (catalog, weapon, firearm) in [
+            (0xf59f9d17, 0x8119f208, false),
+            (0xc64cc482, 0x8119f208, false),
+            (0xbb98e9a9, 0x54b15580, true),
+            (0x3def9f33, 0x8852f2f6, true),
+        ] {
+            let mut i = item(2, weapon);
+            i.catalog = catalog;
+            i.weapon_category = 1;
+            i.firearm = firearm;
+            let mut slots = Slots::new();
+            slots.replace(alloc::vec![i]);
+            assert!(slots.r34_catalog_release(i.guid));
+            for bad in [Item { weapon_category: 0, ..i }, Item { catalog: 0, ..i },
+                Item { ammo: 1, ..i }, Item { firearm: !firearm, ..i }] {
+                slots.replace(alloc::vec![bad]);
+                assert!(!slots.r34_catalog_release(bad.guid));
+            }
+        }
+    }
+
+    #[test]
+    fn r35_preserves_baseline3_ini_bindings() {
+        let baseline = include_str!("../../../config/truekeys-custom-v1.5-candidate-r34.ini");
+        let candidate = include_str!("../../../config/truekeys-custom-v1.5-candidate-r35.ini");
+        assert_eq!(baseline.split_once('\n').unwrap().1, candidate.split_once('\n').unwrap().1);
+    }
+
+    #[test]
+    fn r34_preserves_r33_ini_bindings() {
+        let r33 = include_str!("../../../config/truekeys-custom-v1.5-candidate-r33.ini");
+        let r34 = include_str!("../../../config/truekeys-custom-v1.5-candidate-r34.ini");
+        assert_eq!(r33.split_once('\n').unwrap().1, r34.split_once('\n').unwrap().1);
+    }
+
+    #[test]
+    fn r33_preserves_all_r32_ini_bindings() {
+        let r32 = include_str!("../../../config/truekeys-custom-v1.5-candidate-r32.ini");
+        let r33 = include_str!("../../../config/truekeys-custom-v1.5-candidate-r33.ini");
+        assert_eq!(r32.split_once('\n').unwrap().1, r33.split_once('\n').unwrap().1);
+    }
+
+    #[test]
+    fn r13_bullet_metadata_excludes_empty_knife_and_throwables() {
+        assert!(bullet_metadata(0x5952603e, 2));
+        assert!(!bullet_metadata(0, 2));
+        assert!(!bullet_metadata(DUAL_USE_KNIFE, 2));
+        assert!(!bullet_metadata(OBSERVED_AIM_THROW[0], 2));
+        assert!(!bullet_metadata(0x5952603e, 3));
+    }
+
+    #[test]
+    fn r8_carried_aim_requires_positive_evidence_and_resets() {
+        let mut carry = CarriedAim::default();
+        assert!(!carry.step(true, false, false));
+        assert!(carry.step(true, true, false));
+        assert!(carry.step(true, false, false)); // NPC prompt replaces item prompt
+        assert!(carry.step(true, false, true)); // attack or cancel held
+        assert!(carry.step(true, false, true));
+        assert!(!carry.step(true, false, false)); // consumed
+        assert!(!carry.step(true, false, true)); // do not steal ordinary melee
+        assert!(carry.step(true, true, false));
+        assert!(!carry.step(false, true, false)); // menu, changed hand, aim ended
+        assert!(!carry.step(true, false, false));
     }
 
     #[test]
@@ -595,6 +1315,170 @@ mod tests {
         loadout.0[5] = Some(rifle.guid);
         s.replace(selectable(&loadout));
         assert_eq!(s.pick(5), Some(Some(rifle)));
+    }
+
+    #[test]
+    fn r4_confirmed_combat_excludes_unknown_knife_gun_and_stale_hand() {
+        assert!(CloseRange::Other.confirmed_combat(Some(true)));
+        assert!(CloseRange::Melee.confirmed_combat(Some(false)));
+        for hand in [CloseRange::Other, CloseRange::ThrowableMelee] {
+            assert!(!hand.confirmed_combat(Some(false)));
+        }
+        for classification in [CloseRange::Other, CloseRange::Melee, CloseRange::ThrowableMelee] {
+            assert!(!classification.confirmed_combat(None));
+        }
+    }
+
+    #[test]
+    fn r5_observed_throwables_keep_unaimed_melee_and_native_aim_attack() {
+        use crate::config::{Config, What, key_code};
+        let (cfg, notes) = Config::parse(include_str!("../../../config/truekeys-custom-v1.5-candidate-r5.ini"));
+        assert!(notes.is_empty(), "{notes:?}");
+        let m1 = key_code("Mouse1").unwrap();
+        let m2 = key_code("Mouse2").unwrap();
+        let v = key_code("V").unwrap();
+        let f23 = key_code("F23").unwrap();
+        let f12 = key_code("F12").unwrap();
+
+        for hash in OBSERVED_AIM_THROW {
+            let mut object = item(0, hash);
+            object.slots = [0, 1, 0, 0, 0, 0];
+            object.nslots = 2;
+            object.key = classify(&object);
+            assert_eq!(object.key, 2);
+            let mut s = Slots::new();
+            s.replace(alloc::vec![object]);
+            let range = s.close_range(object.guid);
+            assert_eq!(range, CloseRange::ObservedThrowable);
+            // Preserve all R4 unaimed routing, including independent V grapple.
+            assert!(range.melee_layer(false, false) && range.exclusive(false));
+            assert!(range.confirmed_combat(Some(false)));
+            let on = alloc::vec![alloc::string::String::from("melee"), alloc::string::String::from("melee_combat")];
+            let chain = cfg.with_layer(cfg.with_layer(cfg.chain("foot", false), "melee"), "melee_combat");
+            let (chain, _) = cfg.with_combat_held_layers(chain, &on, &[], true);
+            assert!(matches!(cfg.lookup(&chain, m1).unwrap()[0].what, What::Key(k) if k == f23));
+            assert!(cfg.lookup(&chain, v).unwrap().iter().any(|t| matches!(t.what, What::Key(k) if k == f12)));
+            // While aiming, the melee layer and combat opt-in are both disabled,
+            // so existing aim_throw owns LMB without F23 or exclusive suppression.
+            let melee = range.melee_layer(false, true);
+            let combat = melee && range.confirmed_combat(Some(false));
+            assert!(!melee && !combat && !range.exclusive(true));
+            let (chain, layers) = cfg.with_combat_held_layers(cfg.chain("foot", true), &[], &[m2], combat);
+            assert!(layers.iter().any(|n| n == "aim_throw"));
+            let targets = cfg.lookup(&chain, m1).unwrap();
+            assert_eq!(targets.len(), 1);
+            assert!(matches!(targets[0].what, What::Key(k) if k == m1));
+            assert!(!range.confirmed_combat(None));
+        }
+    }
+
+    #[test]
+    fn r6_throw_isolation_requires_a_live_known_throwable() {
+        for range in [CloseRange::ObservedThrowable, CloseRange::ThrowableMelee] {
+            assert!(range.targeted_throw(true));
+            assert!(!range.targeted_throw(false));
+        }
+        for range in [CloseRange::Other, CloseRange::Melee] {
+            assert!(!range.targeted_throw(true));
+            assert!(!range.targeted_throw(false));
+        }
+    }
+
+    #[test]
+    fn r6_melee_exclusive_only_expands_confirmed_combat() {
+        let empty = CloseRange::Other;
+        // R5 unaimed empty-hand clicks were additive. R6 is exclusive.
+        assert!(!empty.exclusive_melee(false, true, false));
+        assert!(empty.exclusive_melee(false, true, true));
+        // R4 locked-on melee remains exclusive even in older candidates.
+        assert!(empty.exclusive_melee(true, true, false));
+        assert!(empty.exclusive_melee(true, true, true));
+        // A failed hand read, unknown object or guarded non-combat scenario
+        // keeps the legacy additive empty-hand route.
+        for aim in [false, true] {
+            assert!(!empty.exclusive_melee(aim, false, true));
+        }
+        // Known melee weapons retain R5 exclusive unaimed behavior.
+        assert!(CloseRange::Melee.exclusive_melee(false, false, true));
+    }
+
+    #[test]
+    fn r5_exception_is_not_a_blanket_slot_two_reclassification() {
+        let ordinary = item(2, 0x5a1f4c6e);
+        let mut same_hash_firearm = item(2, OBSERVED_AIM_THROW[0]);
+        same_hash_firearm.firearm = true;
+        let mut same_hash_nonmelee = item(4, OBSERVED_AIM_THROW[1]);
+        same_hash_nonmelee.ammo = 1;
+        let mut s = Slots::new();
+        s.replace(alloc::vec![ordinary, same_hash_firearm, same_hash_nonmelee]);
+        assert_eq!(s.close_range(ordinary.guid), CloseRange::Melee);
+        assert!(s.close_range(ordinary.guid).melee_layer(false, true));
+        assert_eq!(s.close_range(same_hash_firearm.guid), CloseRange::Other);
+        assert_eq!(s.close_range(same_hash_nonmelee.guid), CloseRange::Other);
+        assert!(CloseRange::Other.confirmed_combat(Some(true)));
+    }
+
+    #[test]
+    fn close_range_knife_and_standard_melee_preserve_aimed_throw_and_gun_input() {
+        let mut knife = item(0, DUAL_USE_KNIFE);
+        knife.firearm = true;
+        knife.slots = [0, 1, 0, 0, 0, 0];
+        knife.nslots = 2;
+        knife.key = classify(&knife);
+        assert_eq!(knife.key, 2);
+        let mut bat = item(0, 0x5a1f4c6e);
+        bat.slots = [0, 1, 0, 0, 0, 0];
+        bat.nslots = 2;
+        bat.key = classify(&bat);
+        assert_eq!(bat.key, 2);
+        let mut firearm = item(0, 0x32e2eb0a);
+        firearm.firearm = true;
+        firearm.slots = [0, 1, 2, 3, 0, 0];
+        firearm.nslots = 4;
+        firearm.key = classify(&firearm);
+        let gadget = item(4, FLASHLIGHT);
+
+        let mut s = Slots::new();
+        s.replace(alloc::vec![knife, bat, firearm, gadget]);
+        let k = s.close_range(knife.guid);
+        assert_eq!(k, CloseRange::ThrowableMelee);
+        assert!(k.melee_layer(true, false) && k.exclusive(false));
+        assert!(!k.melee_layer(true, true) && !k.exclusive(true));
+        // Keep the intended behavior even if a future game build reports a different fire type.
+        assert!(!k.melee_layer(false, true));
+        let b = s.close_range(bat.guid);
+        assert_eq!(b, CloseRange::Melee);
+        assert!(s.observed_bat(bat.guid));
+        assert!(!s.observed_bat(knife.guid));
+        assert!(b.melee_layer(false, false) && b.exclusive(false));
+        assert!(b.melee_layer(false, true) && !b.exclusive(true));
+        let f = s.close_range(firearm.guid);
+        assert_eq!(f, CloseRange::Other);
+        assert!(!f.melee_layer(true, false) && !f.melee_layer(true, true));
+        assert!(!f.exclusive(false));
+        let g = s.close_range(gadget.guid);
+        assert_eq!(g, CloseRange::Other);
+        assert!(g.melee_layer(false, false) && !g.exclusive(false));
+        assert_eq!(s.close_range((999, 999)), CloseRange::Other);
+    }
+
+    #[test]
+    fn r28_confirmed_grenade_never_enters_melee_or_precision_throw() {
+        let mut grenade = item(2, DEDICATED_GRENADE);
+        grenade.slots = [0, 1, 0, 0, 0, 0];
+        grenade.nslots = 2;
+        grenade.key = classify(&grenade);
+        assert_eq!(grenade.key, 6);
+        let mut s = Slots::new();
+        s.replace(alloc::vec![grenade]);
+        let class = s.close_range(grenade.guid);
+        assert_eq!(class, CloseRange::DedicatedThrowable);
+        assert!(!class.confirmed_combat(Some(false)));
+        assert!(!class.targeted_throw(true));
+        for aim in [false, true] {
+            assert!(!class.melee_layer(false, aim));
+            assert!(!class.exclusive_melee(aim, false, true));
+        }
     }
 
     #[test]

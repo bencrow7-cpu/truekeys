@@ -32,3 +32,14 @@ The numpad keycaps (`Num0`–`Num9`, `NumAdd`, `NumSub`, `NumMul`, `NumDiv`, `Nu
 stick pictures in `assets/keycaps/sticks/` (built from the keycaps above) are part of this
 project (GPL v3.0). The numpad labels are set in Noto Sans (SIL Open Font License 1.1); the font itself
 is not included.
+
+## R41 layered editor corrections
+
+Adapted from GIGIGIGIbaby's TrueKeys draft pull request #258, head
+2d25e045bda2ac4a370930991ab80876d7d90cfa,
+https://github.com/FiveNine/truekeys/pull/258 (GPL-3.0).
+The editor's original ClearW0lf attribution remains above.
+
+
+## Manual overlay handoff
+Adapted from Vausito, FiveNine/truekeys PR #240 (GPL-3.0), head 47f49ba9a7f35fe10d3343a6f515a174b53e9adb: https://github.com/FiveNine/truekeys/pull/240 . RC2 adds configurable physical-key polling, release gating and candidate-specific alias migration.

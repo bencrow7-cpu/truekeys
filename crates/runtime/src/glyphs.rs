@@ -299,7 +299,10 @@ unsafe extern "system" fn icon_list(a: usize, list: *mut u32, c: usize, d: usize
                 for idx in 0..n {
                     let id = list.add(idx).read();
                     saved[idx] = id;
-                    let to = st.map.iter().find(|(from, _)| *from == id).map_or_else(|| kbm_icon(id), |&(_, to)| to);
+                    let to = icons::context_button_key(&st.cfg, st.state, truekeys_controls::runtime::layer_on("context_attack"), id)
+                        .and_then(|key| st.keycaps.iter().position(|&k| k == key))
+                        .map(|i| icons::KEYCAP_BASE + i as u32)
+                        .unwrap_or_else(|| st.map.iter().find(|(from, _)| *from == id).map_or_else(|| kbm_icon(id), |&(_, to)| to));
                     shown[idx] = to;
                     list.add(idx).write(to);
                 }
@@ -679,9 +682,15 @@ unsafe fn icon_resolve_keys(this: usize, token: *const u8, list: *mut u32) -> u8
     if icons::is_script_trigger(&action) {
         truekeys_controls::runtime::note_trigger_hint();
     }
+    // The prompt builder may run before the first widget update. Do not
+    // count a size query from icon_source_keys or an unrelated gauge.
     let count_at = list.cast::<u8>().add(0x18).cast::<u32>();
     let kind_at = list.cast::<u8>().add(0x1C).cast::<u32>();
     let count = (count_at.read() as usize).min(6);
+    if truekeys_controls::runtime::watch_interactions() {
+        let ring = count > 1 && (1..count).all(|i| list.add(i).read() == list.read());
+        truekeys_controls::runtime::note_interaction_icons(&text, ring);
+    }
     let cap = {
         let Some(mut guard) = STATE.try_lock() else { return r };
         let Some(st) = guard.as_mut() else { return r };
@@ -742,6 +751,10 @@ unsafe extern "system" fn button_icon(input: u32, a: u8, b: u8) -> i32 {
     let Some(st) = guard.as_ref() else { return id };
     if st.url.is_none() {
         return id;
+    }
+    if let Some(index) = icons::context_button_key(&st.cfg, st.state, truekeys_controls::runtime::layer_on("context_attack"), id as u32)
+        .and_then(|key| st.keycaps.iter().position(|&k| k == key)) {
+        return (icons::KEYCAP_BASE + index as u32) as i32;
     }
     let Some(&(_, mut to)) = st.map.iter().find(|(from, _)| *from == id as u32) else { return kbm_icon(id as u32) as i32 };
     let state = st.state;
@@ -1043,6 +1056,10 @@ fn refresh_confirmation_hint(widget: usize, token: &str, fingerprint: u64, now: 
     true
 }
 
+fn visible_hint(flags: u32, visible: u8, icons: i32) -> bool {
+    visible == 1 && flags & 0x400 == 0 && icons > 0
+}
+
 unsafe extern "system" fn hint_pre_update(w: usize, b: usize) -> u64 {
     let base = game_base();
     let orig: unsafe extern "system" fn(usize, usize) -> u64 = core::mem::transmute(base + HINT_PRE_UPDATE as usize);
@@ -1053,6 +1070,24 @@ unsafe extern "system" fn hint_pre_update(w: usize, b: usize) -> u64 {
     // Widget: token C string at +0x160, flags +0x14C, icon count +0x1C8.
     let flags = (w as *const u8).add(0x14C).cast::<u32>().read_unaligned();
     let count = (w as *const u8).add(0x1C8).cast::<i32>().read_unaligned();
+    // At this call site the widget may still have zero icons. Remember
+    // candidates now, then validate the finished widget at input time.
+    let visibility = (w as *const u8).add(0x148).cast::<u32>().read_unaligned();
+    let enabled = (w as *const u8).add(0x155).read();
+    let token = (w as *const u8).add(0x160).cast::<usize>().read_unaligned();
+    if token >= 0x10000 {
+        let mut bytes = [0; 48];
+        if truekeys_host::os::read_memory(token, &mut bytes) {
+            let end = bytes.iter().position(|&b| b == 0).unwrap_or(bytes.len());
+            if let Ok(text) = core::str::from_utf8(&bytes[..end]) {
+                let vtable = (w as *const usize).read_unaligned();
+                truekeys_controls::runtime::remember_interaction_widget(w, vtable, text);
+                if visible_hint(visibility, enabled, count) && truekeys_controls::runtime::watch_interactions() {
+                    truekeys_controls::runtime::note_interaction_hint(text);
+                }
+            }
+        }
+    }
     let now = win::now_ms();
     let last = CONFIRM_HINTS_LAST_ACTIVE.load(Ordering::Relaxed);
     let atm = truekeys_controls::runtime::atm_hints();
@@ -1107,6 +1142,15 @@ unsafe extern "system" fn hint_pre_update(w: usize, b: usize) -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_populated_visible_hint_refreshes_the_click_context() {
+        assert!(visible_hint(0, 1, 1));
+        assert!(!visible_hint(0x400, 1, 1));
+        assert!(!visible_hint(0, 0, 1));
+        assert!(!visible_hint(0, 1, 0));
+        assert!(!visible_hint(0, 1, -1));
+    }
 
     #[test]
     fn the_snap_guns_actions_by_hash() {

@@ -1,0 +1,108 @@
+name: Trukey R40 shared Windows installer
+on:
+  push:
+    branches: ['trukey-shared-r40']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      - name: Test installers and patcher
+        run: |
+          python -m unittest discover -s tools -p test_lmb_r40_shared.py
+          if ($LASTEXITCODE -ne 0) { throw 'R40 migration tests failed' }
+          python -m unittest discover -s tools -p test_lmb_r39_shared.py
+          if ($LASTEXITCODE -ne 0) { throw 'R39 migration regression tests failed' }
+          python -m unittest discover -s tools -p test_lmb_r38_shared.py
+          if ($LASTEXITCODE -ne 0) { throw 'R38 migration regression tests failed' }
+          python -m unittest discover -s tools -p test_lmb_r37_install.py
+          if ($LASTEXITCODE -ne 0) { throw 'LMB installer tests failed' }
+          python -m unittest discover -s tools -p test_lmb_preflight.py
+          if ($LASTEXITCODE -ne 0) { throw 'Profile tests failed' }
+          python -m unittest discover -s patcher
+          if ($LASTEXITCODE -ne 0) { throw 'Patcher tests failed' }
+      - name: Install build dependencies
+        run: |
+          python -m pip install --only-binary=:all: Pillow==11.3.0 pyinstaller==6.16.0
+      - name: Test and compile shared runtime
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          cargo test --target x86_64-pc-windows-msvc -p truekeys-controls -p truekeys-runtime
+          if ($LASTEXITCODE -ne 0) { throw 'Runtime tests failed' }
+          cargo build --release -p truekeys-runtime --features standin --target-dir target/standin
+          if ($LASTEXITCODE -ne 0) { throw 'VODKA build failed' }
+          python tools/build_icon_library.py
+          if ($LASTEXITCODE -ne 0) { throw 'Icon build failed' }
+      - name: Generate shared R40 config and compile unified UI
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $env:TRUKEY_CANDIDATE = 'r40'
+          python -c "from pathlib import Path; p=Path('config/truekeys-custom-v1.5-candidate-r35.ini'); raw=p.read_bytes(); e=raw.index(b'\n'); body=raw[e:]; Path('config/truekeys.ini').write_bytes(b'# Trukey v1.5 Candidate R40: installer input ownership and migration; R35 mapping body preserved.'+(b'\r' if raw[e-1:e]==b'\r' else b'')+body); assert Path('config/truekeys.ini').read_bytes().split(b'\n',1)[1]==raw.split(b'\n',1)[1]"
+          if ($LASTEXITCODE -ne 0) { throw 'Shared config generation failed' }
+          Push-Location installer
+          try {
+            $env:CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER = 'link.exe'
+            cargo test --target x86_64-pc-windows-msvc candidate_install_replaces_previous_ini_without_merging
+            if ($LASTEXITCODE -ne 0) { throw 'Installer tests failed' }
+            cargo build --release --target x86_64-pc-windows-msvc
+            if ($LASTEXITCODE -ne 0) { throw 'Installer build failed' }
+          } finally { Pop-Location; Remove-Item Env:CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER -ErrorAction SilentlyContinue }
+          New-Item -ItemType Directory unified-package -Force | Out-Null
+          Copy-Item target/standin/x86_64-pc-windows-msvc/release/truekeys_runtime.dll unified-package/truekeys.dll
+          Copy-Item installer/target/x86_64-pc-windows-msvc/release/truekeys.exe unified-package/
+          Copy-Item config/truekeys.ini,out/input_icons_truekeys.gfx unified-package/
+          python -m PyInstaller --noconfirm --clean --onefile --console --name lmb-helper --distpath unified-package tools/lmb_r40_shared.py
+          if ($LASTEXITCODE -ne 0) { throw 'Bundled LMB helper build failed' }
+          Copy-Item LICENSE unified-package/LICENSE.txt
+          Copy-Item THIRD-PARTY.md unified-package/THIRD-PARTY.txt
+          Copy-Item docs/R40-SHARED.md unified-package/
+          @("Commit: $env:GITHUB_SHA", "Run: $env:GITHUB_RUN_ID", "Gameplay: unverified", "INI: R40 header, R35 mapping body unchanged") | Set-Content unified-package/BUILD-PROVENANCE.txt
+      - name: Verify shared package and frozen helper
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ((Get-FileHash unified-package/truekeys.ini).Hash -ne (Get-FileHash config/truekeys.ini).Hash) { throw 'Mapping mismatch' }
+          if (@(Get-ChildItem unified-package -Filter '*.ini').Count -ne 1) { throw 'Expected one shared INI' }
+          foreach ($f in @('truekeys.exe','truekeys.dll','lmb-helper.exe','truekeys.ini','input_icons_truekeys.gfx')) {
+            if (!(Test-Path "unified-package/$f" -PathType Leaf) -or (Get-Item "unified-package/$f").Length -eq 0) { throw "Missing $f" }
+          }
+          Get-ChildItem unified-package -File | Get-FileHash -Algorithm SHA256 | ForEach-Object { "$($_.Hash)  $(Split-Path $_.Path -Leaf)" } | Set-Content unified-package/SHA256SUMS.txt
+          # Exercise the actual frozen helper against a disposable modern layout.
+          New-Item -ItemType Directory fixture-lmb,fixture-game -Force | Out-Null
+          New-Item -ItemType File fixture-lmb/larp-launcher.exe -Force | Out-Null
+          '[graphics]' | Set-Content fixture-lmb/lmb.toml
+          $before = (Get-FileHash fixture-lmb/lmb.toml).Hash
+          $fixture = (Resolve-Path fixture-lmb).Path
+          $game = (Resolve-Path fixture-game).Path
+          .\unified-package\lmb-helper.exe $game --game-only
+          if ($LASTEXITCODE -ne 0) { throw 'VODKA-only preflight failed' }
+          $PSNativeCommandUseErrorActionPreference = $false
+          New-Item -ItemType File fixture-game/native_input.dll -Force | Out-Null
+          .\unified-package\lmb-helper.exe $game --game-only
+          if ($LASTEXITCODE -eq 0) { throw 'JF conflict not detected' }
+          Remove-Item fixture-game/native_input.dll
+          .\unified-package\lmb-helper.exe $fixture $game
+          if ($LASTEXITCODE -ne 0 -or (Test-Path fixture-lmb/mods)) { throw 'Frozen helper dry run failed' }
+          .\unified-package\lmb-helper.exe $fixture $game --install
+          if ($LASTEXITCODE -ne 0 -or !(Test-Path fixture-lmb/trukey-r40-runner-backup/receipt.json) -or (Test-Path fixture-lmb/mods/trukey_lmb_r37.dll)) { throw 'Frozen helper install failed' }
+          .\unified-package\lmb-helper.exe $fixture $game --restore
+          if ($LASTEXITCODE -ne 0 -or (Test-Path fixture-lmb/mods/trukey_lmb_r37.dll) -or (Get-FileHash fixture-lmb/lmb.toml).Hash -ne $before) { throw 'Frozen helper uninstall failed' }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: trukey-r40-shared-windows-x64
+          path: unified-package/
+          if-no-files-found: error
+          retention-days: 30
+

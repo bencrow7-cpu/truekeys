@@ -11,6 +11,8 @@ name = "truekeys_runtime"
 crate-type = ["cdylib"]
 
 [features]
+# Explicitly opt in for the production Windows package; diagnostic candidates stay unchanged.
+production = ["truekeys-host/production", "truekeys-controls/production"]
 # Build the runtime as a stand-in for the game's FidelityFX loader DLL (`amd_fidelityfx_loader_xbox.dll`):
 # the host maps it like the game's other DLLs, its DllMain starts truekeys on the unmodified game
 # exe, and its exports go on to the original (renamed `amd_fidelityfx_loader_xbox_original.dll`).
@@ -18,6 +20,8 @@ standin = []
 # The same for PengVIn, a native Linux host that serves the FidelityFX loader itself: a stand-in for
 # `vcruntime140_1.dll` (original renamed `vcruntime140_1_original.dll`). Elsewhere it only forwards.
 pengvin = []
+# Native Windows LMB mod loader entry, no FidelityFX forwarding.
+lmb = ["truekeys-controls/lmb"]
 # Test builds only: every hook through a jump stub (truekeys-host force-stubs).
 force-stubs = ["truekeys-host/force-stubs"]
 

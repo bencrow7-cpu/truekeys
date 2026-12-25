@@ -10,6 +10,7 @@ fn main() {
     println!("cargo:rustc-cdylib-link-arg=/DYNAMICBASE");
     let on = |feature: &str| std::env::var_os(format!("CARGO_FEATURE_{feature}")).is_some();
     // The original DLL's exports, each a jump to the original (standin.rs).
+    assert!(!on("LMB") || (!on("STANDIN") && !on("PENGVIN")), "LMB must be built separately");
     let exports: &[(&str, &str)] = match (on("STANDIN"), on("PENGVIN")) {
         (true, true) => panic!("one stand-in per build: standin or pengvin"),
         (true, false) => &[
@@ -26,7 +27,9 @@ fn main() {
         ],
         (false, false) => &[],
     };
-    if !exports.is_empty() {
+    if on("LMB") {
+        println!("cargo:rustc-cdylib-link-arg=/ENTRY:truekeys_lmb_main");
+    } else if !exports.is_empty() {
         println!("cargo:rustc-cdylib-link-arg=/ENTRY:truekeys_dll_main");
         for (export, internal) in exports {
             println!("cargo:rustc-cdylib-link-arg=/EXPORT:{export}={internal}");

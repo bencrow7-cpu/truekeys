@@ -75,7 +75,52 @@ pub struct Status {
     pub files: Vec<PathBuf>,
 }
 
+/// On-disk installation evidence, independent of the live runtime heartbeat.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DiskInstallState {
+    Unsupported, NotInstalled, UnknownLoader, MissingOriginal,
+    MissingBindings, MissingIcons, Older, Current,
+}
+impl DiskInstallState {
+    pub fn current(self) -> bool { self == Self::Current }
+    pub fn message(self) -> &'static str {
+        match self {
+            Self::Unsupported => "No supported game found.",
+            Self::NotInstalled => "Supported game found; TrueKeYs Swingers Edition is not installed.",
+            Self::UnknownLoader => "Unknown loader; existing file left alone.",
+            Self::MissingOriginal => "Original loader missing or unverified; restore game files first.",
+            Self::MissingBindings => "TrueKeYs Swingers Edition loader found, but bindings are missing, empty or unreadable.",
+            Self::MissingIcons => "TrueKeYs Swingers Edition loader found, but the icon library is missing or empty.",
+            Self::Older => "Older TrueKeYs Swingers Edition installation detected on disk; update available.",
+            Self::Current => "Current TrueKeYs Swingers Edition loader and required files detected on disk. No game launch required.",
+        }
+    }
+}
 impl Status {
+    /// Uses the existing hash-checked loader and backup evidence. The INI may have
+    /// user edits: require readable nonempty bindings, not an exact default INI.
+    /// The live status/log files are deliberately not consulted.
+    pub fn disk_installation(&self, dir: &Path) -> DiskInstallState {
+        use DiskInstallState::*;
+        if self.game.is_none() { return Unsupported; }
+        match self.loader {
+            Loader::Unknown => UnknownLoader,
+            Loader::Original => NotInstalled,
+            Loader::Missing if self.original_kept => NotInstalled,
+            Loader::Missing => MissingOriginal,
+            Loader::Truekeys { current } => {
+                if !self.original_kept { return MissingOriginal; }
+                if !fs::read_to_string(dir.join(INI)).is_ok_and(|s| !s.trim().is_empty()) {
+                    return MissingBindings;
+                }
+                if !fs::metadata(dir.join(LIBRARY)).is_ok_and(|m| m.is_file() && m.len() > 0) {
+                    return MissingIcons;
+                }
+                if current { Current } else { Older }
+            }
+        }
+    }
+
     pub fn installed(&self) -> bool {
         matches!(self.loader, Loader::Truekeys { .. })
     }
@@ -190,6 +235,22 @@ fn backup_name(path: &Path) -> PathBuf {
         .expect("some n is free")
 }
 
+/// Candidate installations are exact replacements. Retain the old user file
+/// locally as a backup, never as a merged active candidate.
+fn install_candidate_ini(path: &Path, expected: &str) -> std::io::Result<Option<PathBuf>> {
+    let backup = if path.is_file() {
+        if fs::read(path)? == expected.as_bytes() { return Ok(None); }
+        let backup = backup_name(path);
+        fs::copy(path, &backup)?;
+        Some(backup)
+    } else { None };
+    write_file(path, expected.as_bytes())?;
+    if fs::read(path)? != expected.as_bytes() {
+        return Err(std::io::Error::other("candidate INI differs from packaged default"));
+    }
+    Ok(backup)
+}
+
 /// Puts the stand-in for PengVIn in, and switches PengVIn's own keyboard mode off.
 #[cfg(not(windows))]
 fn install_pengvin(dir: &Path, st: &Status, config: Option<&Path>, log: &mut Vec<String>) -> Result<(), String> {
@@ -285,7 +346,13 @@ pub fn install(dir: &Path, on_pengvin: Option<bool>, on_vodka: Option<bool>, con
     write_file(&dir.join(LIBRARY), payload::LIBRARY).map_err(|e| err("writing the icon library", e))?;
     log.push(format!("wrote the key icons ({LIBRARY})"));
     let ini_path = dir.join(INI);
-    if !ini_path.is_file() {
+    if payload::CANDIDATE_BUILD {
+        let backup = install_candidate_ini(&ini_path, payload::INI).map_err(|e| err("installing exact candidate INI", e))?;
+        log.push(format!("installed and verified exact candidate bindings ({INI})"));
+        if let Some(backup) = backup {
+            log.push(format!("previous bindings backed up to {}", file_name(&backup)));
+        }
+    } else if !ini_path.is_file() {
         write_file(&ini_path, payload::INI.as_bytes()).map_err(|e| err("writing truekeys.ini", e))?;
         log.push(format!("wrote the default bindings ({INI})"));
     } else {
@@ -316,7 +383,7 @@ pub fn install(dir: &Path, on_pengvin: Option<bool>, on_vodka: Option<bool>, con
         ));
     }
     // VODKA: after the bindings file is there and upgraded (the option is one of its lines).
-    let vodka_on = on_vodka.unwrap_or(st.vodka);
+    let vodka_on = on_vodka.unwrap_or(if payload::CANDIDATE_BUILD { vodka::ini_on(payload::INI) } else { st.vodka });
     if vodka_on || st.vodka {
         let user = fs::read_to_string(&ini_path).map_err(|e| err("reading truekeys.ini", e))?;
         let set = vodka::set_ini(&user, vodka_on);
@@ -414,6 +481,48 @@ mod tests {
         assert!(dll.windows(MARK.len()).any(|w| w == MARK));
         let built = concat!(env!("CARGO_MANIFEST_DIR"), "/../target/standin/x86_64-pc-windows-msvc/release/truekeys_runtime.dll");
         assert_eq!(dll, fs::read(built).unwrap().as_slice());
+    }
+
+    #[test]
+    fn candidate_install_replaces_previous_ini_without_merging() {
+        let d = folder("candidate-ini");
+        let path = d.join(INI);
+        let earlier = "# previous candidate\n[foot]\nV = JUMP\n";
+        let next = "# current candidate\n[foot]\nV = key:Mouse1\n";
+        fs::write(&path, earlier).unwrap();
+        let backup = install_candidate_ini(&path, next).unwrap().unwrap();
+        assert_eq!(fs::read_to_string(backup).unwrap(), earlier);
+        assert_eq!(fs::read_to_string(&path).unwrap(), next);
+        assert!(install_candidate_ini(&path, next).unwrap().is_none());
+        fs::remove_dir_all(d).unwrap();
+    }
+
+    #[test]
+    fn rc3_disk_recognition_does_not_need_runtime_heartbeat() {
+        use DiskInstallState::*;
+        let d = folder("rc3-disk-state");
+        let mut st = Status { game: Some(d.join("verified.exe")), loader: Loader::Truekeys { current: true },
+            original_kept: true, runtime: Loader::Missing, runtime_kept: false,
+            patched_copies: vec![], vodka: true, files: vec![] };
+        assert_eq!(st.disk_installation(&d), MissingBindings);
+        fs::write(d.join(INI), "[options]\noverlay_key = F4\n").unwrap();
+        assert_eq!(st.disk_installation(&d), MissingIcons);
+        fs::write(d.join(LIBRARY), b"icons").unwrap();
+        assert_eq!(st.disk_installation(&d), Current);
+        assert!(!d.join("truekeys-status.txt").exists());
+        fs::write(d.join("truekeys-status.txt"), "loads 1\n").unwrap();
+        assert_eq!(st.disk_installation(&d), Current);
+        st.loader = Loader::Truekeys { current: false };
+        assert_eq!(st.disk_installation(&d), Older);
+        st.original_kept = false;
+        assert_eq!(st.disk_installation(&d), MissingOriginal);
+        st.loader = Loader::Unknown;
+        assert_eq!(st.disk_installation(&d), UnknownLoader);
+        st.loader = Loader::Original;
+        assert_eq!(st.disk_installation(&d), NotInstalled);
+        st.game = None;
+        assert_eq!(st.disk_installation(&d), Unsupported);
+        fs::remove_dir_all(d).unwrap();
     }
 
     #[test]

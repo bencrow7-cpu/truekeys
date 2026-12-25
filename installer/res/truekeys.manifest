@@ -2,7 +2,7 @@
 <assembly xmlns="urn:schemas-microsoft-com:asm.v1"
 manifestVersion="1.0">
 <assemblyIdentity type="win32" name="FiveNine.truekeys" version="@VER4@" processorArchitecture="amd64"/>
-<description>truekeys: installer and bindings editor for the keyboard and mouse controls plug-in</description>
+<description>TrueKeYs Swingers Edition installer and bindings editor</description>
 <trustInfo xmlns="urn:schemas-microsoft-com:asm.v3">
 <security>
 <requestedPrivileges>

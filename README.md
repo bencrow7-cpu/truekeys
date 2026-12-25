@@ -1,3 +1,26 @@
+# TrueKeYs Swingers Edition
+
+![Approved neon logo](installer/res/logo/swinger-edition.png)
+
+**Current approved stable development baseline: Baseline 11 — RC7 (R48).**  
+Windows x64 · VODKA, Larpmorebetter (LMB), and Both runners.
+
+- [Frozen Baseline 11 source](https://github.com/bencrow7-cpu/truekeys/tree/trukey-baseline-11) — commit `11d30378e6b80e31782ec754ff133c2f627b27d4`
+- [Precompiled Windows x64 package](https://github.com/bencrow7-cpu/truekeys/actions/runs/51755799778/artifacts/17835784184) — GitHub Actions artifact, available until its retention expires (January 24, 2027).
+- [Baseline 11 acceptance record and package provenance](docs/BASELINE-11.md)
+- [Windows installation and cleanup guide](docs/SWINGERS-RC7.md)
+- [Approved R48 control mapping](config/truekeys-swingers-rc7.ini)
+- [Release requirements and implementation status](docs/FINAL-RELEASE-REQUIREMENTS.md)
+
+Extract the entire Windows package, keep its files together, and open `truekeys.exe`.
+Close the game and runners before installation, back up custom bindings, and choose the correct runner mode and shared game directory. The R48 CI workflow selects the exact approved candidate INI rather than the upstream default `config/truekeys.ini`.
+
+All 13 scheduled RC7 manual checks passed, as did the optimized Windows build and its automated gates. Baseline 11 is accepted for continued testing, **not yet a final public release**. Targeted gameplay regression testing remains in progress. The default branch now carries the approved source plus current project documentation/build policy; the frozen branch identifies the exact tested revision.
+
+## Historical upstream documentation
+
+The upstream documentation below remains for reference. Its release URLs, Linux instructions, logging options and upgrade behavior do not necessarily describe this Windows production baseline. Use the current Windows guide and artifact above for this fork.
+
 <p align="center">
   <img src="docs/img/truekeys-banner.svg" alt="truekeys" width="560">
 </p>
