@@ -26,11 +26,11 @@ Extend and maintain native keyboard/mouse gameplay with a unified Windows instal
 | Status | Goals |
 |---|---|
 | Complete/accepted (9) | Core baseline gameplay, unified runner operation, installation recognition, VISE recovery, diagnostic suppression, branding, backup cleanup, optimized build/verification, initial public test release |
-| In candidate testing (2) | Modular runner adapter foundation and contextual bindings/remapping reference (RC9/R50) |
+| Candidate testing passed (2) | Modular runner adapter foundation (further architecture work remains) and contextual bindings/remapping reference (RC9/R50); awaiting baseline promotion |
 | Deferred (1) | Preferred V door-kick mapping with melee weapons |
 | Pending (1) | Final release verification and owner approval |
 
-**Current development:** [RC9/R50](https://github.com/bencrow7-cpu/truekeys/tree/trukey-swingers-rc9) passed CI and is undergoing owner testing. No RC9 changes are included in the public R48 pre-release.
+**Current development:** [RC9/R50](https://github.com/bencrow7-cpu/truekeys/tree/trukey-swingers-rc9) passed CI and all 16 scheduled owner checks (16 Pass / 0 Fail / 0 Partial / 0 Skip). Eligible for Baseline 12 promotion pending owner approval. No RC9 changes are included in the public R48 pre-release.
 
 **Baseline 11 verification:** 13/13 scheduled RC7 acceptance checks passed, and subsequent gameplay checks produced 10 Pass and 2 Partial (door-kick preference). R48 remains accepted; door kick is V with firearms and LMB unarmed/melee-equipped. The failed RC8 V experiment is not included.
 
