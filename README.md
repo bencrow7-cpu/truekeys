@@ -1,8 +1,40 @@
 # TrueKeYs Swingers Edition
 
-For the Windows unified VODKA/LMB candidate, start with [the RC6 Windows quick-start guide](docs/SWINGERS-RC6.md).
-The historical upstream documentation below remains for reference; its release URLs, Linux instructions,
-logging options and upgrade behavior do not necessarily describe this Windows production candidate.
+![Approved neon logo](installer/res/logo/swinger-edition.png)
+
+**Latest public test release: Baseline 12 — RC9 (R50).**  
+Windows x64 · VODKA, Larpmorebetter (LMB), and Both runners.
+
+**[Download the precompiled Windows test release](https://github.com/bencrow7-cpu/truekeys/releases/tag/baseline-12-r50-test.2)** — GitHub Releases, ZIP and SHA-256 verification file. This is a pre-release, not the final release.
+
+- [Direct Windows x64 ZIP](https://github.com/bencrow7-cpu/truekeys/releases/download/baseline-12-r50-test.2/TrueKeYs-Swingers-Edition-RC9-Windows-x64.zip)
+- [Frozen Baseline 12 source](https://github.com/bencrow7-cpu/truekeys/tree/trukey-baseline-12) — commit `9677fcc1c7655df0f37618004da505cd5ad90a31`
+- [Baseline 12 acceptance and provenance](docs/BASELINE-12.md)
+- [Previous R48 public test release](https://github.com/bencrow7-cpu/truekeys/releases/tag/baseline-11-r48-test.1)
+- [Windows installation and cleanup guide](docs/SWINGERS-RC7.md)
+- [Approved R50 control mapping](config/truekeys-swingers-rc9.ini)
+- [Full goals and milestone status](docs/FINAL-RELEASE-REQUIREMENTS.md)
+
+Extract the whole Windows package, keep files together, close runners and game, independently back up settings and launch `truekeys.exe`. Choose the correct runner and game directory. The R50 CI workflow selects the exact approved candidate INI, rather than the upstream default.
+
+## Project goals and progress
+
+Native keyboard/mouse gameplay, reliable contextual controls, a remapping-friendly editor, optimized production builds, safe restoration and modular future runner support.
+
+**10 of 13 milestones complete/accepted (77% by milestone count).** Not a final release readiness or effort estimate.
+
+| Status | Goals |
+|---|---|
+| Complete/accepted (10) | Core baseline gameplay, unified runner operation, disk recognition, VISE recovery, diagnostic suppression, branding, backup cleanup, optimized build/verification, public test release, contextual binding assistance |
+| Ongoing (1) | Modular runner support: R50 foundation verified; further adapter coverage and future runner interfaces |
+| Deferred (1) | Preferred V door-kick with melee weapons |
+| Pending (1) | Final release verification and owner approval |
+
+**Latest accepted baseline:** R50 passed CI and all 16 scheduled owner tests. Exact R48 gameplay mapping body preserved. V with firearm, LMB with melee weapon/unarmed; R49 experiment excluded. RC10 development continues the modular runner roadmap.
+
+## Historical upstream documentation
+
+The upstream documentation below remains for reference. Its release URLs, Linux instructions, logging options and upgrade behavior do not necessarily describe this Windows production baseline. Use the current Windows guide and artifact above for this fork.
 
 <p align="center">
   <img src="docs/img/truekeys-banner.svg" alt="truekeys" width="560">

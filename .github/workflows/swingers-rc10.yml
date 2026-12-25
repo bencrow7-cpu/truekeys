@@ -1,4 +1,4 @@
-name: TrueKeYs Swingers Edition RC9 Windows (optimized)
+name: TrueKeYs Swingers Edition RC10 Windows (optimized)
 on:
   push:
     branches: ['trukey-build-optimized']
@@ -36,6 +36,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'RC7 branding or mapping mismatch' }
           python -m unittest discover -s tools -p test_rc9_baseline_context.py
           if ($LASTEXITCODE -ne 0) { throw 'RC9 baseline or contextual wiring regression failed' }
+          python -m unittest discover -s tools -p test_rc10_runner_targets.py
+          if ($LASTEXITCODE -ne 0) { throw 'RC10 target/mapping regression failed' }
           python -m unittest discover -s tools -p test_rc7_cleanup.py
           if ($LASTEXITCODE -ne 0) { throw 'RC7 cleanup tests failed' }
           python -m unittest discover -s tools -p test_lmb_r40_shared.py
@@ -97,17 +99,19 @@ jobs:
             if ($LASTEXITCODE -ne 0) { throw 'Runner adapter contract failed' }
             cargo test --locked --target x86_64-pc-windows-msvc r50_context_
             if ($LASTEXITCODE -ne 0) { throw 'Binding context tests failed' }
+            cargo test --locked --target x86_64-pc-windows-msvc r51_target_
+            if ($LASTEXITCODE -ne 0) { throw 'Runner target registration tests failed' }
             cargo test --locked --target x86_64-pc-windows-msvc r42_
             if ($LASTEXITCODE -ne 0) { throw 'Shared registration and persistence tests failed' }
             cargo test --locked --target x86_64-pc-windows-msvc rc3_
             if ($LASTEXITCODE -ne 0) { throw 'Disk recognition tests failed' }
           } finally { Pop-Location; Remove-Item Env:CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER -ErrorAction SilentlyContinue }
-      - name: Generate R50 baseline-preserving config and test candidate UI
+      - name: Generate R51 baseline-preserving config and test candidate UI
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          $env:TRUKEY_CANDIDATE = 'r50'
-          Copy-Item config/truekeys-swingers-rc9.ini config/truekeys.ini -Force
+          $env:TRUKEY_CANDIDATE = 'r51'
+          Copy-Item config/truekeys-swingers-rc10.ini config/truekeys.ini -Force
           Push-Location installer
           try {
             $env:CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER = 'link.exe'
@@ -121,7 +125,7 @@ jobs:
       - name: Compile unified UI
         shell: pwsh
         env:
-          TRUKEY_CANDIDATE: r50
+          TRUKEY_CANDIDATE: r51
         run: |
           $ErrorActionPreference = 'Stop'
           Push-Location installer
@@ -133,7 +137,7 @@ jobs:
       - name: Package unified UI and frozen helper
         shell: pwsh
         env:
-          TRUKEY_CANDIDATE: r50
+          TRUKEY_CANDIDATE: r51
         run: |
           $ErrorActionPreference = 'Stop'
           New-Item -ItemType Directory unified-package -Force | Out-Null
@@ -144,8 +148,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Bundled LMB helper build failed' }
           Copy-Item LICENSE unified-package/LICENSE.txt
           Copy-Item THIRD-PARTY.md unified-package/THIRD-PARTY.txt
-          Copy-Item docs/R42-SHARED.md,docs/FINAL-RELEASE-REQUIREMENTS.md,docs/SWINGERS-RC1.md,docs/SWINGERS-RC2.md,docs/BASELINE-7.md,docs/SWINGERS-RC3.md,docs/SWINGERS-RC4.md,docs/BASELINE-8.md,docs/SWINGERS-RC5.md,docs/BASELINE-9.md,docs/SWINGERS-RC6.md,docs/BASELINE-10.md,docs/SWINGERS-RC7.md,docs/BASELINE-11.md,docs/SWINGERS-RC9.md unified-package/
-          @("Commit: $env:GITHUB_SHA", "Run: $env:GITHUB_RUN_ID", "Gameplay: unverified", "Edition: TrueKeYs Swingers Edition RC9; modular runners and contextual bindings", "INI: R50 header; exact Baseline 11 mapping body") | Set-Content unified-package/BUILD-PROVENANCE.txt
+          Copy-Item docs/R42-SHARED.md,docs/FINAL-RELEASE-REQUIREMENTS.md,docs/SWINGERS-RC1.md,docs/SWINGERS-RC2.md,docs/BASELINE-7.md,docs/SWINGERS-RC3.md,docs/SWINGERS-RC4.md,docs/BASELINE-8.md,docs/SWINGERS-RC5.md,docs/BASELINE-9.md,docs/SWINGERS-RC6.md,docs/BASELINE-10.md,docs/SWINGERS-RC7.md,docs/BASELINE-11.md,docs/SWINGERS-RC9.md,docs/BASELINE-12.md,docs/SWINGERS-RC10.md unified-package/
+          @("Commit: $env:GITHUB_SHA", "Run: $env:GITHUB_RUN_ID", "Gameplay: unverified", "Edition: TrueKeYs Swingers Edition RC10; verified runner target registration", "INI: R51 header; exact Baseline 12 mapping body") | Set-Content unified-package/BUILD-PROVENANCE.txt
       - name: Verify shared package and frozen helper
         shell: pwsh
         run: |
@@ -188,7 +192,7 @@ jobs:
           if ($LASTEXITCODE -ne 0 -or (Test-Path fixture-lmb/mods/trukey_lmb_r37.dll) -or (Get-FileHash fixture-lmb/lmb.toml).Hash -ne $before) { throw 'Frozen helper uninstall failed' }
       - uses: actions/upload-artifact@v4
         with:
-          name: TrueKeYs-Swingers-Edition-RC9-Windows-x64
+          name: TrueKeYs-Swingers-Edition-RC10-Windows-x64
           path: unified-package/
           if-no-files-found: error
           retention-days: 30

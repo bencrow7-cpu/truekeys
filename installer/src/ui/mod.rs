@@ -244,13 +244,27 @@ impl Shared {
             self.toast(e, false);
             return false;
         }
+        self.refresh_registered_game();
+        true
+    }
+
+    #[cfg(windows)]
+    pub fn register_runner_target(&mut self, target: &crate::app::runner_targets::RunnerTarget) -> bool {
+        if let Err(e) = target.apply_registration(&mut self.settings) {
+            self.toast(e, false);
+            return false;
+        }
+        self.refresh_registered_game();
+        true
+    }
+
+    fn refresh_registered_game(&mut self) {
         self.ini_generation += 1;
         self.last_poll = None;
         self.was_running = None;
         self.save_settings();
         let ctx = self.ctx.clone();
         self.poll(&ctx);
-        true
     }
 
     pub fn save_settings(&mut self) {
