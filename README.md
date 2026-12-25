@@ -30,7 +30,7 @@ Native keyboard/mouse gameplay, reliable contextual controls, a remapping-friend
 | Deferred (1) | Preferred V door-kick with melee weapons |
 | Pending (1) | Final release verification and owner approval |
 
-**Latest accepted baseline:** R50 passed CI and all 16 scheduled owner tests. Exact R48 gameplay mapping body preserved. V with firearm, LMB with melee weapon/unarmed; R49 experiment excluded. RC10 passed CI and 10 individual-runner tests. The owner clarified that four initial shared failures reflected a third-runner expectation; corrected Both runners retest is pending. RC10 is not promoted. R50 remains the public test release. Next: retest shared behavior in Both runners mode and reduce candidate ZIP documentation to a consolidated guide plus essential files. Historical documentation remains on GitHub.
+**Latest accepted baseline:** R50 passed CI and all 16 scheduled owner tests. Exact R48 gameplay mapping body preserved. V with firearm, LMB with melee weapon/unarmed; R49 experiment excluded. RC10 passed CI and 10 individual-runner tests. The owner clarified that four initial shared failures reflected a third-runner expectation; corrected Both runners retest passed all four checks, yielding 14/14 scheduled passes. RC10 is eligible for Baseline 13 promotion pending owner approval. R50 remains the public test release. Next: obtain promotion approval and reduce candidate ZIP documentation to a consolidated guide plus essential files. Historical documentation remains on GitHub.
 
 ## Historical upstream documentation
 
