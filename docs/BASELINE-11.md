@@ -101,3 +101,16 @@ Future runner adapter expansion remains a development requirement; no additional
 **14 Pass / 2 Fail / 0 Partial / 0 Skip.** Owner tested the survival knife: the door prompt displayed LMB and the kick executed with LMB in both runners. The intended V remap failed; no regressions were reported in the remaining tested cases. The result does not establish which native prompt token was active or whether the experimental layer became eligible.
 
 **Disposition:** RC8 remains an unsuccessful experimental candidate; Baseline 11 (R48) stays approved. Recommend excluding the unverified SHOVE-only layer from the next unrelated development candidate, preserving the working LMB door action until a door-specific native context can be verified. Do not broaden the shared ATTACK/SHOVE gate solely to force V.
+
+### RC8 (R49) corrected targeted retest
+
+The owner requested a retest after a possible testing error. The corrected submission is authoritative for the four retested checks per runner.
+
+| Test | VODKA | LMB |
+|---|---|---|
+| Firearm equipped: V door kick | Pass | Pass |
+| Survival knife equipped: V door-kick prompt and execution | Fail | Fail |
+| Unarmed: LMB door kick | Pass | Pass |
+| Normal combat and V interactions remain unaffected | Pass | Pass |
+
+**6 Pass / 2 Fail / 0 Partial / 0 Skip.** No additional notes. The corrected retest independently confirms the target V mapping remains unsuccessful in both runners; prior broader regression passes remain recorded separately, not double-counted. RC8 is not approved for baseline promotion. Preserve the working R48 mappings and do not carry the failed experimental route into unrelated development.
