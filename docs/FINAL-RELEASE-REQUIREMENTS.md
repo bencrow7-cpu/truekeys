@@ -38,10 +38,10 @@
 ## 5. Project goals and completion — December 25, 2026
 
 **Initial public test release:** [Baseline 11 / RC7 (R48)](https://github.com/bencrow7-cpu/truekeys/releases/tag/baseline-11-r48-test.1), published as a pre-release, not the final release.  
-**Latest development candidate:** [RC9 / R50](https://github.com/bencrow7-cpu/truekeys/tree/trukey-swingers-rc9) — optimized Windows CI passed; owner testing in progress.  
+**Latest development candidate:** [RC9 / R50](https://github.com/bencrow7-cpu/truekeys/tree/trukey-swingers-rc9) — optimized Windows CI passed; all 16 scheduled owner checks passed. Eligible for Baseline 12 promotion pending approval.  
 **Accepted baseline:** R48, unchanged. [Full acceptance and provenance](BASELINE-11.md).
 
-**Milestone completion: 9 of 13 (69%) complete/accepted for their stated scope; 2 in candidate testing, 1 deferred, 1 pending.** This is an equally weighted milestone count, not an estimate of engineering effort, ETA, complete control coverage, or final release readiness.
+**Milestone completion: 9 of 13 (69%) complete/accepted for their stated scope; 2 passed candidate testing and await promotion (runner architecture has additional work), 1 deferred, 1 pending.** This is an equally weighted milestone count, not an estimate of engineering effort, ETA, complete control coverage, or final release readiness.
 
 | # | Goal | Completion level | Current evidence / next step |
 |---|---|---|---|
@@ -54,14 +54,14 @@
 | 7 | Obsolete backup cleanup and safe restoration | Accepted | RC7/R48 cleanup and disposable-install restoration passed; current restoration point, essential and unverified files protected. |
 | 8 | Verified optimized Windows x64 build pipeline | Complete | Successful R48 and R50 CI; dependency-only caching, retained regression gates, checked ZIP contents and exact INI. |
 | 9 | Initial public test release | Complete | Verified R48 ZIP and checksum published on GitHub Releases; exact frozen baseline tag. |
-| 10 | Modular runner support / future runner integration | In candidate testing | RC9/R50 introduces typed VODKA/LMB/Both installer adapters; automated tests passed. Manual acceptance and future runner-specific discovery/ownership interfaces remain; no new runner is claimed. |
-| 11 | Context-rich binding descriptions and remapping assistance | In candidate testing | RC9/R50 adds searchable learned action explanations and read-only INI-derived conditional key reference. Manual verification underway; advanced-layer editing is not implemented in this candidate. |
+| 10 | Modular runner support / future runner integration | Foundation verified; ongoing | RC9/R50 typed VODKA/LMB/Both installer adapters passed automated and scheduled manual regression checks. Promotion and future runner-specific discovery/ownership interfaces remain; no new runner is claimed. |
+| 11 | Context-rich binding descriptions and remapping assistance | Candidate verified; awaiting approval | RC9/R50 searchable action explanations, INI-derived conditional key references and custom remaps passed manual verification. Advanced-layer editing is not implemented in this candidate. |
 | 12 | Preferred V door-kick with melee weapon, without combat conflicts | Deferred | RC8/R49 failed the survival-knife target in both runners. Retain R48: V with firearm, LMB unarmed/melee-equipped, until a door-specific context is confirmed. |
 | 13 | Final release validation and promotion | Pending | Accept RC9 or subsequent candidate, address or explicitly disposition outstanding issues, verify packaging/documentation and regression results, then obtain owner approval for final release. |
 
 ### Current testing priorities
 
-1. RC9: verify runner-specific installation, shared mode, bindings context/search and remapping reference, save/reload, F4/Backspace and unchanged R48 gameplay.
+1. RC9: all 16 scheduled owner checks passed, including runner installation, shared mode, context/search and custom-key reference, save/reload, F4/Backspace, unchanged gameplay and disposable-installation restoration. Obtain explicit baseline promotion approval.
 2. After RC9 acceptance: continue modular runner support without duplicating the runtime/editor; expand adapter coverage and verify compatibility on existing runners before adding any new runner.
 3. Revisit door-specific native context only with sufficient evidence. Other historically unverified contextual actions (such as a dedicated grapple-turn mapping) should be tested separately before claiming completion; no additional key changes are implied by this roadmap.
 4. Finish focused final acceptance, user documentation, compatibility scope and release approval.
@@ -70,7 +70,7 @@
 
 - R48: 13/13 scheduled acceptance checks passed; subsequent gameplay 10 Pass / 2 Partial (door-kick preference). Combined 23 Pass / 2 Partial; R48 remains the accepted baseline.
 - R49: 6 Pass / 2 Fail in the authoritative corrected door-kick retest. Not promoted.
-- R50: optimized Windows build and automated tests passed; manual testing is pending. [Candidate build](https://github.com/bencrow7-cpu/truekeys/actions/runs/51854901607).
+- R50: optimized Windows build and automated tests passed; owner manual testing 16 Pass / 0 Fail / 0 Partial / 0 Skip. Awaiting baseline promotion approval. [Candidate build](https://github.com/bencrow7-cpu/truekeys/actions/runs/51854901607).
 - R48 initial test release: exact precompiled ZIP from run 51755799778, verified SHA-256 `de2e6d38bb65b3c7a4ede6511c9e630cec942e8ba3a48340bbad5eadcae9e92d`. [Publication verification workflow](https://github.com/bencrow7-cpu/truekeys/actions/runs/51856647811). No gameplay or installer source changed to publish it.
 
 This status page is maintained on the default branch; frozen baseline source and release asset remain unchanged.
