@@ -74,31 +74,65 @@ pub fn vodka_preflight(game: &Path, vodka_exe: &str, log: &mut Vec<String>) -> R
     if out.status.success() { Ok(()) } else { Err("Input ownership preflight stopped; review the report.".into()) }
 }
 
+/// Runner backend contract: the common sequence owns authorization order,
+/// but runner-specific helper execution and runtime setup are replaceable.
+/// No extra runner is registered by this interface.
+#[cfg(any(windows, test))]
+trait SharedBackend {
+    fn execute(&mut self, operation: SharedOperation) -> std::io::Result<std::process::Output>;
+    fn install_runtime(&mut self, log: &mut Vec<String>) -> Result<(), String>;
+}
+
 /// LMB and Both modes share the same profile/install route. Preserve the
 /// preflight -> core runtime installation -> helper mutation order.
-#[cfg(windows)]
-pub fn run_shared(runner: &Path, game: &Path, vodka_exe: &str, operation: SharedOperation)
+/// Failed preflight or runtime setup must never reach helper mutation.
+#[cfg(any(windows, test))]
+fn run_shared_with(backend: &mut impl SharedBackend, operation: SharedOperation)
     -> std::io::Result<std::process::Output>
 {
-    let mut cmd = helper_command(HelperTarget::Shared { runner, game }, vodka_exe)?;
     if operation != SharedOperation::Install {
-        if let Some(flag) = operation.flag() { cmd.arg(flag); }
-        return cmd.output();
+        return backend.execute(operation);
     }
-    let mut check = cmd.output()?;
+    let mut check = backend.execute(SharedOperation::Check)?;
     if !check.status.success() { return Ok(check); }
     let mut log = Vec::new();
-    if let Err(e) = crate::core::install(game, None, Some(true), None, &mut log) {
+    if let Err(e) = backend.install_runtime(&mut log) {
         check.stderr.extend_from_slice(format!("\n{}\nSTOP: {e}", log.join("\n")).as_bytes());
         return Err(std::io::Error::other(String::from_utf8_lossy(&check.stderr).into_owned()));
     }
-    cmd.arg("--install");
-    let mut result = cmd.output()?;
+    let mut result = backend.execute(SharedOperation::Install)?;
     let mut combined = log.join("\n").into_bytes();
     combined.push(b'\n');
     combined.extend_from_slice(&result.stdout);
     result.stdout = combined;
     Ok(result)
+}
+
+#[cfg(windows)]
+struct BundledSharedBackend<'a> {
+    cmd: std::process::Command,
+    game: &'a Path,
+}
+
+#[cfg(windows)]
+impl SharedBackend for BundledSharedBackend<'_> {
+    fn execute(&mut self, operation: SharedOperation) -> std::io::Result<std::process::Output> {
+        if let Some(flag) = operation.flag() { self.cmd.arg(flag); }
+        self.cmd.output()
+    }
+
+    fn install_runtime(&mut self, log: &mut Vec<String>) -> Result<(), String> {
+        crate::core::install(self.game, None, Some(true), None, log)
+    }
+}
+
+#[cfg(windows)]
+pub fn run_shared(runner: &Path, game: &Path, vodka_exe: &str, operation: SharedOperation)
+    -> std::io::Result<std::process::Output>
+{
+    let cmd = helper_command(HelperTarget::Shared { runner, game }, vodka_exe)?;
+    let mut backend = BundledSharedBackend { cmd, game };
+    run_shared_with(&mut backend, operation)
 }
 
 /// Inspect without launching a helper, changing settings or registering paths.
@@ -169,4 +203,97 @@ mod tests {
         assert_eq!(shared_result(Restore, true, &err), (true, false));
         assert_eq!(shared_result(CleanupBackups, true, &err), (true, false));
     }
+    use std::{collections::VecDeque, io, process::{Output, ExitStatus}};
+
+    fn fake_output(code: u32, stdout: &str, stderr: &str) -> Output {
+        #[cfg(windows)]
+        let status = <ExitStatus as std::os::windows::process::ExitStatusExt>::from_raw(code);
+        #[cfg(unix)]
+        let status = <ExitStatus as std::os::unix::process::ExitStatusExt>::from_raw((code as i32) << 8);
+        Output { status, stdout: stdout.as_bytes().to_vec(), stderr: stderr.as_bytes().to_vec() }
+    }
+
+    struct FakeBackend {
+        calls: Vec<&'static str>,
+        outcomes: VecDeque<io::Result<Output>>,
+        runtime: Result<(), String>,
+    }
+
+    impl FakeBackend {
+        fn new(outcomes: Vec<io::Result<Output>>, runtime: Result<(), String>) -> Self {
+            Self { calls: Vec::new(), outcomes: outcomes.into(), runtime }
+        }
+    }
+
+    impl SharedBackend for FakeBackend {
+        fn execute(&mut self, operation: SharedOperation) -> io::Result<Output> {
+            self.calls.push(match operation {
+                Check => "check", Install => "helper-install",
+                Restore => "restore", CleanupBackups => "cleanup",
+            });
+            self.outcomes.pop_front().expect("unexpected helper execution")
+        }
+        fn install_runtime(&mut self, log: &mut Vec<String>) -> Result<(), String> {
+            self.calls.push("runtime-install");
+            log.push("runtime report".into());
+            self.runtime.clone()
+        }
+    }
+
+    #[test]
+    fn r52_backend_noninstall_operations_do_not_mutate_runtime() {
+        for (operation, call) in [(Check, "check"), (Restore, "restore"), (CleanupBackups, "cleanup")] {
+            let mut backend = FakeBackend::new(vec![Ok(fake_output(0, "report", ""))], Ok(()));
+            let result = run_shared_with(&mut backend, operation).unwrap();
+            assert_eq!(backend.calls, [call]);
+            assert_eq!(result.stdout.as_slice(), b"report");
+        }
+    }
+
+    #[test]
+    fn r52_backend_success_keeps_preflight_runtime_helper_order() {
+        let mut backend = FakeBackend::new(vec![Ok(fake_output(0, "preflight", "")),
+            Ok(fake_output(0, "installed", "helper warning"))], Ok(()));
+        let result = run_shared_with(&mut backend, Install).unwrap();
+        assert_eq!(backend.calls, ["check", "runtime-install", "helper-install"]);
+        assert!(result.status.success());
+        assert_eq!(result.stdout.as_slice(), b"runtime report\ninstalled");
+        assert_eq!(result.stderr.as_slice(), b"helper warning");
+    }
+
+    #[test]
+    fn r52_backend_failed_preflight_blocks_all_mutations() {
+        let mut backend = FakeBackend::new(vec![Ok(fake_output(1, "blocked", "ownership conflict"))], Ok(()));
+        let result = run_shared_with(&mut backend, Install).unwrap();
+        assert_eq!(backend.calls, ["check"]);
+        assert!(!result.status.success());
+        assert_eq!(result.stderr.as_slice(), b"ownership conflict");
+    }
+
+    #[test]
+    fn r52_backend_failed_runtime_blocks_helper_install_and_preserves_report() {
+        let mut backend = FakeBackend::new(vec![Ok(fake_output(0, "", "check warning"))], Err("disk error".into()));
+        let error = run_shared_with(&mut backend, Install).unwrap_err();
+        assert_eq!(backend.calls, ["check", "runtime-install"]);
+        assert_eq!(error.to_string(), "check warning\nruntime report\nSTOP: disk error");
+    }
+
+    #[test]
+    fn r52_backend_helper_io_error_does_not_fall_through() {
+        let mut backend = FakeBackend::new(vec![Err(io::Error::other("unavailable"))], Ok(()));
+        assert_eq!(run_shared_with(&mut backend, Install).unwrap_err().to_string(), "unavailable");
+        assert_eq!(backend.calls, ["check"]);
+    }
+
+    #[test]
+    fn r52_backend_failed_helper_install_is_not_reported_as_success() {
+        let mut backend = FakeBackend::new(vec![Ok(fake_output(0, "", "")),
+            Ok(fake_output(1, "install stopped", "helper error"))], Ok(()));
+        let result = run_shared_with(&mut backend, Install).unwrap();
+        assert_eq!(backend.calls, ["check", "runtime-install", "helper-install"]);
+        assert!(!result.status.success());
+        assert_eq!(result.stdout.as_slice(), b"runtime report\ninstall stopped");
+        assert_eq!(result.stderr.as_slice(), b"helper error");
+    }
+
 }

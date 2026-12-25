@@ -2,20 +2,19 @@
 
 ![Approved neon logo](installer/res/logo/swinger-edition.png)
 
-**Latest public test release: Baseline 12 — RC9 (R50).**  
-Windows x64 · VODKA, Larpmorebetter (LMB), and Both runners.
+**Latest public test release: Baseline 13 — RC10 (R51).** Windows x64 · VODKA, Larpmorebetter (LMB), and Both runners.
 
-**[Download the precompiled Windows test release](https://github.com/bencrow7-cpu/truekeys/releases/tag/baseline-12-r50-test.2)** — GitHub Releases, ZIP and SHA-256 verification file. This is a pre-release, not the final release.
+**[Download the precompiled Windows test release](https://github.com/bencrow7-cpu/truekeys/releases/tag/baseline-13-r51-test.3)** — pre-release, not the final release.
 
-- [Direct Windows x64 ZIP](https://github.com/bencrow7-cpu/truekeys/releases/download/baseline-12-r50-test.2/TrueKeYs-Swingers-Edition-RC9-Windows-x64.zip)
-- [Frozen Baseline 12 source](https://github.com/bencrow7-cpu/truekeys/tree/trukey-baseline-12) — commit `9677fcc1c7655df0f37618004da505cd5ad90a31`
-- [Baseline 12 acceptance and provenance](docs/BASELINE-12.md)
-- [Previous R48 public test release](https://github.com/bencrow7-cpu/truekeys/releases/tag/baseline-11-r48-test.1)
+- [Direct Windows x64 ZIP](https://github.com/bencrow7-cpu/truekeys/releases/download/baseline-13-r51-test.3/TrueKeYs-Swingers-Edition-RC10-Windows-x64.zip)
+- [Frozen Baseline 13 source](https://github.com/bencrow7-cpu/truekeys/tree/trukey-baseline-13) — commit `7ce37a76a28814fc6716413d42f245729e9508bc`
+- [Baseline 13 acceptance and provenance](docs/BASELINE-13.md)
+- [Previous R50 public test release](https://github.com/bencrow7-cpu/truekeys/releases/tag/baseline-12-r50-test.2)
 - [Windows installation and cleanup guide](docs/SWINGERS-RC7.md)
-- [Approved R50 control mapping](config/truekeys-swingers-rc9.ini)
+- [Approved R51 mapping](config/truekeys-swingers-rc10.ini)
 - [Full goals and milestone status](docs/FINAL-RELEASE-REQUIREMENTS.md)
 
-Extract the whole Windows package, keep files together, close runners and game, independently back up settings and launch `truekeys.exe`. Choose the correct runner and game directory. The R50 CI workflow selects the exact approved candidate INI, rather than the upstream default.
+Extract the whole Windows package, keep files together, close runners and game, independently back up settings and launch `truekeys.exe`. Choose the correct runner and game directory. The R51 CI workflow selects the exact approved candidate INI rather than the upstream default.
 
 ## Project goals and progress
 
@@ -26,11 +25,11 @@ Native keyboard/mouse gameplay, reliable contextual controls, a remapping-friend
 | Status | Goals |
 |---|---|
 | Complete/accepted (10) | Core baseline gameplay, unified runner operation, disk recognition, VISE recovery, diagnostic suppression, branding, backup cleanup, optimized build/verification, public test release, contextual binding assistance |
-| Ongoing (1) | Modular runner support: R50 foundation verified; further adapter coverage and future runner interfaces |
+| Ongoing (1) | Modular runner support: R51 target registration accepted; additional backend interfaces and named future runner compatibility remain |
 | Deferred (1) | Preferred V door-kick with melee weapons |
 | Pending (1) | Final release verification and owner approval |
 
-**Latest accepted baseline:** R50 passed CI and all 16 scheduled owner tests. Exact R48 gameplay mapping body preserved. V with firearm, LMB with melee weapon/unarmed; R49 experiment excluded. RC10 development continues the modular runner roadmap.
+**Latest accepted baseline:** R51 passed CI and 14/14 scheduled checks after the corrected Both runners retest. R48/R50 mapping body unchanged. RC11 will streamline the Windows ZIP and continue modular runner development without adding an unspecified runner.
 
 ## Historical upstream documentation
 
