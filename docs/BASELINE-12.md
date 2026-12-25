@@ -26,3 +26,9 @@
 **16 Pass / 0 Fail / 0 Partial / 0 Skip.** No additional notes.
 
 The R50 mapping body equals R48; no R49 trial code is present. V door kick with melee weapons remains deferred (V with firearm, LMB unarmed or melee-equipped). Runner adapter foundation and searchable contextual bindings/reference are accepted; no new runner or advanced-layer editor is claimed. [Prior baseline history](BASELINE-11.md) and [current roadmap](FINAL-RELEASE-REQUIREMENTS.md).
+## RC10 / R51 candidate — 2026-12-25
+
+- [Candidate source](https://github.com/bencrow7-cpu/truekeys/tree/trukey-swingers-rc10), exact commit `7ce37a76a28814fc6716413d42f245729e9508bc`, parent frozen R50. Installer target snapshots and verified registration centralized; pending native edits prevent cross-target VODKA mutations; read-only inspection remains. Existing runtime, editor, helpers and R50 mapping body unchanged. No new runner introduced.
+- [Optimized Windows build 51858996493](https://github.com/bencrow7-cpu/truekeys/actions/runs/51858996493) succeeded (19 steps); dependency-only cache hit/restored, first-party source freshly compiled. Runtime controls 204 + runtime 86 each development and production; layered editor 38, R50 adapter 3, context 2, new R51 target 3 passed, prior regressions and package gates passed. Runtime compile 35.87s, UI compile 52.52s, setup to artifact upload ~3m58s. No performance gain claimed.
+- [Windows artifact 17877665534](https://github.com/bencrow7-cpu/truekeys/actions/runs/51858996493/artifacts/17877665534), 11,815,687 bytes, SHA-256 `ebaebe9e140947dbf4cf2d7ddd505eff6de8ac56e07f868e55d3d63577e22ac4`. Downloaded ZIP, internal manifest, Windows x64 PE, single exact R51 INI and provenance verified.
+- Manual test results pending; public pre-release and accepted Baseline 12 remain R50.
