@@ -8,6 +8,8 @@ use eframe::egui::{self, RichText};
 use super::{theme, Shared};
 use crate::core::{self, DiskInstallState, Loader, Status};
 use crate::pengvin;
+#[cfg(windows)]
+use crate::app::runner_targets::RunnerTarget;
 
 /// A status in words, and whether it is good news.
 pub fn describe(s: &Status) -> (String, bool) {
@@ -43,6 +45,8 @@ struct Done {
     disk: Option<DiskInstallState>,
     log: Vec<String>,
     error: Option<String>,
+    #[cfg(windows)]
+    target: RunnerTarget,
 }
 
 pub struct InstallTab {
@@ -77,13 +81,19 @@ impl InstallTab {
     }
 
     fn run(&mut self, job: Job, ctx: &egui::Context) {
+        if self.busy() { return; }
+        #[cfg(windows)]
+        let target = RunnerTarget::vodka(&self.folder, &self.vodka_exe);
+        #[cfg(windows)]
+        let dir = target.game_path().to_path_buf();
+        #[cfg(not(windows))]
         let dir = PathBuf::from(self.folder.trim());
         let (tx, rx) = mpsc::channel();
         let ctx = ctx.clone();
         let on_pengvin = self.pengvin;
         let on_vodka = self.vodka;
         #[cfg(windows)]
-        let vodka_exe = self.vodka_exe.trim().to_string();
+        let vodka_exe = target.vodka_exe().to_owned();
         std::thread::spawn(move || {
             let mut log = Vec::new();
             let config = pengvin::config();
@@ -106,7 +116,7 @@ impl InstallTab {
             if installing && error.is_none() && !disk.is_some_and(DiskInstallState::current) {
                 error = Some("Installation completed but the on-disk verification did not confirm the current package.".into());
             }
-            let _ = tx.send(Done { status, disk, log, error });
+            let _ = tx.send(Done { status, disk, log, error, #[cfg(windows)] target });
             ctx.request_repaint();
         });
         self.busy = Some(rx);
@@ -130,7 +140,8 @@ impl InstallTab {
                 // A folder with the game in it becomes the app's game folder (the Bindings tab's too).
                 if done.status.as_ref().is_ok_and(|s| s.game.is_some()) && done.error.is_none() {
                     #[cfg(windows)]
-                    { shared.settings.vodka_exe = self.vodka_exe.trim().to_owned(); }
+                    { shared.register_runner_target(&done.target); }
+                    #[cfg(not(windows))]
                     shared.register_game_folder(&self.folder);
                 }
                 self.status = Some(done.status);
@@ -203,8 +214,15 @@ impl InstallTab {
             ui.add_space(12.0);
 
             let st = self.status.as_ref().and_then(|s| s.as_ref().ok());
-            let can_install = st.is_some_and(|s| s.game.is_some() && describe(s).1);
-            let installed = st.is_some_and(Status::anything);
+            #[cfg(windows)]
+            let pending_ok = shared.settings.pending_target_compatible(&self.folder);
+            #[cfg(not(windows))]
+            let pending_ok = true;
+            if !pending_ok {
+                ui.label(RichText::new("Resolve pending native binding changes before selecting another game folder.").color(theme::WARN));
+            }
+            let can_install = pending_ok && st.is_some_and(|s| s.game.is_some() && describe(s).1);
+            let installed = pending_ok && st.is_some_and(Status::anything);
             let label = match st {
                 Some(s) if s.up_to_date() => "Reinstall",
                 Some(s) if s.installed() => "Update",

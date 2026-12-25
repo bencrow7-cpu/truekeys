@@ -132,11 +132,17 @@ impl Settings {
         atomic_write(&dir.join("settings.ini"), self.text().as_bytes())
     }
 
+    /// Shared guard for runner target selection and registration. Empty folders
+    /// are handled separately by the directory/registration checks.
+    pub fn pending_target_compatible(&self, path: &str) -> bool {
+        self.pending_label.is_empty() || self.game_folder.is_empty() || self.game_folder == path.trim()
+    }
+
     /// Register a verified target without silently redirecting queued native edits to another game.
     pub fn register_game_folder(&mut self, path: &str) -> Result<(), &'static str> {
         let path = path.trim();
         if path.is_empty() { return Err("No verified game folder."); }
-        if !self.pending_label.is_empty() && !self.game_folder.is_empty() && self.game_folder != path {
+        if !self.pending_target_compatible(path) {
             return Err("Finish or discard the pending native binding changes before switching game folders.");
         }
         self.game_folder = path.to_owned();

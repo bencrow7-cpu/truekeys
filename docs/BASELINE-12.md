@@ -70,3 +70,5 @@ Owner clarified that all four initial shared failures reflected an expectation o
 | Pending native binding changes prevent switching installation targets without altering saved paths | Pass |
 
 **Corrected retest: 4 Pass / 0 Fail / 0 Partial / 0 Skip.** No additional notes. This supersedes the four initial shared results recorded above; combine with the 10 original individual-runner passes for **14 Pass / 0 Fail / 0 Partial / 0 Skip**. All scheduled R51 manual acceptance checks passed. No third independent runner was introduced or tested. R51 is eligible for Baseline 13 promotion, pending explicit owner approval; R50 remains the accepted public test release until then. Next candidate: clean the distribution ZIP of historical Markdown files while preserving essential documentation, licenses, checksums, build provenance and the verified functionality. Continue modular runner support only with a defined compatibility scope.
+
+**Final disposition:** The owner approved RC10/R51 as [Baseline 13](BASELINE-13.md). Its exact tested package is now public Test Release 3. R50 remains preserved as the prior baseline and public release.

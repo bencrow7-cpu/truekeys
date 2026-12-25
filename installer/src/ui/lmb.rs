@@ -4,10 +4,11 @@ use eframe::egui::{self, RichText};
 use super::{theme, Shared};
 use crate::app::{data::Settings, runner_adapters::{self, SharedOperation}};
 use crate::core::DiskInstallState;
+use crate::app::runner_targets::RunnerTarget;
 
 enum Done {
     Disk(Result<DiskInstallState, String>),
-    Operation { ok: bool, log: String, register: bool, disk: Result<DiskInstallState, String> },
+    Operation { ok: bool, log: String, register: bool, disk: Result<DiskInstallState, String>, target: RunnerTarget },
 }
 
 #[derive(Default)]
@@ -61,9 +62,11 @@ impl LmbTab {
             self.log = "Unsupported runner operation.".into();
             return;
         };
-        let folder = PathBuf::from(self.folder.trim());
-        let game = PathBuf::from(self.game.trim());
-        let vodka_exe = self.vodka_exe.trim().to_string();
+        if self.busy() { return; }
+        let target = RunnerTarget::shared(&self.folder, &self.game, &self.vodka_exe);
+        let Some(folder) = target.shared_runner().map(|p| p.to_path_buf()) else { return; };
+        let game = target.game_path().to_path_buf();
+        let vodka_exe = target.vodka_exe().to_owned();
         let (tx, rx) = mpsc::channel();
         let ctx = ctx.clone();
         self.job = Some(rx);
@@ -87,7 +90,7 @@ impl LmbTab {
                 }
                 Err(e) => (false, format!("Could not run the bundled LMB helper: {e}. Extract the entire package."), false),
             };
-            let message = Done::Operation { ok, log, register, disk };
+            let message = Done::Operation { ok, log, register, disk, target };
             let _ = tx.send(message);
             ctx.request_repaint();
         });
@@ -97,13 +100,10 @@ impl LmbTab {
         if let Some(rx) = &self.job {
             match rx.try_recv() {
                 Ok(Done::Disk(disk)) => { self.disk = Some(disk); self.job = None; }
-                Ok(Done::Operation { ok, log, register, disk }) => {
+                Ok(Done::Operation { ok, log, register, disk, target }) => {
                     self.ok = ok; self.log = log; self.job = None; self.disk = Some(disk);
                     if register {
-                        if shared.register_game_folder(&self.game) {
-                            shared.settings.lmb_folder = self.folder.trim().to_owned();
-                            shared.settings.vodka_exe = self.vodka_exe.trim().to_owned();
-                            shared.save_settings();
+                        if shared.register_runner_target(&target) {
                             self.log.push_str("\nGame folder registered for Bindings and Settings.");
                         } else {
                             self.ok = false;
@@ -186,13 +186,11 @@ impl LmbTab {
                 }
                 ui.label(RichText::new("Close both runners and the game before installing, restoring or cleaning backups.").color(theme::WARN));
                 ui.add_enabled(!busy, egui::Checkbox::new(&mut self.confirmed_closed, "The runner and game are closed"));
-                let pending_ok = shared.settings.pending_label.is_empty()
-                    || shared.settings.game_folder.is_empty()
-                    || shared.settings.game_folder == self.game.trim();
+                let pending_ok = shared.settings.pending_target_compatible(&self.game);
                 if !pending_ok {
                     ui.label(RichText::new("Resolve pending native binding changes before selecting another game folder.").color(theme::WARN));
                 }
-                let path_ok = pending_ok && !self.folder.trim().is_empty() && PathBuf::from(self.folder.trim()).is_dir() && !self.game.trim().is_empty() && PathBuf::from(self.game.trim()).is_dir();
+                let path_ok = pending_ok && RunnerTarget::shared(&self.folder, &self.game, &self.vodka_exe).shared_directories_present();
                 ui.horizontal(|ui| {
                     if ui.add_enabled(!busy && path_ok, egui::Button::new("Check (read-only)")).clicked() {
                         self.run("", &ctx);
