@@ -38,7 +38,7 @@
 ## 5. Project goals and completion — December 25, 2026
 
 **Latest public test release:** [Baseline 12 / RC9 (R50)](https://github.com/bencrow7-cpu/truekeys/releases/tag/baseline-12-r50-test.2), published as a pre-release, not the final release. The previous R48 release remains available.  
-**Latest development:** [RC10 / R51](https://github.com/bencrow7-cpu/truekeys/tree/trukey-swingers-rc10) optimized Windows CI passed; manual acceptance pending. Runner target snapshot and atomic registration improvements continue the modular roadmap.  
+**Latest development:** [RC10 / R51](https://github.com/bencrow7-cpu/truekeys/tree/trukey-swingers-rc10) optimized Windows CI passed, but owner manual checks returned 10 Pass / 4 Fail (shared operation/persistence). Not promoted; retain R50 and investigate.  
 **Accepted baseline:** R50. [Full acceptance and provenance](BASELINE-12.md).
 
 **Milestone completion: 10 of 13 (77%) complete/accepted for their stated scope; 1 ongoing, 1 deferred, 1 pending.** This is an equally weighted milestone count, not an estimate of engineering effort, ETA, complete control coverage, or final release readiness.
@@ -62,7 +62,7 @@
 ### Current testing priorities
 
 1. RC9: all 16 scheduled owner checks passed, including runner installation, shared mode, context/search and custom-key reference, save/reload, F4/Backspace, unchanged gameplay and disposable-installation restoration. Owner approved as Baseline 12.
-2. RC10: continue modular runner support without duplicating the runtime/editor; expand adapter coverage and verify compatibility on existing runners before adding any new runner.
+2. Next candidate: start from R50; investigate the four R51 shared-check failures, clarify whether the Both runners mode was available, and streamline the Windows package to one consolidated guide plus required runtime, license, checksum and provenance files. Keep all historical Markdown on GitHub. Existing modes are VODKA, Larpmorebetter and Both runners; the latter is not an additional runner. Confirm a named third runner and its compatibility requirements before integration.
 3. Revisit door-specific native context only with sufficient evidence. Other historically unverified contextual actions (such as a dedicated grapple-turn mapping) should be tested separately before claiming completion; no additional key changes are implied by this roadmap.
 4. Finish focused final acceptance, user documentation, compatibility scope and release approval.
 
@@ -75,4 +75,4 @@
 
 This status page is maintained on the default branch; frozen baseline source and release asset remain unchanged.
 
-- RC10/R51: [optimized Windows CI passed](https://github.com/bencrow7-cpu/truekeys/actions/runs/51858996493); verified target registration and pending-target safeguards, exact R50 mapping body; owner testing pending. See [Baseline 12 candidate record](BASELINE-12.md).
+- RC10/R51: [optimized Windows CI passed](https://github.com/bencrow7-cpu/truekeys/actions/runs/51858996493); exact R50 mapping body and automated target tests passed; owner testing returned 10 Pass / 4 Fail, all failures in shared verification. R51 not promoted; retain R50 pending clarification and correction. See [Baseline 12 candidate record](BASELINE-12.md).
