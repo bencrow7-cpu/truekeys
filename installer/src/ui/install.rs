@@ -46,6 +46,8 @@ struct Done {
 
 pub struct InstallTab {
     folder: String,
+    #[cfg(windows)]
+    vodka_exe: String,
     /// Set up for PengVIn too, once the user has picked (shown on Linux). Until then: as the folder
     /// has it.
     pengvin: Option<bool>,
@@ -59,7 +61,7 @@ pub struct InstallTab {
 
 impl InstallTab {
     pub fn new() -> Self {
-        InstallTab { folder: String::new(), pengvin: None, vodka: None, status: None, log: Vec::new(), busy: None, started: false }
+        InstallTab { folder: String::new(), #[cfg(windows)] vodka_exe: String::new(), pengvin: None, vodka: None, status: None, log: Vec::new(), busy: None, started: false }
     }
 
     pub fn busy(&self) -> bool { self.busy.is_some() }
@@ -70,15 +72,34 @@ impl InstallTab {
         let ctx = ctx.clone();
         let on_pengvin = self.pengvin;
         let on_vodka = self.vodka;
+        #[cfg(windows)]
+        let vodka_exe = self.vodka_exe.trim().to_string();
         std::thread::spawn(move || {
             let mut log = Vec::new();
             let config = pengvin::config();
             let config = config.as_deref();
-            let error = match job {
+            // The R40 Windows package uses the same read-only inventory on the VODKA page.
+            #[cfg(windows)]
+            let preflight = if matches!(&job, Job::Inspect | Job::Install) {
+                use std::os::windows::process::CommandExt;
+                (|| -> Result<(), String> {
+                    let helper = std::env::current_exe().map_err(|e| e.to_string())?.with_file_name("lmb-helper.exe");
+                    let mut cmd = std::process::Command::new(helper);
+                    cmd.arg(&dir).arg("--game-only").creation_flags(0x08000000).env("PYTHONIOENCODING", "utf-8");
+                    if !vodka_exe.is_empty() { cmd.arg("--vodka-exe").arg(&vodka_exe); }
+                    let out = cmd.output().map_err(|e| format!("Could not run the bundled preflight helper: {e}"))?;
+                    log.extend(String::from_utf8_lossy(&out.stdout).lines().map(str::to_string));
+                    log.extend(String::from_utf8_lossy(&out.stderr).lines().map(str::to_string));
+                    if out.status.success() { Ok(()) } else { Err("Input ownership preflight stopped; review the report.".into()) }
+                })()
+            } else { Ok(()) };
+            #[cfg(not(windows))]
+            let preflight: Result<(), String> = Ok(());
+            let error = if let Err(e) = preflight { Some(e) } else { match job {
                 Job::Inspect => None,
                 Job::Install => core::install(&dir, on_pengvin, on_vodka, config, &mut log).err(),
                 Job::Uninstall => core::uninstall(&dir, config, &mut log).err(),
-            };
+            } };
             let status = core::inspect(&dir).map_err(|e| format!("Can't read {}: {e}", dir.display()));
             let _ = tx.send(Done { status, log, error });
             ctx.request_repaint();
@@ -193,6 +214,25 @@ impl InstallTab {
                     });
                 });
             });
+            #[cfg(windows)]
+            {
+                ui.add_space(8.0);
+                theme::card().show(ui, |ui| {
+                    theme::title(ui, "VODKA executable (optional)", Some("Inspect the actual executable's adjacent bindings.ini and mod folders. External files remain read-only."));
+                    ui.horizontal(|ui| {
+                        let w = ui.available_width() - 100.0;
+                        ui.add_enabled(!busy, egui::TextEdit::singleline(&mut self.vodka_exe).hint_text("Optional VODKA executable").desired_width(w));
+                        if ui.add_enabled(!busy, egui::Button::new("Browse…")).clicked() {
+                            if let Some(p) = rfd::FileDialog::new().set_title("VODKA executable").add_filter("Executable", &["exe"]).pick_file() {
+                                self.vodka_exe = p.display().to_string();
+                            }
+                        }
+                    });
+                    if ui.add_enabled(!busy && !self.folder.trim().is_empty(), egui::Button::new("Check (read-only)")).clicked() {
+                        self.run(Job::Inspect, &ctx);
+                    }
+                });
+            }
             ui.add_space(16.0);
 
             ui.horizontal(|ui| {
@@ -229,3 +269,4 @@ fn status_line(ui: &mut egui::Ui, text: &str, color: egui::Color32) {
         ui.add(egui::Label::new(RichText::new(text).color(theme::TEXT)).wrap());
     });
 }
+
