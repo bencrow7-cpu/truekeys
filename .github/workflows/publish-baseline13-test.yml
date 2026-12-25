@@ -1,0 +1,81 @@
+name: Publish approved Baseline 13 test release
+on:
+  push:
+    branches: [trukey-baseline13-test-release]
+    paths: [.github/workflows/publish-baseline13-test.yml]
+permissions:
+  contents: write
+  actions: read
+concurrency:
+  group: trukey-baseline13-test-release
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: bencrow7-cpu/truekeys
+      BASELINE: 7ce37a76a28814fc6716413d42f245729e9508bc
+      TAG: baseline-13-r51-test.3
+      FILE: TrueKeYs-Swingers-Edition-RC10-Windows-x64.zip
+      DIGEST: ebaebe9e140947dbf4cf2d7ddd505eff6de8ac56e07f868e55d3d63577e22ac4
+      RUN: '51858996493'
+      ARTIFACT: '17877665534'
+    steps:
+      - name: Verify the original successful build and download its immutable artifact
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(gh api "repos/$GH_REPO/git/ref/heads/trukey-baseline-13" --jq '.object.sha')" = "$BASELINE"
+          gh api "repos/$GH_REPO/actions/runs/$RUN" > run.json
+          jq -e --arg sha "$BASELINE" '.conclusion == "success" and .head_sha == $sha' run.json
+          gh api "repos/$GH_REPO/actions/artifacts/$ARTIFACT" > artifact.json
+          jq -e --arg sha "$BASELINE" --arg digest "sha256:$DIGEST" '.expired == false and .digest == $digest and .workflow_run.head_sha == $sha and .size_in_bytes == 11815687' artifact.json
+          gh api "repos/$GH_REPO/actions/artifacts/$ARTIFACT/zip" > "$FILE"
+          printf '%s  %s\n' "$DIGEST" "$FILE" > "$FILE.sha256"
+          sha256sum -c "$FILE.sha256"
+          unzip -t "$FILE"
+          unzip -p "$FILE" BUILD-PROVENANCE.txt | grep -F "$BASELINE"
+      - name: Create draft pre-release and verify uploaded asset
+        shell: bash
+        run: |
+          set -euo pipefail
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo 'Release already exists; refusing to replace it.'
+            exit 1
+          fi
+          cat > RELEASE-NOTES.md <<'RELEASE_NOTES'
+          # Public test update — Baseline 13 (R51)
+          
+          This is a test pre-release, not the final release. The exact approved RC10 (R51) Windows x64 package supersedes R50 for public testing. Both older public releases remain available.
+          
+          ## What's new
+          - Verified runner target snapshots and unified registration of the game and applicable runner paths.
+          - Pending native binding changes protect against redirecting installation operations to another game directory.
+          - No new runner or gameplay mapping changes. VODKA, Larpmorebetter and Both runners retain their established behavior.
+          - The R50 contextual bindings reference, F4/Backspace recovery, branding, backup cleanup/restoration and production controls are preserved.
+          
+          ## Download and testing
+          Extract the complete attached ZIP into a folder, close the runners and game, launch truekeys.exe, select the runner mode, and verify paths and installation status. Independently back up custom settings and use a disposable installation for restore/cleanup checks.
+          
+          ## Verification and limitations
+          - All 14 scheduled manual checks passed: VODKA 5, LMB 5, corrected Both runners 4. The initial shared results reflected a third-runner expectation and were superseded by the corrected retest.
+          - [Original optimized Windows build 51858996493](https://github.com/bencrow7-cpu/truekeys/actions/runs/51858996493), commit 7ce37a76a28814fc6716413d42f245729e9508bc.
+          - V door kick with melee equipment remains deferred. V with firearms, LMB when unarmed/melee-equipped. No additional runner, advanced-layer editor, or measured performance gain is claimed.
+          - The ZIP is the exact tested package; historical Markdown cleanup is scheduled for RC11.
+          - [Current goals](https://github.com/bencrow7-cpu/truekeys/blob/main/docs/FINAL-RELEASE-REQUIREMENTS.md) and [Baseline 13 acceptance record](https://github.com/bencrow7-cpu/truekeys/blob/main/docs/BASELINE-13.md).
+          
+          The original CI provenance's gameplay-unverified line predates the subsequent owner acceptance.
+          RELEASE_NOTES
+          gh release create "$TAG" "$FILE" "$FILE.sha256" --target "$BASELINE" --draft --prerelease --latest=false --title "TrueKeYs Swingers Edition — Test Release 3 (Baseline 13 / R51)" --notes-file RELEASE-NOTES.md
+          mkdir -p verified
+          gh release download "$TAG" --pattern "$FILE" --dir verified
+          printf '%s  %s\n' "$DIGEST" "verified/$FILE" | sha256sum -c -
+      - name: Publish the verified pre-release
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh release edit "$TAG" --draft=false --prerelease --latest=false
+          test "$(gh api "repos/$GH_REPO/git/ref/tags/$TAG" --jq '.object.sha')" = "$BASELINE"
+          gh release view "$TAG" --json url,isDraft,isPrerelease,tagName,assets
