@@ -1913,7 +1913,10 @@ mod game {
         let down = key.is_some_and(|c| host::os::async_key_down(i32::from(c)));
         let inputs_down = crate::overlay::on() && k.keys.iter().any(|&c|
             c < 0x100 && Some(c) != key && host::os::async_key_down(i32::from(c)));
-        if let Some(on) = k.overlay.step(key, window.is_some(), down, inputs_down) {
+        // VISE's read-only menu extension distinguishes submenu Back from actual closure.
+        // Do not infer menu depth from Backspace or any other key.
+        let observed = if key.is_some() { crate::overlay::vise_open() } else { None };
+        if let Some(on) = k.overlay.step(key, window.is_some(), down, inputs_down, observed, now) {
             k.overlay.publish();
             k.log.line(if on { "VISE overlay handoff on" } else { "VISE overlay handoff off" });
         }
