@@ -31,4 +31,27 @@ The R50 mapping body equals R48; no R49 trial code is present. V door kick with 
 - [Candidate source](https://github.com/bencrow7-cpu/truekeys/tree/trukey-swingers-rc10), exact commit `7ce37a76a28814fc6716413d42f245729e9508bc`, parent frozen R50. Installer target snapshots and verified registration centralized; pending native edits prevent cross-target VODKA mutations; read-only inspection remains. Existing runtime, editor, helpers and R50 mapping body unchanged. No new runner introduced.
 - [Optimized Windows build 51858996493](https://github.com/bencrow7-cpu/truekeys/actions/runs/51858996493) succeeded (19 steps); dependency-only cache hit/restored, first-party source freshly compiled. Runtime controls 204 + runtime 86 each development and production; layered editor 38, R50 adapter 3, context 2, new R51 target 3 passed, prior regressions and package gates passed. Runtime compile 35.87s, UI compile 52.52s, setup to artifact upload ~3m58s. No performance gain claimed.
 - [Windows artifact 17877665534](https://github.com/bencrow7-cpu/truekeys/actions/runs/51858996493/artifacts/17877665534), 11,815,687 bytes, SHA-256 `ebaebe9e140947dbf4cf2d7ddd505eff6de8ac56e07f868e55d3d63577e22ac4`. Downloaded ZIP, internal manifest, Windows x64 PE, single exact R51 INI and provenance verified.
-- Manual test results pending; public pre-release and accepted Baseline 12 remain R50.
+- Manual testing returned four shared-check failures (record below); public pre-release and accepted Baseline 12 remain R50.
+
+## RC10 (R51) manual testing — owner-reported
+
+| Test | VODKA | LMB |
+|---|---|---|
+| Installer recognizes R51 before game launch | Pass | Pass |
+| Game and runner-specific paths persist after reopening installer | Pass | Pass |
+| Read-only check and installation work correctly | Pass | Pass |
+| Contextual Bindings editor saves and confirms runtime reload | Pass | Pass |
+| Gameplay mappings and F4/Backspace recovery remain unchanged | Pass | Pass |
+
+| Shared verification | Result |
+|---|---|
+| Switching between all three runner modes retains correct paths and settings | Fail |
+| Installation, cleanup and restoration work on a disposable installation | Fail |
+| Profiles and current restoration point remain intact | Fail |
+| Pending native binding changes prevent switching installation targets without altering saved paths | Fail |
+
+**10 Pass / 4 Fail / 0 Partial / 0 Skip.** Owner notes: too many Markdown files in candidate packages; no sign of a third runner in the menu.
+
+**Disposition:** R51 is not accepted or promoted; retain approved R50. The test wording "three runner modes" referred to VODKA, Larpmorebetter and Both runners, not three distinct runners. R51 introduces no new runner. Clarify whether Both runners was missing or the failures concern behavior within the existing modes. Until details are obtained, retain the four reported failures without inferring their causes or assuming loss of real data. Avoid further destructive testing against live installations; use only disposable fixtures and retain existing backups.
+
+**Next candidate:** Start from R50, investigate shared-operation, persistence/restoration and pending-target safeguards; only reintroduce proven R51 changes. Simplify distribution packaging: keep required executable/DLL/helper/config/icon files, LICENSE/THIRD-PARTY notices, checksum and provenance files and one consolidated user guide. Keep historical baseline/candidate Markdown and roadmaps on GitHub, not inside future Windows ZIPs. Preserve existing frozen branches and artifacts. A separate third runner requires a named supported runner and verified discovery/ownership/install/restore contract.
