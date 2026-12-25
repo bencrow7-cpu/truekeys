@@ -91,17 +91,7 @@ impl InstallTab {
             // The R40 Windows package uses the same read-only inventory on the VODKA page.
             #[cfg(windows)]
             let preflight = if matches!(&job, Job::Inspect | Job::Install) {
-                use std::os::windows::process::CommandExt;
-                (|| -> Result<(), String> {
-                    let helper = std::env::current_exe().map_err(|e| e.to_string())?.with_file_name("lmb-helper.exe");
-                    let mut cmd = std::process::Command::new(helper);
-                    cmd.arg(&dir).arg("--game-only").creation_flags(0x08000000).env("PYTHONIOENCODING", "utf-8");
-                    if !vodka_exe.is_empty() { cmd.arg("--vodka-exe").arg(&vodka_exe); }
-                    let out = cmd.output().map_err(|e| format!("Could not run the bundled preflight helper: {e}"))?;
-                    log.extend(String::from_utf8_lossy(&out.stdout).lines().map(str::to_string));
-                    log.extend(String::from_utf8_lossy(&out.stderr).lines().map(str::to_string));
-                    if out.status.success() { Ok(()) } else { Err("Input ownership preflight stopped; review the report.".into()) }
-                })()
+                crate::app::runner_adapters::vodka_preflight(&dir, &vodka_exe, &mut log)
             } else { Ok(()) };
             #[cfg(not(windows))]
             let preflight: Result<(), String> = Ok(());

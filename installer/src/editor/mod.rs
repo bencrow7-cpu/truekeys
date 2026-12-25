@@ -5,6 +5,7 @@
 //! for the current default truekeys.ini.
 
 pub mod actions;
+pub mod binding_context;
 pub mod doc;
 pub mod keys;
 pub mod layout;

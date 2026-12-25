@@ -43,7 +43,7 @@ pub const GROUPS: [&str; 3] = ["On foot", "Vehicles", "Menus"];
 pub static STATES: &[State] = &[
     st("foot", "On foot", "On foot", &["foot"], &["foot"], Some("The base layer for aiming and parachuting too."), false),
     st("aim", "Aiming", "On foot", &["aim", "foot"], &["foot"], Some("While the aim key (right mouse) is held on foot. Keys not set here act as on foot."), false),
-    st("melee", "No gun in hand", "On foot", &["melee", "foot"], &["foot"], Some("On foot while no firearm is in hand (unarmed, a melee weapon, a throwable): left click punches or swings. With a gun out it only shoots. Keys not set here act as on foot."), false),
+    st("melee", "No gun in hand", "On foot", &["melee", "foot"], &["foot"], Some("On foot without a firearm. The runtime further distinguishes unarmed, equipped melee, throwables and carried items; check Conditional gameplay mappings on a selected key. Unset keys act as on foot."), false),
     st("wheel", "Weapon wheel", "On foot", &["wheel", "foot"], &["wheel"], Some("While the weapon wheel key is held."), false),
     st("parachute", "Parachute", "On foot", &["foot"], &["parachute"], Some("Movement comes from the on-foot section; the parachute actions are native keys."), false),
     st("lockpick", "Lockpicking", "On foot", &["foot"], &["lockpick"], Some("Minigames: W A S D is the left stick and the mouse the right one."), false),
@@ -510,7 +510,7 @@ pub enum Src {
 
 /// The [options] keys truekeys watches itself: (option, label, what it does, a state it counts in).
 pub static KEY_OPTIONS: &[(&str, &str, &str)] = &[
-    ("overlay_key", "VISE overlay handoff", "Press the VISE menu hotkey F4 to release gameplay input; press again to resume. Changing this option does not change VISE itself."),
+    ("overlay_key", "VISE overlay handoff", "Press the configured VISE toggle (F4 in the approved default) to hand off gameplay input; press again to resume. Backspace returns from submenus and exits the root menu with controls restored. Changing this option does not change VISE itself."),
     ("aim_key", "Aim layer", "Held on foot, the Aiming keys come in front of the on-foot ones. Aiming itself is the game's AIM action (on right mouse by default)."),
     ("pressure_key", "Pressure meter", "Tap it to open the trigger pressure meter, then move the mouse up / down (the throttle in vehicles, how hard minigame triggers press); tap again to close. Or hold it to adjust only while held."),
 ];
