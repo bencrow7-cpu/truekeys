@@ -251,7 +251,7 @@ impl SettingsTab {
             theme::row(ui, "Game folder", Some(if folder.is_empty() { "Not chosen yet: see the Install tab." } else { &folder }), |_| {});
             theme::divider(ui);
             let mut rollback = shared.settings.auto_rollback;
-            theme::row(ui, "Undo a save the game rejects", Some("If truekeys finds problem lines in a new file, put the old one back."), |ui| {
+            theme::row(ui, "Undo a save the game rejects", Some("If the runtime finds problem lines in a new file, put the old one back."), |ui| {
                 if theme::toggle(ui, &mut rollback).changed() {
                     shared.settings.auto_rollback = rollback;
                     shared.save_settings();

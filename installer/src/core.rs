@@ -86,13 +86,13 @@ impl DiskInstallState {
     pub fn message(self) -> &'static str {
         match self {
             Self::Unsupported => "No supported game found.",
-            Self::NotInstalled => "Supported game found; TrueKeys is not installed.",
+            Self::NotInstalled => "Supported game found; TrueKeYs Swingers Edition is not installed.",
             Self::UnknownLoader => "Unknown loader; existing file left alone.",
             Self::MissingOriginal => "Original loader missing or unverified; restore game files first.",
-            Self::MissingBindings => "TrueKeys loader found, but bindings are missing, empty or unreadable.",
-            Self::MissingIcons => "TrueKeys loader found, but the icon library is missing or empty.",
-            Self::Older => "Older TrueKeys installation detected on disk; update available.",
-            Self::Current => "Current TrueKeys loader and required files detected on disk. No game launch required.",
+            Self::MissingBindings => "TrueKeYs Swingers Edition loader found, but bindings are missing, empty or unreadable.",
+            Self::MissingIcons => "TrueKeYs Swingers Edition loader found, but the icon library is missing or empty.",
+            Self::Older => "Older TrueKeYs Swingers Edition installation detected on disk; update available.",
+            Self::Current => "Current TrueKeYs Swingers Edition loader and required files detected on disk. No game launch required.",
         }
     }
 }

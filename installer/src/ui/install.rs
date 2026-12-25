@@ -22,8 +22,8 @@ pub fn describe(s: &Status) -> (String, bool) {
         (false, false) => "",
     };
     match s.loader {
-        Loader::Truekeys { current: true } => (format!("truekeys is installed and up to date ({game}).{pengvin}"), true),
-        Loader::Truekeys { current: false } => (format!("An older truekeys is installed ({game}). Update to this version.{pengvin}"), true),
+        Loader::Truekeys { current: true } => (format!("{} is installed and up to date ({game}).{pengvin}", crate::PRODUCT_NAME), true),
+        Loader::Truekeys { current: false } => (format!("An older {} installation is present ({game}). Update to this version.{pengvin}", crate::PRODUCT_NAME), true),
         Loader::Original => (format!("Supported game found ({game}). Ready to install."), true),
         Loader::Missing if s.original_kept => (format!("Supported game found ({game}). Ready to install."), true),
         Loader::Missing => (format!("The game's {} is missing: restore the game's files first.", core::LOADER), false),
@@ -165,7 +165,7 @@ impl InstallTab {
 
         super::page(ui, 720.0, |ui| {
             super::logo::show(ui, super::logo::Kind::Install);
-            ui.label(RichText::new("Install truekeys").size(22.0).strong());
+            ui.label(RichText::new(format!("Install {}", crate::PRODUCT_NAME)).size(22.0).strong());
             ui.label(theme::muted("Native keyboard and mouse controls. Pick the game folder (the one with the game's .exe), then install. Start the game the way you always do."));
             ui.add_space(12.0);
 
@@ -203,7 +203,7 @@ impl InstallTab {
                                 status_line(ui, &text, if good { theme::GOOD } else { theme::WARN });
                             }
                             if !s.patched_copies.is_empty() {
-                                status_line(ui, "An older truekeys (a patched copy of the game) is here; it isn't needed any more. Uninstall removes it.", theme::WARN);
+                                status_line(ui, "A legacy TrueKeys installation (a patched copy of the game) is here; it isn't needed any more. Uninstall removes it.", theme::WARN);
                             }
                         }
                         Err(e) => status_line(ui, e, theme::BAD),
@@ -237,7 +237,7 @@ impl InstallTab {
                     theme::divider(ui);
                 }
                 let mut on = self.vodka.unwrap_or(st.is_some_and(|s| s.vodka));
-                theme::row(ui, "I use VODKA", Some("Switches VODKA's own keyboard and mouse mode off, so truekeys' keys are the only ones."), |ui| {
+                theme::row(ui, "I use VODKA", Some("Switches VODKA's own keyboard and mouse mode off, so only the shared keyboard and mouse mappings are active."), |ui| {
                     ui.add_enabled_ui(!busy, |ui| {
                         if theme::toggle(ui, &mut on).changed() {
                             self.vodka = Some(on);

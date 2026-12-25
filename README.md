@@ -1,3 +1,9 @@
+# TrueKeYs Swingers Edition
+
+For the Windows unified VODKA/LMB candidate, start with [the RC6 Windows quick-start guide](docs/SWINGERS-RC6.md).
+The historical upstream documentation below remains for reference; its release URLs, Linux instructions,
+logging options and upgrade behavior do not necessarily describe this Windows production candidate.
+
 <p align="center">
   <img src="docs/img/truekeys-banner.svg" alt="truekeys" width="560">
 </p>

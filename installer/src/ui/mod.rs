@@ -441,8 +441,7 @@ impl App {
         });
         ui.horizontal(|ui| {
             ui.add_space(4.0);
-            logo::show(ui, logo::Kind::Bar).on_hover_text(format!("{} {}", crate::PRODUCT_NAME, env!("CARGO_PKG_VERSION")));
-            ui.label(RichText::new("Swingers Edition").strong());
+            ui.label(RichText::new(crate::PRODUCT_NAME).strong()).on_hover_text(format!("{} {}", crate::PRODUCT_NAME, env!("CARGO_PKG_VERSION")));
             ui.add_space(16.0);
             let installing = self.install.busy();
             #[cfg(windows)]

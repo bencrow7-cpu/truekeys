@@ -148,7 +148,7 @@ impl LmbTab {
         super::page(ui, 720.0, |ui| {
             super::logo::show(ui, super::logo::Kind::Install);
             ui.label(RichText::new(if both { "Install for both runners" } else { "Install for Larpmorebetter" }).size(22.0).strong());
-            ui.label(theme::muted("R42 uses one shared game directory for installation, Bindings and Settings. R40 input ownership checks and backup format are retained."));
+            ui.label(theme::muted("One shared game directory for installation, Bindings and Settings. Input ownership checks and the existing backup format are retained."));
             ui.add_space(12.0);
             theme::card().show(ui, |ui| {
                 ui.set_width(ui.available_width());
@@ -208,7 +208,7 @@ impl LmbTab {
                         }
                     });
                 }
-                ui.label(RichText::new("Close both runners. Existing R38/R39 backups stay intact. Verified R37 native files are archived.").color(theme::WARN));
+                ui.label(RichText::new("Close both runners and the game. Existing R38/R39 backups stay intact. Verified R37 native files are archived.").color(theme::WARN));
                 ui.add_enabled(!busy, egui::Checkbox::new(&mut self.confirmed_closed, "The runner and game are closed"));
                 let pending_ok = shared.settings.pending_label.is_empty()
                     || shared.settings.game_folder.is_empty()
