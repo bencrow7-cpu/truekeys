@@ -1,6 +1,6 @@
 # TrueKeYs Swingers Edition — Final release requirements
 
-**Status:** Approved requirements; Baseline 11 (RC7/R48) is the current accepted development baseline. Final release remains pending.  
+**Status:** Approved requirements; Baseline 11 (RC7/R48) is the current accepted development baseline. Initial public test pre-release is published; final release remains pending.  
 **Development reference:** Baseline 6 (R42), `325761cdd30ee64aa9f79657d7be3f8b289e801d`.  
 **Scope:** Requirements and implementation status. Preserve every frozen baseline.
 
@@ -30,22 +30,47 @@
 - Keep Baseline 6 (R42) and all earlier baseline refs intact; perform future changes on distinct candidate/release branches.
 - Preserve R41 layered editor improvements, Baseline 5 (R40) migration/preflight and backup behavior, the R35 mapping body and all approved control mappings.
 - Preserve unified installer, shared path registration, remembered runner mode/paths and shared editor access/persistence.
-- Retain the documented R42 non-blocking issue: one unidentified runner acknowledged the installation only after the game was launched. Both runners mode worked. Do not infer the affected runner or root cause; defer investigation to installer maintenance.
+- Preserve historical R42 issue documentation: one unidentified runner acknowledged installation only after launching the game. Both runners mode worked. RC3/R44 prelaunch recognition corrected the reported behavior and both runners passed later acceptance; do not infer the historical runner or root cause.
 - R42 acceptance was 18 Pass / 1 Partial / 0 Fail / 0 Skip for installer/editor checks; gameplay validation was outside that scope. A successful CI build is not a gameplay verification.
 - Build and verify a ready-to-use Windows x64 package with successful CI and a valid artifact, and perform focused final validation of branding, production logging suppression, installation, editor persistence and supported-runner compatibility before release.
 - Present manual test groups using vertically stacked interactive Pass/Fail/Partial/Skip controls, notes, and a Submit test results button.
 
-## 5. Implementation status
-See [Baseline 11 acceptance and provenance](BASELINE-11.md) for the current verified source and artifact.
+## 5. Project goals and completion — December 25, 2026
 
-| Area | Current status |
-|---|---|
-| Installer/edition branding | Accepted in RC6 and RC7 (approved angled neon artwork); internal filenames and existing taskbar icon retained. |
-| Unified VODKA/LMB/Both operation | Accepted in targeted manual checks; future runner modularization remains a requirement. |
-| Prelaunch installation recognition | RC3/R44 corrected the reported R42 issue; verified in subsequent candidates, including R48. |
-| VISE F4 and Backspace recovery | RC2 and RC4 corrections accepted; regression checks passed in R48. |
-| Production diagnostic suppression | RC5/R46 manual checks passed; production CI and selected marker checks continue. No performance benchmark claimed. |
-| Obsolete backup cleanup | RC7/R48 explicit verified cleanup and restoration passed; essential and unverified files retained. |
-| Release validation | Optimized Windows RC7 build passed; 13 prior acceptance checks and 10 gameplay checks passed, with 2 Partial results for door-kick prompt/execution. RC8/R49 compiled but failed the survival-knife V door-kick target in both runners on the initial and corrected targeted retest (6 Pass / 2 Fail). No unrelated regressions reported. Keep R48 as the approved baseline; the V preference remains open pending verified door-specific context. See Baseline 11 gameplay record. Final release remains pending. |
+**Initial public test release:** [Baseline 11 / RC7 (R48)](https://github.com/bencrow7-cpu/truekeys/releases/tag/baseline-11-r48-test.1), published as a pre-release, not the final release.  
+**Latest development candidate:** [RC9 / R50](https://github.com/bencrow7-cpu/truekeys/tree/trukey-swingers-rc9) — optimized Windows CI passed; owner testing in progress.  
+**Accepted baseline:** R48, unchanged. [Full acceptance and provenance](BASELINE-11.md).
 
-This documentation update does not change the frozen source or regenerate the tested artifact.
+**Milestone completion: 9 of 13 (69%) complete/accepted for their stated scope; 2 in candidate testing, 1 deferred, 1 pending.** This is an equally weighted milestone count, not an estimate of engineering effort, ETA, complete control coverage, or final release readiness.
+
+| # | Goal | Completion level | Current evidence / next step |
+|---|---|---|---|
+| 1 | Preserve and validate native keyboard/mouse gameplay controls | Complete for baseline scope | R48 verified light/heavy combos, locked-on melee and defense, reflex-sight fine aim; door-kick preference separately tracked below. |
+| 2 | Unified VODKA/LMB/Both installer, settings and shared mapping/editor | Accepted | R42 onward; existing mode selection, shared paths, persistence and restore verified. |
+| 3 | Recognize installations before game launch | Accepted | RC3/R44 corrected the reported R42 issue; verified through R48. |
+| 4 | F4 VISE overlay, submenu Backspace and gameplay input recovery | Accepted | RC2/R43 and RC4/R45; verified on both runners. |
+| 5 | Production diagnostic suppression | Accepted | RC5/R46 gameplay checks passed; production gates retained. No measured FPS gain claimed. |
+| 6 | TrueKeYs Swingers Edition branding | Accepted | RC6/R47 and RC7/R48; approved angled neon artwork and user-visible naming. Internal compatibility names and existing taskbar icon retained. |
+| 7 | Obsolete backup cleanup and safe restoration | Accepted | RC7/R48 cleanup and disposable-install restoration passed; current restoration point, essential and unverified files protected. |
+| 8 | Verified optimized Windows x64 build pipeline | Complete | Successful R48 and R50 CI; dependency-only caching, retained regression gates, checked ZIP contents and exact INI. |
+| 9 | Initial public test release | Complete | Verified R48 ZIP and checksum published on GitHub Releases; exact frozen baseline tag. |
+| 10 | Modular runner support / future runner integration | In candidate testing | RC9/R50 introduces typed VODKA/LMB/Both installer adapters; automated tests passed. Manual acceptance and future runner-specific discovery/ownership interfaces remain; no new runner is claimed. |
+| 11 | Context-rich binding descriptions and remapping assistance | In candidate testing | RC9/R50 adds searchable learned action explanations and read-only INI-derived conditional key reference. Manual verification underway; advanced-layer editing is not implemented in this candidate. |
+| 12 | Preferred V door-kick with melee weapon, without combat conflicts | Deferred | RC8/R49 failed the survival-knife target in both runners. Retain R48: V with firearm, LMB unarmed/melee-equipped, until a door-specific context is confirmed. |
+| 13 | Final release validation and promotion | Pending | Accept RC9 or subsequent candidate, address or explicitly disposition outstanding issues, verify packaging/documentation and regression results, then obtain owner approval for final release. |
+
+### Current testing priorities
+
+1. RC9: verify runner-specific installation, shared mode, bindings context/search and remapping reference, save/reload, F4/Backspace and unchanged R48 gameplay.
+2. After RC9 acceptance: continue modular runner support without duplicating the runtime/editor; expand adapter coverage and verify compatibility on existing runners before adding any new runner.
+3. Revisit door-specific native context only with sufficient evidence. Other historically unverified contextual actions (such as a dedicated grapple-turn mapping) should be tested separately before claiming completion; no additional key changes are implied by this roadmap.
+4. Finish focused final acceptance, user documentation, compatibility scope and release approval.
+
+### Release and test evidence
+
+- R48: 13/13 scheduled acceptance checks passed; subsequent gameplay 10 Pass / 2 Partial (door-kick preference). Combined 23 Pass / 2 Partial; R48 remains the accepted baseline.
+- R49: 6 Pass / 2 Fail in the authoritative corrected door-kick retest. Not promoted.
+- R50: optimized Windows build and automated tests passed; manual testing is pending. [Candidate build](https://github.com/bencrow7-cpu/truekeys/actions/runs/51854901607).
+- R48 initial test release: exact precompiled ZIP from run 51755799778, verified SHA-256 `de2e6d38bb65b3c7a4ede6511c9e630cec942e8ba3a48340bbad5eadcae9e92d`. [Publication verification workflow](https://github.com/bencrow7-cpu/truekeys/actions/runs/51856647811). No gameplay or installer source changed to publish it.
+
+This status page is maintained on the default branch; frozen baseline source and release asset remain unchanged.
