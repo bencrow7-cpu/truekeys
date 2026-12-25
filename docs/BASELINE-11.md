@@ -69,7 +69,7 @@ Owner observation: door kick prompt shows V with a firearm equipped, and LMB wit
 
 Investigate native door-context detection and prompt/action agreement. Prefer V for a confirmed door-kick context with a melee weapon, retaining existing mappings and behavior elsewhere, particularly melee attacks, grappling, melee-weapon throwing, firearm strikes and aimed throw cancellation. Do not bind V globally to an attack or introduce duplicate keys; retain the native-action and one-function/one-key rules. Confirm the actual action and the visible prompt in both runners, including firearm, melee-equipped and unarmed contexts; test normal combat and context exit for conflicts. If reliable context isolation is unavailable, stop and report rather than changing stable bindings.
 
-**Owner direction:** include door-kick work in the next planned development build and its normal test cycle rather than requiring a standalone diagnostic candidate. Keep any additional diagnostic instrumentation restricted to development/testing; optimized production logging suppression remains required. The known ATTACK/SHOVE hints are shared with combat and the armed-weapon guard must not be removed solely on that evidence. A narrow SHOVE-only trial is implemented and compiled in RC8; gameplay correctness is not verified.
+**Owner direction:** include door-kick work in the next planned development build and its normal test cycle rather than requiring a standalone diagnostic candidate. Keep any additional diagnostic instrumentation restricted to development/testing; optimized production logging suppression remains required. The known ATTACK/SHOVE hints are shared with combat and the armed-weapon guard must not be removed solely on that evidence. A narrow SHOVE-only trial was implemented and compiled in RC8. It did not correct the reported survival-knife door kick; see the results below.
 
 Earlier test results do not establish present failures. The current INI intentionally does not expose an unverified grapple-turn action. Baseline 11 remains frozen; the observation does not constitute a candidate fix or baseline promotion.
 
@@ -82,4 +82,22 @@ Future runner adapter expansion remains a development requirement; no additional
 - [Windows x64 ZIP](https://github.com/bencrow7-cpu/truekeys/actions/runs/51840187421/artifacts/17869747595), 11,801,542 bytes, SHA-256 `ceb52c016cf175ed93165b84b29a5bd2c5070bc43abbfe6fd1e6e2f0863b5caa`; artifact expiry January 24, 2027.
 - CI: 205 controls + 87 runtime tests in each featured configuration, all installer and patcher, editor, registration, candidate replacement, runner compatibility, production marker and frozen helper checks passed. ZIP verified against GitHub digest, internal manifest (23 files), exact R49 INI (line endings normalized), executable signatures, approved embedded logo and provenance.
 - Approximate stage durations from CI log boundaries: dependency cache restore 26s, runtime tests 29s, runtime and icon compile 38s, editor tests 21s, candidate UI tests 9s, installer compile 52s, packaging 10s, package verification 6s; checkout to upload ~3m40s. No isolated cache performance claim is made.
-- The SHOVE-only trial is deliberately not a confirmed door identifier. Generic ATTACK, stale or conflicting hints, aiming, carry and unknown hands do not enable it. An NPC SHOVE prompt may still match; manually test both runners and reject any suppression/conflict. No gameplay tests yet; Baseline 11 stays frozen.
+- The SHOVE-only trial is deliberately not a confirmed door identifier. Generic ATTACK, stale or conflicting hints, aiming, carry and unknown hands do not enable it. An NPC SHOVE prompt may still match; manually test both runners and reject any suppression/conflict. Gameplay results are recorded below; Baseline 11 stays frozen.
+
+
+### RC8 (R49) manual gameplay — owner-reported results
+
+| Test | VODKA | LMB |
+|---|---|---|
+| Firearm equipped: V prompt and door kick | Pass | Pass |
+| Melee weapon equipped: V prompt and door kick | Fail | Fail |
+| Unarmed: LMB prompt and door kick | Pass | Pass |
+| Normal unarmed/armed LMB/N attacks and combos | Pass | Pass |
+| Locked-on melee, block and dodge | Pass | Pass |
+| V grapple, melee-weapon throw and firearm strike outside door context | Pass | Pass |
+| NPC interactions and leaving door context without unintended attacks/stuck inputs | Pass | Pass |
+| F4/Backspace VISE recovery | Pass | Pass |
+
+**14 Pass / 2 Fail / 0 Partial / 0 Skip.** Owner tested the survival knife: the door prompt displayed LMB and the kick executed with LMB in both runners. The intended V remap failed; no regressions were reported in the remaining tested cases. The result does not establish which native prompt token was active or whether the experimental layer became eligible.
+
+**Disposition:** RC8 remains an unsuccessful experimental candidate; Baseline 11 (R48) stays approved. Recommend excluding the unverified SHOVE-only layer from the next unrelated development candidate, preserving the working LMB door action until a door-specific native context can be verified. Do not broaden the shared ATTACK/SHOVE gate solely to force V.
