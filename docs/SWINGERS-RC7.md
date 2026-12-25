@@ -7,8 +7,6 @@ briefs hanging diagonally downward, directly from the y (approved angled revisio
 compatible. The installer artwork is a transparent standalone rendering of the
 approved reference; the existing Windows/taskbar icon is unchanged.
 
-**Acceptance:** RC7/R48 was approved as Baseline 11 after 13/13 manual checks passed. See [the acceptance record](BASELINE-11.md) for the tested artifact and ongoing gameplay verification.
-
 ## Windows testing
 Extract the entire package and open truekeys.exe. Follow the previous RC6 Windows
 guide for installation. Close both runners and the game before install/restore.
@@ -32,7 +30,5 @@ back up any still-needed older settings separately before using the action.
 
 Verify restoration remains available on a disposable test installation; avoid
 removing your only working runtime. Production diagnostic suppression is unchanged.
-CI verified the asset, mappings, migration regressions, cleanup safeguards and
-frozen helper behavior. RC7 manual acceptance confirmed display, installation,
-editor access, mapped input recovery and cleanup/restore within the scheduled scope;
-broader gameplay validation remains in progress.
+CI verifies the asset, mappings, migration regressions, cleanup safeguards and
+frozen helper behavior; live Windows display and gameplay require user acceptance.

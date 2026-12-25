@@ -1,8 +1,8 @@
 //! R42 shared game runtime and LMB profile setup.
-use std::{path::PathBuf, process::Command, os::windows::process::CommandExt, sync::mpsc};
+use std::{path::PathBuf, sync::mpsc};
 use eframe::egui::{self, RichText};
 use super::{theme, Shared};
-use crate::app::data::Settings;
+use crate::app::{data::Settings, runner_adapters::{self, SharedOperation}};
 use crate::core::DiskInstallState;
 
 enum Done {
@@ -49,14 +49,18 @@ impl LmbTab {
         self.disk_requested = true;
         self.disk = None;
         std::thread::spawn(move || {
-            let result = crate::core::inspect(&game)
-                .map(|s| s.disk_installation(&game)).map_err(|e| e.to_string());
+            let result = runner_adapters::disk_status(&game);
             let _ = tx.send(Done::Disk(result));
             ctx.request_repaint();
         });
     }
 
     fn run(&mut self, action: &'static str, ctx: &egui::Context) {
+        let Some(operation) = SharedOperation::from_flag(action) else {
+            self.ok = false;
+            self.log = "Unsupported runner operation.".into();
+            return;
+        };
         let folder = PathBuf::from(self.folder.trim());
         let game = PathBuf::from(self.game.trim());
         let vodka_exe = self.vodka_exe.trim().to_string();
@@ -68,47 +72,18 @@ impl LmbTab {
         self.disk = None;
         self.disk_requested = true;
         std::thread::spawn(move || {
-            let result = (|| -> std::io::Result<_> {
-                let helper = std::env::current_exe()?.with_file_name("lmb-helper.exe");
-                let mut cmd = Command::new(helper);
-                cmd.arg(&folder).arg(&game).creation_flags(0x08000000).env("PYTHONIOENCODING", "utf-8");
-                if !vodka_exe.is_empty() { cmd.arg("--vodka-exe").arg(&vodka_exe); }
-                if action != "--install" {
-                    if !action.is_empty() { cmd.arg(action); }
-                    return cmd.output();
-                }
-                // Preflight runner ownership before updating the shared game installation.
-                let mut check = cmd.output()?;
-                if !check.status.success() { return Ok(check); }
-                let mut log = Vec::new();
-                if let Err(e) = crate::core::install(&game, None, Some(true), None, &mut log) {
-                    check.stderr.extend_from_slice(format!("\n{}\nSTOP: {e}",log.join("\n")).as_bytes());
-                    return Err(std::io::Error::other(String::from_utf8_lossy(&check.stderr).into_owned()));
-                }
-                cmd.arg("--install");
-                let mut result = cmd.output()?;
-                let mut combined = log.join("\n").into_bytes();
-                combined.push(b'\n');
-                combined.extend_from_slice(&result.stdout);
-                result.stdout = combined;
-                Ok(result)
-            })();
-            let disk = crate::core::inspect(&game)
-                .map(|s| s.disk_installation(&game)).map_err(|e| e.to_string());
+            let result = runner_adapters::run_shared(&folder, &game, &vodka_exe, operation);
+            let disk = runner_adapters::disk_status(&game);
             let (ok, log, register) = match result {
                 Ok(output) => {
                     let helper_ok = output.status.success();
                     let mut log = format!("{}{}", String::from_utf8_lossy(&output.stdout), String::from_utf8_lossy(&output.stderr));
-                    let verified = disk.as_ref().is_ok_and(|s| s.current());
-                    let supported = disk.as_ref().is_ok_and(|s| *s != DiskInstallState::Unsupported);
-                    let non_registering = action == "--restore" || action == "--cleanup-backups";
-                    let register = helper_ok && !non_registering && supported
-                        && (action != "--install" || verified);
-                    if !non_registering {
+                    let (ok, register) = runner_adapters::shared_result(operation, helper_ok, &disk);
+                    if !operation.non_registering() {
                         log.push_str(if register { "\nShared game folder verified for editor registration." }
                             else { "\nEditor registration not performed: check the operation and disk status." });
                     }
-                    (helper_ok && (register || non_registering), log, register)
+                    (ok, log, register)
                 }
                 Err(e) => (false, format!("Could not run the bundled LMB helper: {e}. Extract the entire package."), false),
             };

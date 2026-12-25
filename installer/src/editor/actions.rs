@@ -117,7 +117,8 @@ pub fn search(query: &str, contexts: &[&str]) -> Vec<&'static ActionInfo> {
     let mut hits: Vec<(u8, &ActionInfo)> = all()
         .iter()
         .filter(|a| {
-            let hay = format!("{} {} {} {}", a.label, a.name, a.purpose, a.context).to_ascii_lowercase();
+            let hay = format!("{} {} {} {} {}", a.label, a.name, a.purpose, a.context,
+                super::binding_context::action_note(&a.name).unwrap_or("")).to_ascii_lowercase();
             words.iter().all(|w| hay.contains(w.as_str()))
         })
         .map(|a| {

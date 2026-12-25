@@ -16,7 +16,7 @@ use crate::editor::labels::Category;
 use crate::editor::model::{self, Model, State, View, WarnKind, Warning, STATES};
 use crate::editor::ops::AddTo;
 use crate::app::share;
-use crate::editor::{actions, layout, ops, presets};
+use crate::editor::{actions, binding_context, layout, ops, presets};
 
 /// The file being edited and its history.
 struct Editor {
@@ -1078,6 +1078,25 @@ impl BindingsTab {
             });
         });
         ui.add_space(6.0);
+        // The normal keyboard view represents a base state. Show real runtime-selected
+        // lines from the loaded INI separately so users can plan coordinated remaps.
+        if matches!(state.id, "foot" | "aim" | "melee") {
+            let routes = binding_context::routes_for_key(&ed.model, &key);
+            if !routes.is_empty() {
+                egui::CollapsingHeader::new(format!("Conditional gameplay mappings ({})", routes.len()))
+                    .id_salt(("conditional-routes", state.id, &key)).show(ui, |ui| {
+                        ui.label(theme::muted("Read-only reference from your current INI. These layers become active only in the indicated gameplay context; moving a base binding may require related layer changes."));
+                        for route in routes {
+                            ui.label(RichText::new(route.scope.label).strong().color(theme::TEXT));
+                            ui.label(RichText::new(route.scope.explanation).size(12.0).color(theme::MUTED));
+                            let value = if route.value.is_empty() { "blocked / empty override" } else { route.value };
+                            ui.label(RichText::new(format!("[{}]  {}", route.scope.section, value)).monospace().size(11.5).color(theme::FAINT));
+                            ui.add_space(4.0);
+                        }
+                    });
+                ui.add_space(6.0);
+            }
+        }
         let rows = model::key_rows(&ed.model, &slot);
         if rows.is_empty() {
             ui.label(theme::muted("This key does nothing here. Add an action to give it one."));
@@ -1409,6 +1428,9 @@ impl BindingsTab {
                         if !a.purpose.is_empty() {
                             ui.label(RichText::new(&a.purpose).color(theme::MUTED).size(12.5));
                         }
+                        if let Some(note) = binding_context::action_note(&a.name) {
+                            ui.label(RichText::new(format!("Swingers Edition context: {note}")).color(theme::MUTED).size(12.5));
+                        }
                     });
                     let r = ui.interact(resp.response.rect, ui.id().with(("pick", a.index)), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
                     if r.hovered() {
@@ -1524,7 +1546,8 @@ fn section_label(section: &str) -> String {
         "mouse" => "Mouse".into(),
         "groups" => "Groups".into(),
         "common" => "Every state".into(),
-        s => STATES.iter().find(|st| st.sections[0] == s).map_or_else(|| format!("[{s}]"), |st| st.label.to_string()),
+        s => binding_context::scope(s).map(|scope| format!("{} [{}]", scope.label, s)).unwrap_or_else(||
+            STATES.iter().find(|st| st.sections[0] == s).map_or_else(|| format!("[{s}]"), |st| st.label.to_string())),
     }
 }
 
@@ -1581,8 +1604,13 @@ fn action_name(ui: &mut egui::Ui, name: &str, size: f32) {
     if info.is_some_and(|i| i.control == actions::GameControl::None) {
         ui.label(RichText::new("no control in this game: does nothing").size(11.5).color(theme::WARN));
     }
-    if let Some(p) = info.map(|i| i.purpose.as_str()).filter(|p| !p.is_empty()) {
-        r.on_hover_text(p);
+    let base = info.map(|i| i.purpose.as_str()).filter(|p| !p.is_empty());
+    let context = binding_context::action_note(info.map_or(name, |i| i.name.as_str()));
+    match (base, context) {
+        (Some(p), Some(note)) => { r.on_hover_text(format!("{p}\n\nSwingers Edition context: {note}")); }
+        (Some(p), None) => { r.on_hover_text(p); }
+        (None, Some(note)) => { r.on_hover_text(note); }
+        (None, None) => {}
     }
 }
 
