@@ -29,4 +29,22 @@ RC11 development: streamline distribution to one guide and essential files; cont
 
 - [Candidate source](https://github.com/bencrow7-cpu/truekeys/tree/trukey-swingers-rc11), commit `6f4afc9434d3425dabbb614a3640ba40b3cea669`, parent frozen R51. Shared backend contract separates execution from preflight/runtime/helper order; no new runner or gameplay/INI mapping-body change. Lean distribution now contains exactly ten files with one consolidated user guide.
 - [Optimized Windows run 51867162111](https://github.com/bencrow7-cpu/truekeys/actions/runs/51867162111) succeeded (19 steps); dependency-only cache hit/restored, first-party code rebuilt. Runtime 204 controls + 86 runtime passed in both development and production; layered editor 38, R50 adapter 3 and context 2, R51 target 3, new R52 backend 6 passed; all retained gates including frozen helper and exact package allowlist passed. Runtime release compile 35.60s, UI 54.61s, setup to artifact upload ~4m00s.
-- [Artifact 17880003687](https://github.com/bencrow7-cpu/truekeys/actions/runs/51867162111/artifacts/17880003687), 11,789,753 bytes, SHA-256 `c2d437ab6b6fcb9f8effb511f35a6659b4773b2fd151f023d64d8e70c8640e20`. Independently verified ZIP, all nine internal file checksums, exact ten file set (26 in RC10), x64 PE headers, exact R52 INI and guide, CI provenance. Historical Markdown retained on GitHub. No manual acceptance yet; public test release remains R51.
+- [Artifact 17880003687](https://github.com/bencrow7-cpu/truekeys/actions/runs/51867162111/artifacts/17880003687), 11,789,753 bytes, SHA-256 `c2d437ab6b6fcb9f8effb511f35a6659b4773b2fd151f023d64d8e70c8640e20`. Independently verified ZIP, all nine internal file checksums, exact ten file set (26 in RC10), x64 PE headers, exact R52 INI and guide, CI provenance. Historical Markdown retained on GitHub. Manual testing completed below; owner promotion approval pending. Public test release remains R51.
+
+### R52 consolidated manual acceptance — December 25, 2026
+
+**Owner-reported results: 9 Pass / 0 Fail / 0 Partial / 0 Skip.** No additional notes. Testing uses the consolidated development standard; retained automated regression gates and previously accepted mappings supplement the focused manual matrix.
+
+| Check | VODKA | LMB |
+|---|---|---|
+| Prelaunch recognition, read-only check and installation | Pass | Pass |
+| Reversible bindings edit saves and confirms runtime reload | Pass | Pass |
+| Normal gameplay mappings and F4/Backspace input recovery | Pass | Pass |
+
+| Shared verification | Result |
+|---|---|
+| All three modes retain correct paths and settings after reopening | Pass |
+| Disposable installation, cleanup and restoration; profiles and current restore point protected | Pass |
+| Pending native binding changes prevent target switch without modifying saved paths | Pass |
+
+R52 is eligible for promotion to Baseline 14, subject to explicit owner approval. No additional gameplay mapping changes, new runner support or final release readiness are claimed. R51 remains the accepted baseline and current public test release until promotion. Next milestone: consolidated RC12 release readiness, with a new optimized build only if substantive changes justify it.
