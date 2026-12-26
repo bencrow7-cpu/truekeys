@@ -479,6 +479,7 @@ mod game {
         r31_activity_press: crate::interaction::ActivityPress,
         r32_activity_owned: bool,
         r55_activity_presses: [crate::interaction::ActivityPress; crate::interaction::ACTIVITY_PROMPTS.len()],
+        r56_activity_presses: [crate::interaction::ActivityPress; crate::interaction::R56_RT_PROMPTS.len()],
         r32_throw_seen: bool,
         r18_heavy_start_hits: Option<u32>,
         r18_guard_since: Option<u64>,
@@ -970,6 +971,12 @@ mod game {
                 cfg.summary()
             );
             self.log.line(&l);
+            if !cfg!(feature = "production") && cfg.log {
+                self.log.line(&alloc::format!("DIAGNOSTICS: record={} dump={} auto_compare={} (files beside game)",
+                    cfg.diagnostic_record_key.map(config::key_name).unwrap_or_else(|| String::from("none")),
+                    cfg.diagnostic_dump_key.map(config::key_name).unwrap_or_else(|| String::from("none")),
+                    cfg.has_section("r56_diagnostic_capture")));
+            }
             self.status_loads += 1;
             self.status = status_text(self.status_loads, &notes);
             self.write_status();
@@ -989,6 +996,7 @@ mod game {
             self.r31_activity_press = Default::default();
             self.r32_activity_owned = false;
             self.r55_activity_presses = Default::default();
+            self.r56_activity_presses = Default::default();
             self.r32_throw_seen = false;
             self.r18_heavy_start_hits = None;
             self.r18_guard_since = None;
@@ -2113,6 +2121,7 @@ mod game {
             k.r31_activity_press = Default::default();
             k.r32_activity_owned = false;
             k.r55_activity_presses = Default::default();
+            k.r56_activity_presses = Default::default();
         }
         // The lists changed their sources: the game files its input listeners again, in every
         // frame until the routing is rebuilt (the slow work set the byte for this one).
@@ -2356,6 +2365,7 @@ mod game {
             .iter().all(|n| k.cfg.has_section(n));
         let r32 = r31 && k.cfg.has_section("r32_activity_triggers") && k.cfg.has_section("r32_armed_defense");
         let r55 = r32 && k.cfg.has_section("r55_firearm_context");
+        let r56 = r55 && k.cfg.has_section("r56_firearm_strike_aim");
         let r27 = r25 && ["r26_throw_recovery", "r27_weapon_attack", "r27_weapon_lock"].iter().all(|n| k.cfg.has_section(n))
             && (r31 || ["r27_weapon_dodge", "r27_weapon_guard"].iter().all(|n| k.cfg.has_section(n)))
             && (r28 || k.cfg.has_section("r27_drop"));
@@ -2922,6 +2932,12 @@ mod game {
         if r12 && confirmed_firearm && watch_interactions && combat_context && !wheel_key && !phone_here && !carry_hint {
             layers.insert(0, String::from("firearm_strike"));
             if r15 && aim { layers.push(String::from("firearm_aim")); }
+            // RC3: native AIM stays in place. Add only the named contextual LT
+            // while a configured firearm strike is held; never add NPC lock-on.
+            if r56 && aim && !layers.iter().any(|n| n == "radio")
+                && held.iter().any(|&key| k.cfg.binds_in("firearm_strike", key)) {
+                layers.push(String::from("r56_firearm_strike_aim"));
+            }
         }
         if r21 {
             use crate::weapons::GrapplePress;
@@ -3104,19 +3120,57 @@ mod game {
         let r55_activity_eligible = r55 && r32_activity && aim && hand_empty
             && !overlay && !k.pressure_held && !k.rings.up && k.split.levels.is_none()
             && !cable_watch && !k.cfg.pressure_key.is_some_and(|key| held.contains(&key));
-        for ((section, cancelled, _), press) in crate::interaction::ACTIVITY_PROMPTS.into_iter().zip(k.r55_activity_presses.iter_mut()) {
-            let eligible = r55_activity_eligible && k.cfg.has_section(section)
+        // RC3: a fresh, exact script direction also owns navigation in a
+        // neutral empty-hand activity, without forcing an aim/RT hold first.
+        let r56_script_safe = r56 && r32_activity_eligible && hand_empty && !overlay
+            && !k.pressure_held && !k.rings.up && k.split.levels.is_none()
+            && !cable_watch && !k.cfg.pressure_key.is_some_and(|key| held.contains(&key));
+        let r56_direction_hint = runtime::INTERACTIONS.script_direction_hint(now);
+        let r56_standalone = crate::interaction::standalone_script(r56_script_safe, hand_empty, aim, r56_direction_hint);
+        for ((section, cancelled, action), press) in crate::interaction::ACTIVITY_PROMPTS.into_iter().zip(k.r55_activity_presses.iter_mut()) {
+            // Preserve an owned direction until release even when its HUD prompt
+            // disappears in response to that press. Context loss still cancels.
+            let standalone = crate::interaction::scripted_direction(action) && r56_script_safe && !aim
+                && (r56_standalone || matches!(*press, crate::interaction::ActivityPress::Native(_)));
+            let eligible = (r55_activity_eligible || standalone) && k.cfg.has_section(section)
                 && k.cfg.has_section(cancelled);
             let start = if eligible {
                 held.iter().copied().find(|&key| k.cfg.binds_in(section, key)
                     && !k.down.get(&key).copied().unwrap_or(false)
                     && runtime::INTERACTIONS.r55_activity_hint(key, section, now))
             } else { None };
+            let before = *press;
             press.step(&held, start, eligible);
+            if r56 && before != *press {
+                diagnostic_only! { k.log.line(&alloc::format!("RC3 NAV {section}: {before:?} -> {press:?}; standalone={standalone}")); }
+            }
             match *press {
                 crate::interaction::ActivityPress::Native(_) if eligible => layers.push(String::from(section)),
                 crate::interaction::ActivityPress::Cancelled(_) if state == "foot"
                     && !phone_here && !wheel_key && !overlay
+                    && !layers.iter().any(|n| n == "radio") => layers.push(String::from(cancelled)),
+                _ => {}
+            }
+        }
+        // RC3: isolate a single exact native RT-family prompt during a
+        // positive empty-hand activity. If ambiguous, retain RC2's native
+        // Mouse1 routing. A held press never changes to a different action.
+        let r56_rt_safe = r56_script_safe && r31_eligible && !r32_activity && !aim;
+        for ((section, cancelled, _), press) in crate::interaction::R56_RT_PROMPTS.into_iter().zip(k.r56_activity_presses.iter_mut()) {
+            let eligible = r56_rt_safe && k.cfg.has_section(section) && k.cfg.has_section(cancelled);
+            let start = if eligible {
+                held.iter().copied().find(|&key| k.cfg.binds_in(section, key)
+                    && !k.down.get(&key).copied().unwrap_or(false)
+                    && runtime::INTERACTIONS.exact_rt_hint(key, section, now))
+            } else { None };
+            let before = *press;
+            press.step(&held, start, eligible);
+            if before != *press {
+                diagnostic_only! { k.log.line(&alloc::format!("RC3 ACTIVITY {section}: {before:?} -> {press:?}")); }
+            }
+            match *press {
+                crate::interaction::ActivityPress::Native(_) if eligible => layers.push(String::from(section)),
+                crate::interaction::ActivityPress::Cancelled(_) if state == "foot" && !phone_here && !wheel_key && !overlay
                     && !layers.iter().any(|n| n == "radio") => layers.push(String::from(cancelled)),
                 _ => {}
             }
@@ -3273,7 +3327,7 @@ mod game {
         }
 
         let layer = if cfg!(feature = "production") { String::new() }
-            else if wheel_key { String::from("+wheel") } else if aim { String::from("+aim") } else { layer_names };
+            else if wheel_key { String::from("+wheel") } else if aim && r56 { alloc::format!("+aim{layer_names}") } else if aim { String::from("+aim") } else { layer_names };
 
         // Add up what the held keys drive.
         let mut values: BTreeMap<usize, f32> = BTreeMap::new();
@@ -4624,7 +4678,7 @@ mod game {
             let diag_down = |key: Option<u16>| {
                 focus.is_some() && key.is_some_and(|c| {
                     table.0.get(usize::from(c)).is_some_and(|b| *b & KEY_DOWN != 0)
-                        || (matches!(c, 0x21..=0x28 | 0x2D | 0x2E) && host::os::async_key_down(i32::from(c)))
+                        || (c < 0x100 && host::os::async_key_down(i32::from(c)))
                 })
             };
             let f11 = diag_down(k.cfg.diagnostic_dump_key);
@@ -4646,6 +4700,12 @@ mod game {
                 let slots = &k.slots;
                 let mut extra = |out: &mut Vec<String>| crate::weapons::dump(base, slots, out);
                 for l in k.dev.keys(base, f11, f8, &header, hashes, &name_of, &mut extra) {
+                    k.log.line(&l);
+                }
+            }
+            if k.cfg.log && k.cfg.has_section("r56_diagnostic_capture") && !k.cfg.write_watch {
+                let header = alloc::format!("TrueKeYs 1.1 RC3 comparison state={state}{layer}");
+                for l in k.dev.auto_compare(base, pad_mode, &header) {
                     k.log.line(&l);
                 }
             }
@@ -4912,6 +4972,7 @@ mod game {
                 r31_activity_press: Default::default(),
                 r32_activity_owned: false,
                 r55_activity_presses: Default::default(),
+                r56_activity_presses: Default::default(),
                 r32_throw_seen: false,
                 r18_heavy_start_hits: None,
                 r18_guard_since: None,

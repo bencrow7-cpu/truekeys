@@ -22,6 +22,23 @@ pub(crate) const ACTIVITY_PROMPTS: [(&str, &str, &str); 7] = [
     ("r55_activity_option", "r55_activity_option_cancelled", "SCRIPT_RLEFT"),
 ];
 
+/// These are existing RT-family labels, not a claim that any uniquely means TV.
+pub(crate) const R56_RT_PROMPTS: [(&str, &str, &str); 3] = [
+    ("r56_activity_context_rt", "r56_activity_context_rt_cancelled", "CONTEXT_RT"),
+    ("r56_activity_script_rt", "r56_activity_script_rt_cancelled", "SCRIPT_RT"),
+    ("r56_activity_dance", "r56_activity_dance_cancelled", "DANCE"),
+];
+
+pub(crate) fn scripted_direction(action: &str) -> bool {
+    matches!(action, "SCRIPT_PAD_LEFT" | "SCRIPT_PAD_RIGHT" | "SCRIPT_PAD_UP" | "SCRIPT_PAD_DOWN")
+}
+
+/// No ordinary aim, combat or generic context prompt can opt into standalone
+/// scripted navigation. A known script direction is the positive evidence.
+pub(crate) fn standalone_script(eligible: bool, empty: bool, aim: bool, exact_direction: bool) -> bool {
+    eligible && empty && !aim && exact_direction
+}
+
 struct Hint {
     label: String,
     hash: u32,
@@ -110,7 +127,7 @@ impl Hints {
             }
             // Exact advertised script controls only. An unknown hash or ordinary
             // combat prompt must not turn a key into a household/activity key.
-            for (section, _, action) in ACTIVITY_PROMPTS {
+            for (section, _, action) in ACTIVITY_PROMPTS.into_iter().chain(R56_RT_PROMPTS) {
                 if label == action && cfg.binds_in(section, key) {
                     add(section);
                 }
@@ -179,7 +196,7 @@ impl Hints {
             let Some(id) = token_id(part) else { continue };
             for h in entries.iter_mut() {
                 if Self::matches(h, part, id) {
-                    if ACTIVITY_PROMPTS.iter().any(|(section, _, _)| *section == h.source) && token.contains(',') { continue; }
+                    if ACTIVITY_PROMPTS.iter().chain(R56_RT_PROMPTS.iter()).any(|(section, _, _)| *section == h.source) && token.contains(',') { continue; }
                     if ring || (fresh(h.seen, now) && fresh(h.ring, now)) {
                         h.ring = now;
                     }
@@ -213,6 +230,20 @@ impl Hints {
     /// A configured native key has its exact script/context prompt visible.
     pub fn r55_activity_hint(&self, key: u16, section: &str, now: u64) -> bool {
         self.for_button(key, section, now, |_| ()).is_some()
+    }
+
+    pub fn script_direction_hint(&self, now: u64) -> bool {
+        self.0.lock().iter().any(|h| scripted_direction(&h.label)
+            && ACTIVITY_PROMPTS.iter().any(|(section, _, _)| *section == h.source)
+            && fresh(h.seen, now))
+    }
+
+    /// If the same key advertises competing RT options, retain native fallback.
+    pub fn exact_rt_hint(&self, key: u16, section: &str, now: u64) -> bool {
+        let entries = self.0.lock();
+        let mut matching = entries.iter().filter(|h| h.key == key && fresh(h.seen, now)
+            && R56_RT_PROMPTS.iter().any(|(source, _, _)| *source == h.source));
+        matching.next().is_some_and(|h| h.source == section) && matching.next().is_none()
     }
 
     pub fn native_throw_hint(&self, now: u64) -> bool {
@@ -540,6 +571,32 @@ mod tests {
             assert!(h.r55_activity_hint(key, section, 111));
             assert!(!h.r55_activity_hint(key, section, 231));
         }
+    }
+
+    #[test]
+    fn rc3_standalone_requires_exact_script_direction_and_empty_hand() {
+        assert!(standalone_script(true, true, false, true));
+        assert!(!standalone_script(false, true, false, true));
+        assert!(!standalone_script(true, false, false, true));
+        assert!(!standalone_script(true, true, true, true));
+        assert!(!standalone_script(true, true, false, false));
+        assert!(!scripted_direction("CONTEXT_X"));
+    }
+
+    #[test]
+    fn rc3_rt_prompt_is_exact_and_ambiguous_prompts_fall_back() {
+        let (cfg, notes) = Config::parse(include_str!("../../../config/truekeys-swingers-1.1-rc3.ini"));
+        assert!(notes.is_empty(), "{notes:?}");
+        let h = configured(&cfg);
+        let key = key_code("Mouse1").unwrap();
+        h.observe("INPUT_DANCE,INPUT_ATTACK", 100);
+        assert!(!h.exact_rt_hint(key, "r56_activity_dance", 101));
+        h.observe("INPUT_DANCE", 110);
+        assert!(h.exact_rt_hint(key, "r56_activity_dance", 111));
+        h.observe("INPUT_SCRIPT_RT", 112);
+        assert!(!h.exact_rt_hint(key, "r56_activity_dance", 113));
+        assert!(!h.exact_rt_hint(key, "r56_activity_script_rt", 113));
+        assert!(!h.exact_rt_hint(key, "r56_activity_dance", 233));
     }
 
     #[test]

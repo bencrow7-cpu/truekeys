@@ -19,8 +19,8 @@ pub fn researched_label(name: &str) -> Option<ResearchedLabel> {
     let name = name.trim().to_ascii_uppercase();
     let (label, evidence, note) = match name.strip_prefix("INPUT_").unwrap_or(&name) {
         "ID_2AB" => ("Drop / put down held item", Project, "Project tests corroborate carried food/drink disposal with the native key family. Exact independent action identity is not isolated; follow the hold prompt. Not weapon drop."),
-        "ID_2A5" => ("Wardrobe interaction", Project, "Wardrobe prompt identified in accepted INI research; PR #282 also observes this raw ID near door break-in. Neither observation proves an exclusive action identity."),
-        "ID_2B6" => ("Trunk / vehicle-entry prompt", Project, "Trunk prompt identified in the accepted INI; external research also reports the same hash for the Slim Jim prompt. Do not treat it as an exclusive trunk command."),
+        "ID_2A5" => ("Wardrobe interaction", Project, "Wardrobe prompt identified in accepted INI research; PR #282 also observes this raw ID near door break-in. RC2 also observed this action repeatedly on E in household contexts. Neither observation proves an exclusive action identity."),
+        "ID_2B6" => ("Trunk / vehicle-entry prompt", Project, "Trunk prompt identified in the accepted INI; external research also reports the same hash for the Slim Jim prompt. RC2 observed it alongside ID_2A5 in contextual E interactions; do not treat it as an exclusive trunk command."),
         "ID_2B1" => ("Dispose of held item at bin", External, "Upstream PR #214 reports this HUD action at a bin. Not separately verified in Swingers Edition; do not infer every context or change its assignment."),
         "ID_2B4" => ("Smoke cigarette (reported)", External, "PengVIn controller-watch research associates hash 0x7e29e406 with smoking; requires Swingers Edition verification."),
         "ID_2B7" => ("Trunk storage interaction (reported)", External, "SixM documentation identifies hash 0x28ca46bf as a trunk storage control. Requires Swingers Edition verification."),
@@ -106,7 +106,9 @@ pub fn action_note(name: &str) -> Option<&'static str> {
         "ATTACK" => "Fire with a firearm; also used by native contextual attacks and carried-item throws. Door kick / break-in has an external exact hold-action report; our existing door mappings are unchanged pending weapon-specific verification.",
         "SHOVE" => "Shared contextual attack or shove, not a unique door-kick identifier. The proposed dedicated melee-equipped door-kick remap is deferred.",
         "CONTEXT_X" => "Native X-family context prompt; may be requested by a scripted interaction. When an empty-hand native activity owns the triggers, the exact prompt preserves this key instead of fine aim. Not a uniquely identified TV power or door-kick action.",
-        "SCRIPT_PAD_LEFT" | "SCRIPT_PAD_RIGHT" | "SCRIPT_PAD_UP" | "SCRIPT_PAD_DOWN" => "Native scripted direction, distinct from phone, radio and radar. 1.1 RC1 isolates the exact prompt in an owned empty-hand activity, including possible television channel or volume navigation; actual television IDs are unverified.",
+        "SCRIPT_PAD_LEFT" | "SCRIPT_PAD_RIGHT" | "SCRIPT_PAD_UP" | "SCRIPT_PAD_DOWN" => "Native scripted direction, distinct from phone, radio and radar. 1.1 RC1 isolates the exact prompt in an owned empty-hand activity, including possible television channel or volume navigation; RC3 permits exact script directions even without an aim hold. Actual television IDs are unverified.",
+        "DYNAMIC_SCENARIO" => "Native scenario action (0x07A), read in several RC2 controller and KBM household contexts. Does not prove a specific couch, chair or Lucia interaction.",
+        "CONTEXT_RT" | "SCRIPT_RT" => "Native contextual/scripted right-trigger action. RC3 tests exact prompt ownership for empty-hand activities; not a confirmed TV action.",
         "SCRIPT_RS" => "Native scripted right-stick-click context, possible TV close-up or inspection. Exact prompt required; television behavior unverified.",
         "SCRIPT_RLEFT" => "Native scripted X-family context; may be an activity option, not a unique television power control. Exact prompt required.",
         "MELEE_ATTACK" | "MELEE_ATTACK_LIGHT" => "Light melee with an empty hand or equipped melee weapon. The native melee alias is shared with heavy, combo and grapple attacks; check the conditional layers before moving it.",
@@ -133,7 +135,7 @@ pub fn action_note(name: &str) -> Option<&'static str> {
         "INTERACT_MIDDLE_FINGER" => "Contextual rude gesture when offered; separate from normal armed attack.",
         "SPORTS_ALTERNATE_ATTACK" => "Alternate attack in an activity or sport; not the general light or heavy melee command.",
         "SCRIPTED_FLY_ZDOWN" => "Scripted vertical descent in a flying activity; not ordinary aircraft throttle.",
-        "DANCE" => "Dance when an activity prompt owns the input; avoid carrying this press into combat.",
+        "DANCE" => "Dance when an activity prompt owns the input; avoid carrying this press into combat. RC2 observed extensive DANCE reads during a native Mouse1 activity. RC3 tests only a single exact prompt; no confirmed television identity.",
         "DANCE_MOVE_B" => "Dance move B in a prompted dance activity; not the firearm trigger outside that activity.",
         "TOGGLE_HOLSTER" => "Draw or holster on the native prompt; PR #283 reports a camera flash conflict when this action shares a key. Test photo mode separately.",
         "SNIPER_ZOOM" => "Scope or binocular zoom; other native zoom actions may depend on the equipped sight. JF v1.5.0 reports removing competing movement inputs.",
@@ -211,6 +213,14 @@ const SCOPES: &[Scope] = &[
     Scope { section: "r55_activity_up_cancelled", label: "Scripted up navigation recovery", explanation: "Suppresses the held key until release when the activity ends." },
     Scope { section: "r55_activity_right", label: "Scripted right navigation", explanation: "Exact SCRIPT_PAD_RIGHT prompt only; isolated from shared gameplay bindings." },
     Scope { section: "r55_activity_right_cancelled", label: "Scripted right navigation recovery", explanation: "Suppresses the held key until release when the activity ends." },
+    Scope { section: "r56_firearm_strike_aim", label: "Aimed firearm strike support", explanation: "Runtime-managed contextual LT added only with a confirmed firearm, aim, and held strike. Preserve the native aim key." },
+    Scope { section: "r56_activity_context_rt", label: "Exact contextual RT", explanation: "Candidate route for a single unambiguous native prompt in neutral, empty-hand activity." },
+    Scope { section: "r56_activity_context_rt_cancelled", label: "Contextual RT recovery", explanation: "Suppresses the held activity key until release." },
+    Scope { section: "r56_activity_script_rt", label: "Exact scripted RT", explanation: "Candidate isolated scripted trigger when its exact prompt is visible." },
+    Scope { section: "r56_activity_script_rt_cancelled", label: "Scripted RT recovery", explanation: "Suppresses the held activity key until release." },
+    Scope { section: "r56_activity_dance", label: "Exact DANCE prompt", explanation: "Candidate isolated DANCE action; RC2 reads do not prove it is a television action." },
+    Scope { section: "r56_activity_dance_cancelled", label: "Dance activity recovery", explanation: "Suppresses the held activity key until release." },
+    Scope { section: "r56_diagnostic_capture", label: "Diagnostic comparison capture", explanation: "Enables bounded automatic diagnostic clips when the input device changes." },
 ];
 
 pub fn scope(section: &str) -> Option<&'static Scope> {

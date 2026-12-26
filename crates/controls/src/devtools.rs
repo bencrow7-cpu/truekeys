@@ -38,6 +38,8 @@ pub struct Dev {
     f8: bool,
     dumps: u32,
     rec: Option<Rec>,
+    last_mode: Option<bool>,
+    auto_count: u32,
     pub write_watch: bool,
 }
 
@@ -53,6 +55,8 @@ struct Rec {
     lines: u32,
     hits: Vec<u32>,
     last_input: String,
+    automatic: bool,
+    flush_at: u64,
 }
 
 /// What the step hands the recorder each frame.
@@ -72,7 +76,7 @@ static NAMES_N: AtomicU32 = AtomicU32::new(0);
 
 impl Dev {
     pub const fn new() -> Self {
-        Dev { f11: false, f8: false, dumps: 0, rec: None, write_watch: false }
+        Dev { f11: false, f8: false, dumps: 0, rec: None, last_mode: None, auto_count: 0, write_watch: false }
     }
 
     /// Whether dump / record keys changed since the last call to [`Dev::keys`].
@@ -93,6 +97,7 @@ impl Dev {
             let ok = write(&alloc::format!("truekeys-dump-{n}.txt"), &out);
             crate::menu::ask_dump();
             let scan = names_start(base, hashes);
+            let _ = write("truekeys-diagnostic-status.txt", &[alloc::format!("Dump {n}: truekeys-dump-{n}.txt ({})", if ok { "written" } else { "FAILED" })]);
             log.push(alloc::format!(
                 "Diagnostic dump {n}: truekeys-dump-{n}.txt ({}); menu trees asked; name scan {}",
                 if ok { "written" } else { "FAILED" },
@@ -100,11 +105,20 @@ impl Dev {
             ));
         }
         if f8 && !self.f8 {
+            log.extend(self.toggle_recording(base, header, false));
+        }
+        self.f11 = f11;
+        self.f8 = f8;
+        log
+    }
+
+    fn toggle_recording(&mut self, base: usize, header: &str, automatic: bool) -> Vec<String> {
+        let mut log = Vec::new();
             match self.rec.take() {
                 Some(mut r) => {
                     crate::hooks::diagnostic_pad_capture(false);
                     let mut tail = String::new();
-                    if self.write_watch {
+                    if self.write_watch && !r.automatic {
                         let threads = host::watch::arm(false);
                         let hits = host::watch::HITS.load(Ordering::Relaxed);
                         let _ = write!(tail, "write watch off ({threads} threads); {hits} write(s) to the equipped weapon, last 64 by code address:\n");
@@ -119,7 +133,9 @@ impl Dev {
                     let _ = writeln!(tail, "recording stopped after {} ms, {} lines", sys::now_ms().saturating_sub(r.t0), r.lines);
                     r.file.write(tail.as_bytes());
                     r.file.flush();
-                    log.push(alloc::format!("Diagnostic recording {} stopped (truekeys-timeline-{}.txt)", r.n, r.n));
+                    let msg = alloc::format!("Diagnostic recording {} stopped (truekeys-timeline-{}.txt)", r.n, r.n);
+                    let _ = write("truekeys-diagnostic-status.txt", &[msg.clone()]);
+                    log.push(msg);
                 }
                 None => {
                     static N: AtomicU32 = AtomicU32::new(0);
@@ -128,8 +144,8 @@ impl Dev {
                     match File::create(&path) {
                         Some(mut file) => {
                             let comp19 = crate::weapons::component(base, 0x19).unwrap_or(0);
-                            let mut head = alloc::format!("{header}\nrecording {n}: ms state layer | keys | actions | mouse\n");
-                            if self.write_watch && comp19 != 0 {
+                            let mut head = alloc::format!("{header}\nrecording {n} ({}): ms state layer | keys | actions | mouse\n", if automatic { "automatic comparison" } else { "manual" });
+                            if self.write_watch && !automatic && comp19 != 0 {
                                 host::watch::TARGETS[0].store(comp19 + 0x88, Ordering::Relaxed);
                                 host::watch::TARGETS[1].store(comp19 + 0x90, Ordering::Relaxed);
                                 host::watch::HITS.store(0, Ordering::Relaxed);
@@ -138,19 +154,46 @@ impl Dev {
                             }
                             let _ = writeln!(head, "DIAG_INPUT: pre-filter writer bits/axes (may include stand-ins); native nonzero read IDs/hashes, last observed source (may be stale/zero); not proof of action execution");
                             file.write(head.as_bytes());
+                            file.flush();
                             let comp19_was = if comp19 != 0 { copy(comp19, 0x1D0).unwrap_or_default() } else { Vec::new() };
                             let hits = crate::hooks::learn::HITS.iter().map(|hit| hit.load(Ordering::Relaxed)).collect();
                             crate::hooks::diagnostic_pad_capture(true);
-                            self.rec = Some(Rec { file, n, t0: sys::now_ms(), last: String::new(), ctx_sig: 0, ctx_at: 0, comp19, comp19_was, lines: 0, hits, last_input: String::new() });
-                            log.push(alloc::format!("Diagnostic recording {n} started (truekeys-timeline-{n}.txt; record key again stops it)"));
+                            self.rec = Some(Rec { file, n, t0: sys::now_ms(), last: String::new(), ctx_sig: 0, ctx_at: 0, comp19, comp19_was, lines: 0, hits, last_input: String::new(), automatic, flush_at: sys::now_ms() });
+                            let msg = alloc::format!("Diagnostic recording {n} started (truekeys-timeline-{n}.txt; {}; Home stops it)", if automatic { "automatic comparison" } else { "manual" });
+                            let _ = write("truekeys-diagnostic-status.txt", &[msg.clone()]);
+                            log.push(msg);
                         }
-                        None => log.push(String::from("Diagnostic recording: could not create the file")),
+                        None => {
+                            let msg = String::from("Diagnostic recording: could not create the file");
+                            let _ = write("truekeys-diagnostic-status.txt", &[msg.clone()]);
+                            log.push(msg);
+                        }
                     }
                 }
             }
+        log
+    }
+
+    /// Bounded captures on device transitions, independent of Home delivery.
+    /// Manual recording is never interrupted by the automatic recorder.
+    pub fn auto_compare(&mut self, base: usize, pad_mode: bool, header: &str) -> Vec<String> {
+        let mut log = Vec::new();
+        let previous = self.last_mode.replace(pad_mode);
+        if previous.is_none() && self.rec.is_none() {
+            let msg = String::from("RC3 automatic comparison armed: Home toggles manual recording; End dumps; device changes start bounded clips.");
+            let _ = write("truekeys-diagnostic-status.txt", &[msg.clone()]);
+            log.push(msg);
         }
-        self.f11 = f11;
-        self.f8 = f8;
+        let changed = previous.is_some_and(|old| old != pad_mode) || (previous.is_none() && pad_mode);
+        let expired = self.rec.as_ref().is_some_and(|r| r.automatic
+            && sys::now_ms().saturating_sub(r.t0) >= 120_000);
+        if self.rec.as_ref().is_some_and(|r| r.automatic) && (expired || changed) {
+            log.extend(self.toggle_recording(base, header, true));
+        }
+        if changed && self.rec.is_none() && !self.f8 && self.auto_count < 12 {
+            self.auto_count += 1;
+            log.extend(self.toggle_recording(base, header, true));
+        }
         log
     }
 
@@ -233,7 +276,8 @@ impl Dev {
             r.lines += out.lines().count() as u32;
             r.file.write(out.as_bytes());
         }
-        if r.lines % 64 == 0 {
+        if now.saturating_sub(r.flush_at) >= 1000 {
+            r.flush_at = now;
             r.file.flush();
         }
     }
