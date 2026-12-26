@@ -1,6 +1,6 @@
 # TrueKeYs Swingers Edition — Final release requirements
 
-**Status:** Approved requirements; Baseline 14 (RC11/R52) is the current accepted development baseline. Public test release 4 is published; final release remains pending.  
+**Status:** Official release v1.0.0 published; Baseline 15 (RC12/R53) is the accepted baseline. Post-release Bindings overhaul begins separately.  
 **Development reference:** Baseline 6 (R42), `325761cdd30ee64aa9f79657d7be3f8b289e801d`.  
 **Scope:** Requirements and implementation status. Preserve every frozen baseline.
 
@@ -37,11 +37,12 @@
 
 ## 5. Project goals and completion — December 25, 2026
 
-**Latest public test release:** [Baseline 14 / RC11 (R52)](https://github.com/bencrow7-cpu/truekeys/releases/tag/baseline-14-r52-test.4), published as a pre-release; R48, R50 and R51 releases remain available.  
-**Latest development:** [RC12 / R53](https://github.com/bencrow7-cpu/truekeys/tree/trukey-swingers-rc12) — consolidated source complete, local preflight 11/11 passed, optimized Windows build and all 19 CI steps passed; package verified; consolidated manual acceptance 10/10 passed. R52 remains approved pending R53 promotion.
-**Accepted baseline:** R52. [Full acceptance and provenance](BASELINE-14.md).
+**Official stable release:** [v1.0.0 / Baseline 15 (R53)](https://github.com/bencrow7-cpu/truekeys/releases/tag/swingers-edition-v1.0.0), exact verified package, no rebuild.  
+**Previous public test release:** [Baseline 14 / RC11 (R52)](https://github.com/bencrow7-cpu/truekeys/releases/tag/baseline-14-r52-test.4), published as a pre-release; R48, R50 and R51 releases remain available.  
+**Latest development:** [RC12 / R53](https://github.com/bencrow7-cpu/truekeys/tree/trukey-swingers-rc12) — consolidated source complete, local preflight 11/11 passed, optimized Windows build and all 19 CI steps passed; package verified; consolidated manual acceptance 10/10 passed. R53 promoted to Baseline 15 and published.
+**Accepted baseline:** R53. [Full acceptance and provenance](BASELINE-15.md).
 
-**Milestone completion: 10 of 13 (77%) complete/accepted for their stated scope; 1 verified pending promotion, 1 deferred, 1 validated pending publication.** This is an equally weighted milestone count, not an estimate of engineering effort, ETA, complete control coverage, or final release readiness.
+**Milestone completion: 12 of 13 (92%) complete/accepted for their stated scope; 1 expressly deferred.** This is an equally weighted milestone count, not an estimate of engineering effort, ETA, complete control coverage, or final release readiness.
 
 | # | Goal | Completion level | Current evidence / next step |
 |---|---|---|---|
@@ -54,12 +55,12 @@
 | 7 | Obsolete backup cleanup and safe restoration | Accepted | RC7/R48 cleanup and disposable-install restoration passed; current restoration point, essential and unverified files protected. |
 | 8 | Verified optimized Windows x64 build pipeline | Complete | Successful R48 and R50 CI; dependency-only caching, retained regression gates, checked ZIP contents and exact INI. |
 | 9 | Initial public test release | Complete | Verified R48, R50, R51 and R52 ZIPs and checksums published on GitHub Releases; exact frozen baseline tags. |
-| 10 | Modular runner support / future runner integration | R53 verified; pending promotion | R50 typed adapters, R51 target safety, R52 shared backend and R53 VODKA boundary/readiness passed automated and owner checks. Current two-runner scope is verified; additional runner integrations remain future extensions. |
+| 10 | Modular runner support / future runner integration | Accepted for current supported runners | R50 typed adapters, R51 target safety, R52 shared backend and R53 VODKA boundary/readiness passed automated and owner checks. Current two-runner scope is verified; additional runner integrations remain future extensions. |
 | 11 | Context-rich binding descriptions and remapping assistance | Accepted | RC9/R50 searchable action explanations, INI-derived conditional key references and custom remaps passed manual verification. Accepted as Baseline 12; advanced-layer editing is not implemented. |
-| 12 | Preferred V door-kick with melee weapon, without combat conflicts | Deferred | RC8/R49 failed the survival-knife target in both runners. Retain R51's unchanged R48 behavior: V with firearm, LMB unarmed/melee-equipped, until a door-specific context is confirmed. |
-| 13 | Final release validation and promotion | Validation passed; publication pending | R53 CI 19/19, exact artifact verified and consolidated manual tests 10/10 passed. Final release scope and publication await explicit owner approval. |
+| 12 | Preferred V door-kick with melee weapon, without combat conflicts | Deferred | RC8/R49 failed the survival-knife target in both runners. Retain R53's unchanged R48 behavior: V with firearm, LMB unarmed/melee-equipped, until a door-specific context is confirmed. |
+| 13 | Final release validation and promotion | Complete | R53 CI 19/19, exact artifact verified and consolidated manual tests 10/10 passed. Owner approved Baseline 15 and official v1.0.0; publication-only verification passed. |
 
-### Current testing priorities
+### Historical candidate testing priorities (completed or deferred; retained for provenance)
 
 1. RC9: all 16 scheduled owner checks passed, including runner installation, shared mode, context/search and custom-key reference, save/reload, F4/Backspace, unchanged gameplay and disposable-installation restoration. Owner approved as Baseline 12.
 2. RC10 was approved as Baseline 13 following the corrected 14/14 acceptance. RC11 starts from R51, separates runner backend execution/sequence and will streamline the Windows package to one consolidated guide plus required runtime, license, checksum and provenance files. Keep all historical Markdown on GitHub. Existing modes are VODKA, Larpmorebetter and Both runners; the latter is not an additional runner. Confirm a named third runner and its compatibility requirements before integration.
@@ -79,7 +80,7 @@ This status page is maintained on the default branch; frozen baseline source and
 
 - R52: [optimized Windows CI passed](https://github.com/bencrow7-cpu/truekeys/actions/runs/51867162111); all retained tests and six new backend tests passed. One user guide, exact ten-file ZIP independently verified. Owner consolidated manual testing 9 Pass / 0 Fail / 0 Partial / 0 Skip; owner approved Baseline 14 and exact public test release 4 published. See [Baseline 13 candidate record](BASELINE-13.md).
 
-## 6. Consolidated next milestone — release readiness
+## 6. Consolidated release-readiness milestone (historical plan)
 
 **Decision gate:** R52 consolidated manual testing passed 9/9; owner approved Baseline 14 and public test release 4 published without duplicate build. R52’s package, mapping identity and automated backend tests have already been verified. Manual testing verified real runner installation, editor/input recovery and shared target/restore behavior.
 
@@ -97,7 +98,7 @@ For RC12, batch evidence-backed remaining work into a single proposed RC12 (R53)
 
 ## 7. Post-release add-on — Bindings editor and contextual labeling overhaul
 
-**Owner-requested follow-on milestone; queued after all current release goals and final release acceptance.** Not part of RC12/R53 or a prerequisite for the initial final release. Freeze the released baseline before starting this add-on; use a separate candidate and consolidate changes under the development standard.
+**Owner-requested follow-on milestone; authorized to start after official release.** Not part of R53 or the initial official release. Baseline 15 is frozen and the add-on is separate development; consolidate scope under the development standard.
 
 - Overhaul the Bindings screen layout and all user-facing action, state, group and control labels for straightforward keyboard/mouse remapping. Use plain-language names and concise descriptions; preserve raw native identifiers as searchable technical references, not the primary presentation.
 - Present each mapping's applicable contexts and conditions from the actual loaded INI: player state, aiming/lock-on, weapon type, carried objects, vehicle, interaction/menus/VISE, modifiers, tap versus hold and overrides where supported by verified configuration. Make context-dependent shared keys distinguishable from real conflicts.
@@ -107,17 +108,17 @@ For RC12, batch evidence-backed remaining work into a single proposed RC12 (R53)
 - Use an original interface matching the existing TrueKeYs Swingers Edition branding without altering approved gameplay defaults or changing the runtime merely for display improvements. Keep legacy INI compatibility and preserve unknown entries, comments and user customizations.
 - Acceptance: automated stock/custom INI fixtures, label coverage and search tests, context-aware conflict/round-trip tests, reversible edits and save/runtime reload; one focused interactive user matrix across supported runners. No additional optimized builds solely for minor wording/cosmetic tweaks.
 
-The current 13-milestone completion metric excludes this separately queued post-release enhancement. Track its own scope and progress after initial final release approval.
+The original 13-milestone completion metric excludes this separate post-release enhancement. Track its own scope and progress after initial final release approval.
 
 ### RC12 development checkpoint
 
-Candidate `6ca3d04b282a56fb0a74fae3f2898c3623097271` is published on [the separate RC12 branch](https://github.com/bencrow7-cpu/truekeys/tree/trukey-swingers-rc12); optimized ref matches. VODKA typed operation/preflight and target safety, persistent stop feedback and shared partial-failure reporting are implemented; local Python checks 11/11 passed. All retained Windows gates and five new Rust tests are configured. GitHub Actions was disabled for the fork at initial publication. Owner authorized re-enabling Actions; identical source tree re-triggered on commit `7a2e21683c176da3de4b0b5d64fc990f7e21cd1f`. No duplicate build. The post-release Bindings overhaul stays queued.
+Candidate `6ca3d04b282a56fb0a74fae3f2898c3623097271` is published on [the separate RC12 branch](https://github.com/bencrow7-cpu/truekeys/tree/trukey-swingers-rc12); optimized ref matches. VODKA typed operation/preflight and target safety, persistent stop feedback and shared partial-failure reporting are implemented; local Python checks 11/11 passed. All retained Windows gates and five new Rust tests are configured. GitHub Actions was disabled for the fork at initial publication. Owner authorized re-enabling Actions; identical source tree re-triggered on commit `7a2e21683c176da3de4b0b5d64fc990f7e21cd1f`. No duplicate build. At this historical checkpoint the post-release Bindings overhaul was queued.
 
 ### RC12 optimized build — December 25, 2026 (Pacific time)
 
 - [Optimized Windows run 51870461832](https://github.com/bencrow7-cpu/truekeys/actions/runs/51870461832) completed successfully: 19/19 steps, warm dependency-cache hit and restore, runtime release compile 38.90 s, installer release compile 55.52 s, setup to artifact upload ~4m06s. Single RC12 run after re-enabling Actions.
 - Exact build commit `7a2e21683c176da3de4b0b5d64fc990f7e21cd1f` on RC12 and optimized refs; identical tree to initial candidate `6ca3d04b282a56fb0a74fae3f2898c3623097271`. All retained runtime, editor, installer, profile and frozen helper gates passed; five new R53 tests passed, 204 control and 86 runtime tests passed in both dev and production.
-- [RC12 artifact 17881712710](https://github.com/bencrow7-cpu/truekeys/actions/runs/51870461832/artifacts/17881712710), 11,792,653 bytes, SHA-256 `2889139e5ecf66892395139d38a44515c2c297b4795246fb42c4510c90232ce1`. Independently verified exact ten-file ZIP, nine internal checksums, x64 PE headers, R53 guide and INI (Windows CRLF), byte-identical R52 mapping body, and matching provenance. Manual acceptance 10/10 passed; no final promotion or public test release change without owner approval. Post-release Bindings overhaul remains queued.
+- [RC12 artifact 17881712710](https://github.com/bencrow7-cpu/truekeys/actions/runs/51870461832/artifacts/17881712710), 11,792,653 bytes, SHA-256 `2889139e5ecf66892395139d38a44515c2c297b4795246fb42c4510c90232ce1`. Independently verified exact ten-file ZIP, nine internal checksums, x64 PE headers, R53 guide and INI (Windows CRLF), byte-identical R52 mapping body, and matching provenance. Manual acceptance 10/10 passed; subsequently approved as Baseline 15.
 
 
 ### RC12 consolidated release-readiness acceptance — December 25, 2026 (Pacific time)
@@ -143,4 +144,8 @@ Candidate `6ca3d04b282a56fb0a74fae3f2898c3623097271` is published on [the separa
 | Pending native edits prevent cross-target operations without changing saved paths | Pass |
 | Approved branding and no new Trukey diagnostic logs in normal gameplay | Pass |
 
-R53 is eligible for owner approval as Baseline 15 and first final release, limited to existing VODKA and LMB operation (Both is a shared configuration). The modular adapter boundary and release-readiness verification are complete for that scope; no independent future runner is claimed. The owner has previously deferred the V melee door-kick preference; preserve accepted V firearm/LMB melee and unarmed behavior. Request explicit approval of final scope and publication, retaining optional/unverified mappings and the Bindings overhaul as post-release backlog. Publish the original verified R53 bytes without unnecessary recompilation if the owner accepts the RC12 package's embedded candidate identification; release notes should distinguish the final release status from CI-time provenance. Baseline 14 and previous public releases remain unchanged pending approval.
+R53 was eligible for owner approval as Baseline 15 and first final release, limited to existing VODKA and LMB operation (Both is a shared configuration). The modular adapter boundary and release-readiness verification are complete for that scope; no independent future runner is claimed. The owner has previously deferred the V melee door-kick preference; preserve accepted V firearm/LMB melee and unarmed behavior. Owner explicitly approved publication and retention of documented deferred limitations. Published original verified R53 bytes with embedded RC12 provenance, without recompilation. Baseline 14 and previous public releases remain unchanged.
+
+### Official release and Baseline 15 approval — December 25, 2026 (Pacific time)
+
+Owner approved RC12 as Baseline 15, authorized official publication of the exact verified package without a rebuild, retained deferred limitations and authorized post-release Bindings overhaul development. [Official stable v1.0.0](https://github.com/bencrow7-cpu/truekeys/releases/tag/swingers-edition-v1.0.0) published successfully via [publication-only run 51883340717](https://github.com/bencrow7-cpu/truekeys/actions/runs/51883340717). GitHub's asset digest matches the verified original R53 ZIP. Frozen source and complete evidence: [Baseline 15](BASELINE-15.md). Future runner integrations and the preferred V melee door kick remain deferred. No new public candidate or optimized build has been initiated for the add-on.
