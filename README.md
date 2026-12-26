@@ -10,6 +10,7 @@
 
 - [Release page, notes and checksum](https://github.com/bencrow7-cpu/truekeys/releases/tag/swingers-edition-v1.0.0)
 - [Windows installation and usage guide](docs/WINDOWS-USER-GUIDE.md)
+- [Complete Baseline 15 keyboard and mouse mapping cheat sheet](docs/BINDINGS-CHEAT-SHEET.md)
 
 **Stable:** Baseline 15 (R53). The ZIP retains its original RC12 filename, because the exact tested package was promoted without a rebuild. The game is not included.
 
