@@ -4633,7 +4633,7 @@ mod game {
             let name_of = |h: u32| hashes.iter().position(|&x| x == h).map_or_else(|| alloc::format!("{h:#010x}"), table_name);
             let names = &k.names;
             let name = |id: usize| names.get(&id).cloned().unwrap_or_else(|| table_name(id));
-            k.dev.frame(base, &crate::devtools::Frame { state, layer: &layer, held: &held, values: &k.last, mouse: rec_mouse, name: &name }, &name_of);
+            k.dev.frame(base, &crate::devtools::Frame { state, layer: &layer, held: &held, values: &k.last, mouse: rec_mouse, name: &name, hashes, pad_mode }, &name_of);
             if k.dev.wants(f11, f8) {
                 let keys: Vec<String> = held.iter().map(|&c| config::key_name(c)).collect();
                 let header = alloc::format!(

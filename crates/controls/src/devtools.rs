@@ -51,6 +51,8 @@ struct Rec {
     comp19: usize,
     comp19_was: Vec<u8>,
     lines: u32,
+    hits: Vec<u32>,
+    last_input: String,
 }
 
 /// What the step hands the recorder each frame.
@@ -61,6 +63,8 @@ pub struct Frame<'a> {
     pub values: &'a BTreeMap<usize, f32>,
     pub mouse: (i32, i32),
     pub name: &'a dyn Fn(usize) -> String,
+    pub hashes: &'a [u32],
+    pub pad_mode: bool,
 }
 
 static NAMES_RUNNING: AtomicBool = AtomicBool::new(false);
@@ -98,6 +102,7 @@ impl Dev {
         if f8 && !self.f8 {
             match self.rec.take() {
                 Some(mut r) => {
+                    crate::hooks::diagnostic_pad_capture(false);
                     let mut tail = String::new();
                     if self.write_watch {
                         let threads = host::watch::arm(false);
@@ -131,9 +136,12 @@ impl Dev {
                                 let threads = host::watch::arm(true);
                                 let _ = writeln!(head, "write watch on the equipped weapon ({:#x} +0x88 / +0x90) in {threads} threads", comp19);
                             }
+                            let _ = writeln!(head, "DIAG_INPUT: pre-filter writer bits/axes (may include stand-ins); native nonzero read IDs/hashes, last observed source (may be stale/zero); not proof of action execution");
                             file.write(head.as_bytes());
                             let comp19_was = if comp19 != 0 { copy(comp19, 0x1D0).unwrap_or_default() } else { Vec::new() };
-                            self.rec = Some(Rec { file, n, t0: sys::now_ms(), last: String::new(), ctx_sig: 0, ctx_at: 0, comp19, comp19_was, lines: 0 });
+                            let hits = crate::hooks::learn::HITS.iter().map(|hit| hit.load(Ordering::Relaxed)).collect();
+                            crate::hooks::diagnostic_pad_capture(true);
+                            self.rec = Some(Rec { file, n, t0: sys::now_ms(), last: String::new(), ctx_sig: 0, ctx_at: 0, comp19, comp19_was, lines: 0, hits, last_input: String::new() });
                             log.push(alloc::format!("Diagnostic recording {n} started (truekeys-timeline-{n}.txt; record key again stops it)"));
                         }
                         None => log.push(String::from("Diagnostic recording: could not create the file")),
@@ -169,6 +177,29 @@ impl Dev {
         if line != r.last || moved {
             let _ = writeln!(out, "{:>7} {line}", t);
             r.last = line;
+        }
+        // Correlate native nonzero reads with pre-filter writer state. Only during
+        // a manual recording; the action IDs remain visible even without labels.
+        let pad = crate::hooks::diagnostic_pad_snapshot();
+        let mut input = alloc::format!(
+            "mode={} raw_buttons={:#010x} LT={:.2} RT={:.2} LS={:.2},{:.2} RS={:.2},{:.2} | native_nonzero_reads:",
+            if f.pad_mode { "pad" } else { "kbm" }, pad[0],
+            f32::from_bits(pad[1]), f32::from_bits(pad[2]), f32::from_bits(pad[3]),
+            f32::from_bits(pad[4]), f32::from_bits(pad[5]), f32::from_bits(pad[6])
+        );
+        for (id, hit) in crate::hooks::learn::HITS.iter().enumerate() {
+            let current = hit.load(Ordering::Relaxed);
+            let changed = current != r.hits[id];
+            r.hits[id] = current;
+            if changed {
+                let hash = f.hashes.get(id).copied().unwrap_or(0);
+                let src = crate::hooks::learn::SOURCES[id].load(Ordering::Relaxed);
+                let _ = write!(input, " {}(id={id:#05x},hash={hash:#010x},last_src={src:#x})", (f.name)(id));
+            }
+        }
+        if input != r.last_input {
+            let _ = writeln!(out, "{:>7} DIAG_INPUT {input}", t);
+            r.last_input = input;
         }
         // Active contexts, every ~250 ms: the list when it changes.
         if now >= r.ctx_at + 250 {
