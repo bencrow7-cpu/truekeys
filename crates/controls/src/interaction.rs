@@ -1308,3 +1308,27 @@ mod tests {
         }
     }
 }
+
+
+/// RC4 research fallback. Recent reads are weak evidence, so require both
+/// independent native controls, the caller's neutral activity gate, and no
+/// simultaneous melee evidence. This is not a television identifier.
+pub(crate) fn rc4_activity_reads(eligible: bool, rt: bool, dance: bool,
+    melee_hold: bool, melee_light: bool) -> bool {
+    eligible && rt && dance && !melee_hold && !melee_light
+}
+
+#[cfg(test)]
+#[test]
+fn rc4_activity_read_pair_never_wins_in_melee_or_ineligible_context() {
+    assert!(rc4_activity_reads(true, true, true, false, false));
+    for (eligible, rt, dance, hold, light) in [
+        (false, true, true, false, false),
+        (true, false, true, false, false),
+        (true, true, false, false, false),
+        (true, true, true, true, false),
+        (true, true, true, false, true),
+    ] {
+        assert!(!rc4_activity_reads(eligible, rt, dance, hold, light));
+    }
+}

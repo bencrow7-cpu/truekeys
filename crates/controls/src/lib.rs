@@ -926,6 +926,12 @@ mod game {
                 }
             };
             let (mut cfg, notes) = Config::parse(&text);
+            // Diagnostic candidates do not depend on a user's saved logging preference.
+            if cfg.has_section("r57_diagnostic_capture") && !cfg!(feature = "production") {
+                cfg.log = true;
+                cfg.log_reads = true;
+                cfg.write_watch = false; // invasive debug registers are not ordinary logging
+            }
             // Production ignores legacy diagnostic settings without changing the saved INI.
             if cfg!(feature = "production") {
                 cfg.log = false;
@@ -2366,6 +2372,7 @@ mod game {
         let r32 = r31 && k.cfg.has_section("r32_activity_triggers") && k.cfg.has_section("r32_armed_defense");
         let r55 = r32 && k.cfg.has_section("r55_firearm_context");
         let r56 = r55 && k.cfg.has_section("r56_firearm_strike_aim");
+        let r57 = r56 && k.cfg.has_section("r57_firearm_strike_aim");
         let r27 = r25 && ["r26_throw_recovery", "r27_weapon_attack", "r27_weapon_lock"].iter().all(|n| k.cfg.has_section(n))
             && (r31 || ["r27_weapon_dodge", "r27_weapon_guard"].iter().all(|n| k.cfg.has_section(n)))
             && (r28 || k.cfg.has_section("r27_drop"));
@@ -2936,7 +2943,7 @@ mod game {
             // while a configured firearm strike is held; never add NPC lock-on.
             if r56 && aim && !layers.iter().any(|n| n == "radio")
                 && held.iter().any(|&key| k.cfg.binds_in("firearm_strike", key)) {
-                layers.push(String::from("r56_firearm_strike_aim"));
+                layers.push(String::from(if r57 { "r57_firearm_strike_aim" } else { "r56_firearm_strike_aim" }));
             }
         }
         if r21 {
@@ -3094,10 +3101,29 @@ mod game {
             && !k.fishing_active
             && !layers.iter().any(|n| n == "radio")
             && now.saturating_sub(k.wheel_key_ms) >= 300;
+        // RC4 experiment: the controller comparison showed both native RT
+        // and DANCE reads. Use their simultaneous recent queries only as
+        // activity evidence, never as a TV identity. Exclude active melee.
+        let r57_read = |id: usize, hash: u32| k.hashes.get(id).copied() == Some(hash) && hooks::learn::read_within(id, 8);
+        let (rt, dance, left, melee_hold, melee_light) = if r57 {
+            (r57_read(0x098, 0x07b8beaf), r57_read(0x2d5, 0x2f342465),
+             r57_read(0x2c9, 0x1af81d9e), r57_read(0x134, 0xc70bfbb8), r57_read(0x136, 0x215bd5f2))
+        } else { (false, false, false, false, false) };
+        let r57_activity = crate::interaction::rc4_activity_reads(r57 && r31_eligible && hand_empty && !aim && !overlay
+            && !k.pressure_held && !recent_grapple, rt, dance, melee_hold, melee_light);
+        let r57_direction = r57_activity && left;
+        if r57_direction && k.cfg.has_section("r57_activity_direction") {
+            layers.push(String::from("r57_activity_direction"));
+        }
+        if r57 && held.iter().any(|&c| (k.cfg.binds_in("r31_activity_native", c) || k.cfg.binds_in("r57_activity_direction", c))
+            && !k.down.get(&c).copied().unwrap_or(false)) {
+            diagnostic_only! { k.log.line(&alloc::format!("RC4 ACTIVITY EVIDENCE: eligible={r31_eligible} empty={hand_empty} aim={aim} DANCE={} CONTEXT_RT={} SCRIPT_PAD_LEFT={} MELEE_HOLD={} MELEE_LIGHT={} fallback={r57_activity}",
+                dance, rt, left, melee_hold, melee_light)); }
+        }
         let r31_start = if r31_eligible {
             held.iter().copied().find(|&c| k.cfg.binds_in("r31_activity_native", c)
                 && !k.down.get(&c).copied().unwrap_or(false)
-                && runtime::INTERACTIONS.activity_hint(c, now).is_some())
+                && (runtime::INTERACTIONS.activity_hint(c, now).is_some() || r57_activity))
         } else { None };
         let r31_before = k.r31_activity_press;
         k.r31_activity_press.step(&held, r31_start, r31_eligible);
@@ -4703,7 +4729,14 @@ mod game {
                     k.log.line(&l);
                 }
             }
-            if k.cfg.log && k.cfg.has_section("r56_diagnostic_capture") && !k.cfg.write_watch {
+            if k.cfg.has_section("r57_diagnostic_capture") && !k.cfg.write_watch {
+                let header = alloc::format!("TrueKeYs 1.1 RC4 continuous state={state}{layer}");
+                let slots = &k.slots;
+                let mut extra = |out: &mut Vec<String>| crate::weapons::dump(base, slots, out);
+                for l in k.dev.continuous(base, pad_mode, &header, hashes, &name_of, &mut extra) {
+                    k.log.line(&l);
+                }
+            } else if k.cfg.log && k.cfg.has_section("r56_diagnostic_capture") && !k.cfg.write_watch {
                 let header = alloc::format!("TrueKeYs 1.1 RC3 comparison state={state}{layer}");
                 for l in k.dev.auto_compare(base, pad_mode, &header) {
                     k.log.line(&l);

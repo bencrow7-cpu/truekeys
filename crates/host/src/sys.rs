@@ -15,6 +15,7 @@ static FIND_CLOSE: Lazy = Lazy::new("kernel32.dll", "FindClose");
 const GENERIC_WRITE: u32 = 0x4000_0000;
 const FILE_SHARE_READ: u32 = 1;
 const CREATE_ALWAYS: u32 = 2;
+const CREATE_NEW: u32 = 1;
 const FILE_ATTRIBUTE_NORMAL: u32 = 0x80;
 const INVALID: usize = usize::MAX;
 
@@ -289,6 +290,15 @@ pub struct File(usize);
 impl File {
     /// Creates (or truncates) the file.
     pub fn create(path: &WidePath) -> Option<File> {
+        Self::open_write(path, CREATE_ALWAYS)
+    }
+
+    /// Reserve a new path without truncating an existing capture.
+    pub fn create_new(path: &WidePath) -> Option<File> {
+        Self::open_write(path, CREATE_NEW)
+    }
+
+    fn open_write(path: &WidePath, disposition: u32) -> Option<File> {
         let f = win::CREATE_FILE_W.get();
         if f == 0 {
             return None;
@@ -300,7 +310,7 @@ impl File {
                 GENERIC_WRITE,
                 FILE_SHARE_READ,
                 0,
-                CREATE_ALWAYS,
+                disposition,
                 FILE_ATTRIBUTE_NORMAL,
                 0,
             )

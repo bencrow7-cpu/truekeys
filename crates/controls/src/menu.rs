@@ -1199,7 +1199,7 @@ fn d_node(base: usize, node: usize, mgr: bool, px: f32, py: f32, depth: usize, o
 }
 
 fn write_dump(base: usize, ui: usize, entries: &[(usize, usize)], nx: f32, ny: f32) {
-    let n = DUMPS.fetch_add(1, Ordering::Relaxed) + 1;
+    DUMPS.fetch_add(1, Ordering::Relaxed);
     let mut out: Vec<String> = Vec::new();
     out.push(alloc::format!("menu focus trees: UI system {ui:#x} vt {}, pointer {nx:.4},{ny:.4}, {} stack entries", h_rel(base, r64(ui)), entries.len()));
     for (k, &(count, screens)) in entries.iter().enumerate() {
@@ -1227,8 +1227,10 @@ fn write_dump(base: usize, ui: usize, entries: &[(usize, usize)], nx: f32, ny: f
     }
     let mut text = out.join("\n");
     text.push('\n');
-    let path = host::sys::WidePath::join(&[&host::sys::exe_dir()], &alloc::format!("truekeys-menu-tree-{n}.txt"));
-    host::sys::write_file_atomic(&path, text.as_bytes());
+    if let Some((_n, mut file)) = crate::devtools::new_capture("menu-tree") {
+        let _ = file.write(text.as_bytes());
+        file.flush();
+    }
 }
 
 // The shop component in the supported build's HUD table.

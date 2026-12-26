@@ -220,6 +220,9 @@ const SCOPES: &[Scope] = &[
     Scope { section: "r56_activity_script_rt_cancelled", label: "Scripted RT recovery", explanation: "Suppresses the held activity key until release." },
     Scope { section: "r56_activity_dance", label: "Exact DANCE prompt", explanation: "Candidate isolated DANCE action; RC2 reads do not prove it is a television action." },
     Scope { section: "r56_activity_dance_cancelled", label: "Dance activity recovery", explanation: "Suppresses the held activity key until release." },
+    Scope { section: "r57_firearm_strike_aim", label: "Aimed firearm strike isolation", explanation: "RC4 candidate: native aim plus native LT, melee alias only while V is held; unaimed strike and ordinary firing remain unchanged." },
+    Scope { section: "r57_activity_direction", label: "Script direction without radio", explanation: "Experimental native Left route with recent activity evidence, not a confirmed TV mapping." },
+    Scope { section: "r57_diagnostic_capture", label: "Continuous automatic diagnostics", explanation: "Startup and rolling input timelines, native dumps and name scan; no diagnostic key required." },
     Scope { section: "r56_diagnostic_capture", label: "Diagnostic comparison capture", explanation: "Enables bounded automatic diagnostic clips when the input device changes." },
 ];
 

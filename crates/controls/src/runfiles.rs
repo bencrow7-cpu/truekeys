@@ -64,3 +64,20 @@ mod tests {
         assert!(t.contains("note line 4: no key \"Foo\" second\n"));
     }
 }
+
+pub(crate) fn next_capture_number(names: &[String], kind: &str) -> u32 {
+    let prefix = alloc::format!("truekeys-{kind}-");
+    names.iter().filter_map(|s| s.strip_prefix(prefix.as_str())?.strip_suffix(".txt")?.parse::<u32>().ok())
+        .max().unwrap_or(0).saturating_add(1)
+}
+
+
+#[cfg(test)]
+#[test]
+fn captures_continue_after_existing_files() {
+    let names = alloc::vec![String::from("truekeys-dump-9.txt"), String::from("truekeys-dump-2.txt"),
+        String::from("truekeys-timeline-99.txt"), String::from("truekeys-dump-personal.txt")];
+    assert_eq!(next_capture_number(&names, "dump"), 10);
+    assert_eq!(next_capture_number(&names, "names"), 1);
+}
+

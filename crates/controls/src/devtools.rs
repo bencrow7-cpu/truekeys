@@ -16,7 +16,7 @@ use alloc::collections::BTreeMap;
 use alloc::string::String;
 use alloc::vec::Vec;
 use core::fmt::Write as _;
-use core::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use core::sync::atomic::{AtomicBool, Ordering};
 
 use host::sys::{self, File, WidePath};
 
@@ -36,10 +36,11 @@ const THRESHOLD: usize = 0x065B_4F20;
 pub struct Dev {
     f11: bool,
     f8: bool,
-    dumps: u32,
     rec: Option<Rec>,
     last_mode: Option<bool>,
     auto_count: u32,
+    continuous_at: u64,
+    continuous_started: bool,
     pub write_watch: bool,
 }
 
@@ -72,11 +73,10 @@ pub struct Frame<'a> {
 }
 
 static NAMES_RUNNING: AtomicBool = AtomicBool::new(false);
-static NAMES_N: AtomicU32 = AtomicU32::new(0);
 
 impl Dev {
     pub const fn new() -> Self {
-        Dev { f11: false, f8: false, dumps: 0, rec: None, last_mode: None, auto_count: 0, write_watch: false }
+        Dev { f11: false, f8: false, rec: None, last_mode: None, auto_count: 0, continuous_at: 0, continuous_started: false, write_watch: false }
     }
 
     /// Whether dump / record keys changed since the last call to [`Dev::keys`].
@@ -88,21 +88,7 @@ impl Dev {
     pub fn keys(&mut self, base: usize, f11: bool, f8: bool, header: &str, hashes: &[u32], name_of: &dyn Fn(u32) -> String, extra: &mut dyn FnMut(&mut Vec<String>)) -> Vec<String> {
         let mut log = Vec::new();
         if f11 && !self.f11 {
-            self.dumps += 1;
-            let n = self.dumps;
-            let mut out = alloc::vec![String::from(header)];
-            atlas(base, name_of, &mut out);
-            camera_block(base, &mut out);
-            extra(&mut out);
-            let ok = write(&alloc::format!("truekeys-dump-{n}.txt"), &out);
-            crate::menu::ask_dump();
-            let scan = names_start(base, hashes);
-            let _ = write("truekeys-diagnostic-status.txt", &[alloc::format!("Dump {n}: truekeys-dump-{n}.txt ({})", if ok { "written" } else { "FAILED" })]);
-            log.push(alloc::format!(
-                "Diagnostic dump {n}: truekeys-dump-{n}.txt ({}); menu trees asked; name scan {}",
-                if ok { "written" } else { "FAILED" },
-                if scan { "started (truekeys-names-*.txt when done)" } else { "already running" }
-            ));
+            log.extend(self.dump(base, header, hashes, name_of, extra, true));
         }
         if f8 && !self.f8 {
             log.extend(self.toggle_recording(base, header, false));
@@ -110,6 +96,24 @@ impl Dev {
         self.f11 = f11;
         self.f8 = f8;
         log
+    }
+
+    fn dump(&mut self, base: usize, header: &str, hashes: &[u32], name_of: &dyn Fn(u32) -> String,
+        extra: &mut dyn FnMut(&mut Vec<String>), scan_names: bool) -> Vec<String> {
+        let mut out = alloc::vec![String::from(header)];
+        atlas(base, name_of, &mut out);
+        camera_block(base, &mut out);
+        extra(&mut out);
+        let result = new_capture("dump").map(|(n, mut file)| {
+            let ok = file.write(out.join("\n").as_bytes());
+            file.flush();
+            (n, ok)
+        });
+        crate::menu::ask_dump();
+        let scan = scan_names && names_start(base, hashes);
+        let msg = match result { Some((n, ok)) => alloc::format!("Diagnostic dump {n}: truekeys-dump-{n}.txt ({}); menu trees asked; name scan started={scan}", if ok { "written" } else { "FAILED" }), None => String::from("Diagnostic dump: could not reserve file") };
+        let _ = write("truekeys-diagnostic-status.txt", &[msg.clone()]);
+        alloc::vec![msg]
     }
 
     fn toggle_recording(&mut self, base: usize, header: &str, automatic: bool) -> Vec<String> {
@@ -138,11 +142,8 @@ impl Dev {
                     log.push(msg);
                 }
                 None => {
-                    static N: AtomicU32 = AtomicU32::new(0);
-                    let n = N.fetch_add(1, Ordering::Relaxed) + 1;
-                    let path = WidePath::join(&[&sys::exe_dir()], &alloc::format!("truekeys-timeline-{n}.txt"));
-                    match File::create(&path) {
-                        Some(mut file) => {
+                    match new_capture("timeline") {
+                        Some((n, mut file)) => {
                             let comp19 = crate::weapons::component(base, 0x19).unwrap_or(0);
                             let mut head = alloc::format!("{header}\nrecording {n} ({}): ms state layer | keys | actions | mouse\n", if automatic { "automatic comparison" } else { "manual" });
                             if self.write_watch && !automatic && comp19 != 0 {
@@ -193,6 +194,33 @@ impl Dev {
         if changed && self.rec.is_none() && !self.f8 && self.auto_count < 12 {
             self.auto_count += 1;
             log.extend(self.toggle_recording(base, header, true));
+        }
+        log
+    }
+
+    /// RC4 diagnostic candidate: begin on the first usable frame, rotate every
+    /// two minutes or device change, and snapshot native mappings without a key.
+    /// The explicit Home/End tools remain optional bookmarks. A failed open
+    /// retries after five seconds, not every frame.
+    pub fn continuous(&mut self, base: usize, pad_mode: bool, header: &str,
+        hashes: &[u32], name_of: &dyn Fn(u32) -> String, extra: &mut dyn FnMut(&mut Vec<String>)) -> Vec<String> {
+        let mut log = Vec::new();
+        let now = sys::now_ms();
+        let first = !self.continuous_started;
+        let changed = self.last_mode.replace(pad_mode).is_some_and(|old| old != pad_mode);
+        let expired = self.rec.as_ref().is_some_and(|r| now.saturating_sub(r.t0) >= 120_000);
+        if (first && self.continuous_at == 0) || changed || expired || (self.rec.is_none() && now.saturating_sub(self.continuous_at) >= 5000) {
+            if self.rec.is_some() { log.extend(self.toggle_recording(base, header, true)); }
+            self.continuous_at = now;
+            if first { log.push(String::from("RC4 continuous diagnostics: automatic timeline, native dump and name scan.")); }
+            log.extend(self.toggle_recording(base, header, true));
+            if let Some(n) = self.rec.as_ref().map(|r| r.n) {
+                self.continuous_started = true;
+                log.extend(self.dump(base, header, hashes, name_of, extra, first));
+                let msg = alloc::format!("RC4 recording active: truekeys-timeline-{n}.txt; automatic native dump requested");
+                let _ = write("truekeys-diagnostic-status.txt", &[msg.clone()]);
+                log.push(msg);
+            }
         }
         log
     }
@@ -281,6 +309,18 @@ impl Dev {
             r.file.flush();
         }
     }
+}
+
+pub(crate) fn new_capture(kind: &str) -> Option<(u32, File)> {
+    let dir = sys::exe_dir();
+    let names = sys::file_names(&dir, &alloc::format!("truekeys-{kind}-*.txt"));
+    let start = crate::runfiles::next_capture_number(&names, kind);
+    for offset in 0..32 {
+        let n = start.checked_add(offset)?;
+        let path = WidePath::join(&[&dir], &alloc::format!("truekeys-{kind}-{n}.txt"));
+        if let Some(file) = File::create_new(&path) { return Some((n, file)); }
+    }
+    None
 }
 
 fn write(name: &str, lines: &[String]) -> bool {
@@ -440,6 +480,7 @@ struct ScanArgs {
     hashes: Vec<u32>,
     mapped: Vec<bool>,
     n: u32,
+    file: File,
 }
 
 fn names_start(base: usize, hashes: &[u32]) -> bool {
@@ -457,8 +498,11 @@ fn names_start(base: usize, hashes: &[u32]) -> bool {
         }
     }
     let mapped = hashes.iter().map(|h| mapped_hashes.contains(h)).collect();
-    let n = NAMES_N.fetch_add(1, Ordering::Relaxed) + 1;
-    let args = alloc::boxed::Box::new(ScanArgs { hashes: hashes.to_vec(), mapped, n });
+    let Some((n, file)) = new_capture("names") else {
+        NAMES_RUNNING.store(false, Ordering::Release);
+        return false;
+    };
+    let args = alloc::boxed::Box::new(ScanArgs { hashes: hashes.to_vec(), mapped, n, file });
     let p = alloc::boxed::Box::into_raw(args) as usize;
     if !host::watch::spawn(names_thread, p) {
         // SAFETY: the box made above, not handed to a thread.
@@ -470,13 +514,13 @@ fn names_start(base: usize, hashes: &[u32]) -> bool {
 }
 
 unsafe extern "system" fn names_thread(p: usize) -> u32 {
-    let args = alloc::boxed::Box::from_raw(p as *mut ScanArgs);
-    names_scan(&args);
+    let mut args = alloc::boxed::Box::from_raw(p as *mut ScanArgs);
+    names_scan(&mut args);
     NAMES_RUNNING.store(false, Ordering::Release);
     0
 }
 
-fn names_scan(a: &ScanArgs) {
+fn names_scan(a: &mut ScanArgs) {
     let t0 = sys::now_ms();
     let mut found: BTreeMap<String, u32> = BTreeMap::new();
     let name_char = |b: u8| b.is_ascii_uppercase() || b.is_ascii_digit() || b == b'_';
@@ -553,5 +597,6 @@ fn names_scan(a: &ScanArgs) {
             out.push(alloc::format!("{id:#05x}  {h:#010x}  {}", if a.mapped[id] { "mapped" } else { "-" }));
         }
     }
-    write(&alloc::format!("truekeys-names-{}.txt", a.n), &out);
+    let _ = a.file.write(out.join("\n").as_bytes());
+    a.file.flush();
 }

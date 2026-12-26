@@ -1,0 +1,224 @@
+name: TrueKeYs Swingers Edition 1.1 RC4 Windows (optimized)
+on:
+  push:
+    branches: ['trukey-1.1-rc4']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      - name: Test installers and patcher
+        run: |
+          python -m unittest discover -s tools -p test_v11_rc4.py
+          if ($LASTEXITCODE -ne 0) { throw 'RC4 candidate invariants failed' }
+          python -m unittest discover -s tools -p test_v11_rc3.py
+          if ($LASTEXITCODE -ne 0) { throw 'RC3 candidate invariants failed' }
+          python -m unittest discover -s tools -p test_v11_rc2_diagnostics.py
+          if ($LASTEXITCODE -ne 0) { throw 'RC2 diagnostic invariants failed' }
+          python -m unittest discover -s tools -p test_v11_candidate.py
+          if ($LASTEXITCODE -ne 0) { throw '1.1 candidate checks failed' }
+          python -m unittest discover -s tools -p test_rc2_overlay_config.py
+          if ($LASTEXITCODE -ne 0) { throw "RC2 overlay config tests failed" }
+          python -m unittest discover -s tools -p test_rc3_baseline_config.py
+          if ($LASTEXITCODE -ne 0) { throw "RC3 mapping regression failed" }
+          python -m unittest discover -s tools -p test_rc4_baseline_config.py
+          if ($LASTEXITCODE -ne 0) { throw "RC4 mapping regression failed" }
+          python -m unittest discover -s tools -p test_rc5_baseline_config.py
+          if ($LASTEXITCODE -ne 0) { throw 'Overlay mapping regression failed' }
+          python -m unittest discover -s tools -p test_rc6_branding.py
+          if ($LASTEXITCODE -ne 0) { throw 'RC6 branding and baseline regression failed' }
+          python -m unittest discover -s tools -p test_rc7_branding.py
+          if ($LASTEXITCODE -ne 0) { throw 'RC7 branding or mapping mismatch' }
+          python -m unittest discover -s tools -p test_rc9_baseline_context.py
+          if ($LASTEXITCODE -ne 0) { throw 'RC9 baseline or contextual wiring regression failed' }
+          python -m unittest discover -s tools -p test_rc10_runner_targets.py
+          if ($LASTEXITCODE -ne 0) { throw 'RC10 target/mapping regression failed' }
+          python -m unittest discover -s tools -p test_rc11_backend_package.py
+          if ($LASTEXITCODE -ne 0) { throw 'RC11 backend/package regression failed' }
+          python -m unittest discover -s tools -p test_rc12_release_readiness.py
+          if ($LASTEXITCODE -ne 0) { throw 'RC12 release-readiness checks failed' }
+          python -m unittest discover -s tools -p test_rc13_bindings.py
+          if ($LASTEXITCODE -ne 0) { throw 'RC13 bindings checks failed' }
+          python -m unittest discover -s tools -p test_rc7_cleanup.py
+          if ($LASTEXITCODE -ne 0) { throw 'RC7 cleanup tests failed' }
+          python -m unittest discover -s tools -p test_lmb_r40_shared.py
+          if ($LASTEXITCODE -ne 0) { throw 'R40 migration tests failed' }
+          python -m unittest discover -s tools -p test_lmb_r39_shared.py
+          if ($LASTEXITCODE -ne 0) { throw 'R39 migration regression tests failed' }
+          python -m unittest discover -s tools -p test_lmb_r38_shared.py
+          if ($LASTEXITCODE -ne 0) { throw 'R38 migration regression tests failed' }
+          python -m unittest discover -s tools -p test_lmb_r37_install.py
+          if ($LASTEXITCODE -ne 0) { throw 'LMB installer tests failed' }
+          python -m unittest discover -s tools -p test_lmb_preflight.py
+          if ($LASTEXITCODE -ne 0) { throw 'Profile tests failed' }
+          python -m unittest discover -s patcher
+          if ($LASTEXITCODE -ne 0) { throw 'Patcher tests failed' }
+      - name: Install build dependencies
+        run: |
+          python -m pip install --only-binary=:all: Pillow==11.3.0 pyinstaller==6.16.0
+      - name: Restore Rust installer dependency cache
+        id: rust_cache
+        uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+        continue-on-error: true
+        with:
+          workspaces: installer -> target
+          key: trukey-windows-msvc-deps-v1
+          env-vars: "CARGO CC CFLAGS CXX CMAKE RUST ImageOS ImageVersion VCToolsVersion WindowsSDKVersion"
+          cache-workspace-crates: 'false'
+          cache-bin: 'false'
+          cache-on-failure: 'false'
+      - name: Test development and production runtime
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          cargo test --locked --target x86_64-pc-windows-msvc -p truekeys-controls -p truekeys-runtime
+          if ($LASTEXITCODE -ne 0) { throw 'Runtime tests failed' }
+          cargo test --locked --target x86_64-pc-windows-msvc -p truekeys-controls -p truekeys-runtime --features truekeys-runtime/production
+          if ($LASTEXITCODE -ne 0) { throw 'Production runtime tests failed' }
+      - name: Compile optimized diagnostic runtime and icon library
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          cargo build --locked --release -p truekeys-runtime --features standin --target-dir target/standin
+          if ($LASTEXITCODE -ne 0) { throw 'VODKA build failed' }
+          python tools/test_v11_rc4.py --runtime target/standin/x86_64-pc-windows-msvc/release/truekeys_runtime.dll
+          if ($LASTEXITCODE -ne 0) { throw 'RC4 marker check failed' }
+          python tools/test_v11_rc3.py --runtime target/standin/x86_64-pc-windows-msvc/release/truekeys_runtime.dll
+          if ($LASTEXITCODE -ne 0) { throw 'Diagnostic marker check failed' }
+          python tools/build_icon_library.py
+          if ($LASTEXITCODE -ne 0) { throw 'Icon build failed' }
+      - name: Test layered editor against stock and custom fixtures
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Push-Location installer
+          try {
+            $env:CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER = 'link.exe'
+            cargo test --locked --target x86_64-pc-windows-msvc rc7_logo_decodes
+            if ($LASTEXITCODE -ne 0) { throw 'RC7 logo decoder failed' }
+            cargo test --locked --target x86_64-pc-windows-msvc editor_occupied_staging_is_preserved
+            if ($LASTEXITCODE -ne 0) { throw 'Exclusive staging regression failed' }
+            cargo test --locked --target x86_64-pc-windows-msvc editor::
+            if ($LASTEXITCODE -ne 0) { throw 'Layered editor tests failed' }
+            cargo test --locked --target x86_64-pc-windows-msvc r50_adapter_
+            if ($LASTEXITCODE -ne 0) { throw 'Runner adapter contract failed' }
+            cargo test --locked --target x86_64-pc-windows-msvc r50_context_
+            if ($LASTEXITCODE -ne 0) { throw 'Binding context tests failed' }
+            cargo test --locked --target x86_64-pc-windows-msvc r51_target_
+            if ($LASTEXITCODE -ne 0) { throw 'Runner target registration tests failed' }
+            cargo test --locked --target x86_64-pc-windows-msvc r52_backend_
+            if ($LASTEXITCODE -ne 0) { throw 'Runner backend failure and ordering tests failed' }
+            cargo test --locked --target x86_64-pc-windows-msvc r53_
+            if ($LASTEXITCODE -ne 0) { throw 'RC12 VODKA and shared safety tests failed' }
+            cargo test --locked --target x86_64-pc-windows-msvc r42_
+            if ($LASTEXITCODE -ne 0) { throw 'Shared registration and persistence tests failed' }
+            cargo test --locked --target x86_64-pc-windows-msvc rc3_
+            if ($LASTEXITCODE -ne 0) { throw 'Disk recognition tests failed' }
+          } finally { Pop-Location; Remove-Item Env:CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER -ErrorAction SilentlyContinue }
+      - name: Select 1.1 RC4 config and test candidate UI
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $env:TRUKEY_CANDIDATE = 'v1.1-rc4'
+          Copy-Item config/truekeys-swingers-1.1-rc4.ini config/truekeys.ini -Force
+          Push-Location installer
+          try {
+            $env:CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER = 'link.exe'
+            cargo test --locked --target x86_64-pc-windows-msvc candidate_install_replaces_previous_ini_without_merging
+            if ($LASTEXITCODE -ne 0) { throw 'Installer tests failed' }
+            cargo test --locked --target x86_64-pc-windows-msvc r41_custom_
+            if ($LASTEXITCODE -ne 0) { throw 'Custom editor tests failed' }
+            cargo test --locked --target x86_64-pc-windows-msvc r54_bundle_
+            if ($LASTEXITCODE -ne 0) { throw 'RC13 bundle tests failed' }
+            cargo test --locked --target x86_64-pc-windows-msvc swingers_runner_mode_ids_and_routes_are_compatible
+            if ($LASTEXITCODE -ne 0) { throw 'Runner mode compatibility test failed' }
+          } finally { Pop-Location; Remove-Item Env:CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER -ErrorAction SilentlyContinue }
+      - name: Compile unified UI
+        shell: pwsh
+        env:
+          TRUKEY_CANDIDATE: v1.1-rc4
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Push-Location installer
+          try {
+            $env:CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER = 'link.exe'
+            cargo build --locked --release --target x86_64-pc-windows-msvc
+            if ($LASTEXITCODE -ne 0) { throw 'Installer build failed' }
+          } finally { Pop-Location; Remove-Item Env:CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER -ErrorAction SilentlyContinue }
+      - name: Package unified UI and frozen helper
+        shell: pwsh
+        env:
+          TRUKEY_CANDIDATE: v1.1-rc4
+        run: |
+          $ErrorActionPreference = 'Stop'
+          New-Item -ItemType Directory unified-package -Force | Out-Null
+          Copy-Item target/standin/x86_64-pc-windows-msvc/release/truekeys_runtime.dll unified-package/truekeys.dll
+          Copy-Item installer/target/x86_64-pc-windows-msvc/release/truekeys.exe unified-package/
+          Copy-Item config/truekeys.ini,out/input_icons_truekeys.gfx unified-package/
+          python -m PyInstaller --noconfirm --clean --onefile --console --name lmb-helper --distpath unified-package tools/lmb_r40_shared.py
+          if ($LASTEXITCODE -ne 0) { throw 'Bundled LMB helper build failed' }
+          Copy-Item LICENSE unified-package/LICENSE.txt
+          Copy-Item THIRD-PARTY.md unified-package/THIRD-PARTY.txt
+          Copy-Item docs/V1.1-RC4-USER-GUIDE.md unified-package/USER-GUIDE.md
+          @("Commit: $env:GITHUB_SHA", "Run: $env:GITHUB_RUN_ID", "Gameplay: unverified", "Edition: TrueKeYs Swingers Edition 1.1 RC4; VODKA focus", "INI: 1.1 RC4; RC3 mapping rows retained; continuous automatic diagnostics and scoped experiments enabled") | Set-Content unified-package/BUILD-PROVENANCE.txt
+      - name: Verify shared package and frozen helper
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ((Get-FileHash unified-package/truekeys.ini).Hash -ne (Get-FileHash config/truekeys.ini).Hash) { throw 'Mapping mismatch' }
+          python tools/test_rc6_branding.py --installer unified-package/truekeys.exe
+          if ($LASTEXITCODE -ne 0) { throw 'Windows product metadata verification failed' }
+          if (@(Get-ChildItem unified-package -Filter '*.ini').Count -ne 1) { throw 'Expected one shared INI' }
+          foreach ($f in @('truekeys.exe','truekeys.dll','lmb-helper.exe','truekeys.ini','input_icons_truekeys.gfx')) {
+            if (!(Test-Path "unified-package/$f" -PathType Leaf) -or (Get-Item "unified-package/$f").Length -eq 0) { throw "Missing $f" }
+          }
+          Get-ChildItem unified-package -File | Get-FileHash -Algorithm SHA256 | ForEach-Object { "$($_.Hash)  $(Split-Path $_.Path -Leaf)" } | Set-Content unified-package/SHA256SUMS.txt
+          python tools/test_rc11_backend_package.py --package unified-package
+          if ($LASTEXITCODE -ne 0) { throw 'Lean package manifest mismatch' }
+          # Exercise the actual frozen helper against a disposable modern layout.
+          New-Item -ItemType Directory fixture-lmb,fixture-game -Force | Out-Null
+          New-Item -ItemType File fixture-lmb/larp-launcher.exe -Force | Out-Null
+          '[graphics]' | Set-Content fixture-lmb/lmb.toml
+          $before = (Get-FileHash fixture-lmb/lmb.toml).Hash
+          $fixture = (Resolve-Path fixture-lmb).Path
+          $game = (Resolve-Path fixture-game).Path
+          .\unified-package\lmb-helper.exe $game --game-only
+          if ($LASTEXITCODE -ne 0) { throw 'VODKA-only preflight failed' }
+          $PSNativeCommandUseErrorActionPreference = $false
+          New-Item -ItemType File fixture-game/native_input.dll -Force | Out-Null
+          .\unified-package\lmb-helper.exe $game --game-only
+          if ($LASTEXITCODE -eq 0) { throw 'JF conflict not detected' }
+          Remove-Item fixture-game/native_input.dll
+          .\unified-package\lmb-helper.exe $fixture $game
+          if ($LASTEXITCODE -ne 0 -or (Test-Path fixture-lmb/mods)) { throw 'Frozen helper dry run failed' }
+          .\unified-package\lmb-helper.exe $fixture $game --install
+          if ($LASTEXITCODE -ne 0 -or !(Test-Path fixture-lmb/trukey-r40-runner-backup/receipt.json) -or (Test-Path fixture-lmb/mods/trukey_lmb_r37.dll)) { throw 'Frozen helper install failed' }
+          $old = Join-Path $fixture 'trukey-r39-runner-backup'
+          New-Item -ItemType Directory $old | Out-Null
+          Copy-Item "$fixture/trukey-r40-runner-backup/settings.original" "$old/settings.original"
+          $rec = Get-Content "$fixture/trukey-r40-runner-backup/receipt.json" -Raw | ConvertFrom-Json
+          $rec.schema = 39
+          $rec | ConvertTo-Json | Set-Content "$old/receipt.json" -Encoding utf8
+          .\unified-package\lmb-helper.exe $fixture $game --cleanup-backups
+          if ($LASTEXITCODE -ne 0 -or (Test-Path $old) -or !(Test-Path "$fixture/trukey-r40-runner-backup/receipt.json")) { throw 'Frozen cleanup helper failed' }
+          .\unified-package\lmb-helper.exe $fixture $game --restore
+          if ($LASTEXITCODE -ne 0 -or (Test-Path fixture-lmb/mods/trukey_lmb_r37.dll) -or (Get-FileHash fixture-lmb/lmb.toml).Hash -ne $before) { throw 'Frozen helper uninstall failed' }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: TrueKeYs-Swingers-Edition-1.1-RC4-Windows-x64
+          path: unified-package/
+          if-no-files-found: error
+          retention-days: 30
