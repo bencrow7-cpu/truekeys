@@ -9,8 +9,8 @@ class RC13(unittest.TestCase):
         self.assertTrue(new.startswith(b'# Trukey v1.5 Candidate R54:'))
         self.assertEqual(old.split(b'\n',1)[1],new.split(b'\n',1)[1])
     def test_cheat_sheet_coverage(self):
-        ini=(ROOT/'config/truekeys-swingers-rc12.ini').read_text()
-        guide=(ROOT/'docs/BINDINGS-CHEAT-SHEET.md').read_text()
+        ini=(ROOT/'config/truekeys-swingers-rc12.ini').read_text(encoding="utf-8")
+        guide=(ROOT/'docs/BINDINGS-CHEAT-SHEET.md').read_text(encoding="utf-8")
         rows=[l for l in ini.splitlines() if l.strip() and not l.lstrip().startswith(('#','[')) and '=' in l]
         self.assertEqual(len(rows),470)
         self.assertIn('401 binding rows and 69 configuration rows',guide)
@@ -19,8 +19,8 @@ class RC13(unittest.TestCase):
             self.assertIn(f'`{k}`',guide)
             if v: self.assertIn(f'`{v.replace("|",chr(92)+"|")}`',guide)
     def test_preview_and_protection(self):
-        ui=(ROOT/'installer/src/ui/bindings.rs').read_text()
-        plan=(ROOT/'installer/src/editor/bundle_move.rs').read_text()
+        ui=(ROOT/'installer/src/ui/bindings.rs').read_text(encoding="utf-8")
+        plan=(ROOT/'installer/src/editor/bundle_move.rs').read_text(encoding="utf-8")
         for term in ('bundle_move::plan','Apply as one undo step','No changes applied yet','ed.set_text(plan.document.text())'):
             self.assertIn(term,ui)
         for term in ('binding_context::scope','reserved(&from)','already has a mapping or alias','doc.clone()'):
