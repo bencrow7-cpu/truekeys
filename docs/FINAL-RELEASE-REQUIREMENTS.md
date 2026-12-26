@@ -38,10 +38,10 @@
 ## 5. Project goals and completion — December 25, 2026
 
 **Latest public test release:** [Baseline 14 / RC11 (R52)](https://github.com/bencrow7-cpu/truekeys/releases/tag/baseline-14-r52-test.4), published as a pre-release; R48, R50 and R51 releases remain available.  
-**Latest development:** [RC12 / R53](https://github.com/bencrow7-cpu/truekeys/tree/trukey-swingers-rc12) — consolidated source complete, local preflight 11/11 passed, optimized Windows build and all 19 CI steps passed; package verified; manual acceptance pending. R52 is the approved baseline.
+**Latest development:** [RC12 / R53](https://github.com/bencrow7-cpu/truekeys/tree/trukey-swingers-rc12) — consolidated source complete, local preflight 11/11 passed, optimized Windows build and all 19 CI steps passed; package verified; consolidated manual acceptance 10/10 passed. R52 remains approved pending R53 promotion.
 **Accepted baseline:** R52. [Full acceptance and provenance](BASELINE-14.md).
 
-**Milestone completion: 10 of 13 (77%) complete/accepted for their stated scope; 1 ongoing, 1 deferred, 1 pending.** This is an equally weighted milestone count, not an estimate of engineering effort, ETA, complete control coverage, or final release readiness.
+**Milestone completion: 10 of 13 (77%) complete/accepted for their stated scope; 1 verified pending promotion, 1 deferred, 1 validated pending publication.** This is an equally weighted milestone count, not an estimate of engineering effort, ETA, complete control coverage, or final release readiness.
 
 | # | Goal | Completion level | Current evidence / next step |
 |---|---|---|---|
@@ -54,10 +54,10 @@
 | 7 | Obsolete backup cleanup and safe restoration | Accepted | RC7/R48 cleanup and disposable-install restoration passed; current restoration point, essential and unverified files protected. |
 | 8 | Verified optimized Windows x64 build pipeline | Complete | Successful R48 and R50 CI; dependency-only caching, retained regression gates, checked ZIP contents and exact INI. |
 | 9 | Initial public test release | Complete | Verified R48, R50, R51 and R52 ZIPs and checksums published on GitHub Releases; exact frozen baseline tags. |
-| 10 | Modular runner support / future runner integration | Foundation verified; ongoing | RC9/R50 typed VODKA/LMB/Both installer adapters passed automated and scheduled manual regression checks. Baseline 12 accepts the foundation; Baseline 13 accepts target snapshots and verified registration. Baseline 14 accepts the shared backend lifecycle. VODKA boundary and release-readiness review remain; no new runner is claimed. |
+| 10 | Modular runner support / future runner integration | R53 verified; pending promotion | R50 typed adapters, R51 target safety, R52 shared backend and R53 VODKA boundary/readiness passed automated and owner checks. Current two-runner scope is verified; additional runner integrations remain future extensions. |
 | 11 | Context-rich binding descriptions and remapping assistance | Accepted | RC9/R50 searchable action explanations, INI-derived conditional key references and custom remaps passed manual verification. Accepted as Baseline 12; advanced-layer editing is not implemented. |
 | 12 | Preferred V door-kick with melee weapon, without combat conflicts | Deferred | RC8/R49 failed the survival-knife target in both runners. Retain R51's unchanged R48 behavior: V with firearm, LMB unarmed/melee-equipped, until a door-specific context is confirmed. |
-| 13 | Final release validation and promotion | Pending | Accept subsequent candidate(s), address or explicitly disposition outstanding issues, verify packaging/documentation and regression results, then obtain owner approval for final release. |
+| 13 | Final release validation and promotion | Validation passed; publication pending | R53 CI 19/19, exact artifact verified and consolidated manual tests 10/10 passed. Final release scope and publication await explicit owner approval. |
 
 ### Current testing priorities
 
@@ -117,4 +117,30 @@ Candidate `6ca3d04b282a56fb0a74fae3f2898c3623097271` is published on [the separa
 
 - [Optimized Windows run 51870461832](https://github.com/bencrow7-cpu/truekeys/actions/runs/51870461832) completed successfully: 19/19 steps, warm dependency-cache hit and restore, runtime release compile 38.90 s, installer release compile 55.52 s, setup to artifact upload ~4m06s. Single RC12 run after re-enabling Actions.
 - Exact build commit `7a2e21683c176da3de4b0b5d64fc990f7e21cd1f` on RC12 and optimized refs; identical tree to initial candidate `6ca3d04b282a56fb0a74fae3f2898c3623097271`. All retained runtime, editor, installer, profile and frozen helper gates passed; five new R53 tests passed, 204 control and 86 runtime tests passed in both dev and production.
-- [RC12 artifact 17881712710](https://github.com/bencrow7-cpu/truekeys/actions/runs/51870461832/artifacts/17881712710), 11,792,653 bytes, SHA-256 `2889139e5ecf66892395139d38a44515c2c297b4795246fb42c4510c90232ce1`. Independently verified exact ten-file ZIP, nine internal checksums, x64 PE headers, R53 guide and INI (Windows CRLF), byte-identical R52 mapping body, and matching provenance. Manual acceptance pending; no final promotion or public test release change. Post-release Bindings overhaul remains queued.
+- [RC12 artifact 17881712710](https://github.com/bencrow7-cpu/truekeys/actions/runs/51870461832/artifacts/17881712710), 11,792,653 bytes, SHA-256 `2889139e5ecf66892395139d38a44515c2c297b4795246fb42c4510c90232ce1`. Independently verified exact ten-file ZIP, nine internal checksums, x64 PE headers, R53 guide and INI (Windows CRLF), byte-identical R52 mapping body, and matching provenance. Manual acceptance 10/10 passed; no final promotion or public test release change without owner approval. Post-release Bindings overhaul remains queued.
+
+
+### RC12 consolidated release-readiness acceptance — December 25, 2026 (Pacific time)
+
+**Owner-reported results: 10 Pass / 0 Fail / 0 Partial / 0 Skip.** No additional notes. All scheduled real-environment release-readiness checks passed.
+
+| VODKA | Result |
+|---|---|
+| Installation recognized prelaunch; read-only check and installation | Pass |
+| Changed game/executable paths invalidate previous readiness; correct target recheck restores it | Pass |
+| Disposable uninstall does not unexpectedly change registered editor target | Pass |
+| Normal gameplay, Bindings save/reload and F4/Backspace recovery | Pass |
+
+| LMB | Result |
+|---|---|
+| Installation recognized prelaunch; read-only check and installation | Pass |
+| Disposable installation, cleanup and restoration | Pass |
+| Normal gameplay, Bindings save/reload and F4/Backspace recovery | Pass |
+
+| Shared verification | Result |
+|---|---|
+| VODKA, LMB and Both preserve paths, profiles and shared settings | Pass |
+| Pending native edits prevent cross-target operations without changing saved paths | Pass |
+| Approved branding and no new Trukey diagnostic logs in normal gameplay | Pass |
+
+R53 is eligible for owner approval as Baseline 15 and first final release, limited to existing VODKA and LMB operation (Both is a shared configuration). The modular adapter boundary and release-readiness verification are complete for that scope; no independent future runner is claimed. The owner has previously deferred the V melee door-kick preference; preserve accepted V firearm/LMB melee and unarmed behavior. Request explicit approval of final scope and publication, retaining optional/unverified mappings and the Bindings overhaul as post-release backlog. Publish the original verified R53 bytes without unnecessary recompilation if the owner accepts the RC12 package's embedded candidate identification; release notes should distinguish the final release status from CI-time provenance. Baseline 14 and previous public releases remain unchanged pending approval.
