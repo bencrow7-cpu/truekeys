@@ -1599,14 +1599,14 @@ WheelUp = SNIPER_ZOOM_IN_SECONDARY
         assert!(c.lookup(&strike, code("V")).unwrap().iter().any(|t|
             matches!(t.what, What::Key(k) if k == code("F23"))));
         for (section, cancelled, action) in crate::interaction::ACTIVITY_PROMPTS {
-            let key = &key_name(c.keybind.iter().find(|(name, _)| name == action).unwrap().1);
+            let key = c.keybind.iter().find(|(name, _)| name == action).unwrap().1;
             let chain = c.with_layer(base.clone(), section);
-            let targets = c.lookup(&chain, code(key)).unwrap();
+            let targets = c.lookup(&chain, key).unwrap();
             assert_eq!(targets.len(), 1);
             assert!(matches!(&targets[0].what, What::Action(n, _, v) if n == action && *v == 1.0));
-            let (_, layers) = c.with_combat_held_layers(chain.clone(), &[], &[code(key)], false);
+            let (_, layers) = c.with_combat_held_layers(chain.clone(), &[], &[key], false);
             assert!(!layers.iter().any(|n| n == "radio"));
-            assert!(c.lookup(&c.with_layer(chain, cancelled), code(key)).unwrap().is_empty());
+            assert!(c.lookup(&c.with_layer(chain, cancelled), key).unwrap().is_empty());
         }
     }
 
