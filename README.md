@@ -2,19 +2,19 @@
 
 ![Approved neon logo](installer/res/logo/swinger-edition.png)
 
-**Latest public test release: Baseline 13 — RC10 (R51).** Windows x64 · VODKA, Larpmorebetter (LMB), and Both runners.
+**Latest public test release: Baseline 14 — RC11 (R52).** Windows x64 · VODKA, Larpmorebetter (LMB), and Both runners.
 
-**[Download the precompiled Windows test release](https://github.com/bencrow7-cpu/truekeys/releases/tag/baseline-13-r51-test.3)** — pre-release, not the final release.
+**[Download the precompiled Windows test release](https://github.com/bencrow7-cpu/truekeys/releases/tag/baseline-14-r52-test.4)** — pre-release, not the final release.
 
-- [Direct Windows x64 ZIP](https://github.com/bencrow7-cpu/truekeys/releases/download/baseline-13-r51-test.3/TrueKeYs-Swingers-Edition-RC10-Windows-x64.zip)
-- [Frozen Baseline 13 source](https://github.com/bencrow7-cpu/truekeys/tree/trukey-baseline-13) — commit `7ce37a76a28814fc6716413d42f245729e9508bc`
-- [Baseline 13 acceptance and provenance](docs/BASELINE-13.md)
-- [Previous R50 public test release](https://github.com/bencrow7-cpu/truekeys/releases/tag/baseline-12-r50-test.2)
-- [Windows installation and cleanup guide](docs/SWINGERS-RC7.md)
-- [Approved R51 mapping](config/truekeys-swingers-rc10.ini)
+- [Direct Windows x64 ZIP](https://github.com/bencrow7-cpu/truekeys/releases/download/baseline-14-r52-test.4/TrueKeYs-Swingers-Edition-RC11-Windows-x64.zip)
+- [Frozen Baseline 14 source](https://github.com/bencrow7-cpu/truekeys/tree/trukey-baseline-14) — commit `6f4afc9434d3425dabbb614a3640ba40b3cea669`
+- [Baseline 14 acceptance and provenance](docs/BASELINE-14.md)
+- [Previous R51 public test release](https://github.com/bencrow7-cpu/truekeys/releases/tag/baseline-13-r51-test.3)
+- [Windows installation and cleanup guide](https://github.com/bencrow7-cpu/truekeys/blob/trukey-baseline-14/docs/WINDOWS-USER-GUIDE.md)
+- [Approved R52 mapping](https://github.com/bencrow7-cpu/truekeys/blob/trukey-baseline-14/config/truekeys-swingers-rc11.ini)
 - [Full goals and milestone status](docs/FINAL-RELEASE-REQUIREMENTS.md)
 
-Extract the whole Windows package, keep files together, close runners and game, independently back up settings and launch `truekeys.exe`. Choose the correct runner and game directory. The R51 CI workflow selects the exact approved candidate INI rather than the upstream default.
+Extract the whole Windows package, keep files together, close runners and game, independently back up settings and launch `truekeys.exe`. Choose the correct runner and game directory. The R52 CI workflow selects the exact approved candidate INI rather than the upstream default.
 
 ## Project goals and progress
 
@@ -25,11 +25,11 @@ Native keyboard/mouse gameplay, reliable contextual controls, a remapping-friend
 | Status | Goals |
 |---|---|
 | Complete/accepted (10) | Core baseline gameplay, unified runner operation, disk recognition, VISE recovery, diagnostic suppression, branding, backup cleanup, optimized build/verification, public test release, contextual binding assistance |
-| Ongoing (1) | Modular runner support: R51 target registration accepted; additional backend interfaces and named future runner compatibility remain |
+| Ongoing (1) | Modular runner support: R52 shared backend accepted; VODKA boundary and final compatibility review remain |
 | Deferred (1) | Preferred V door-kick with melee weapons |
 | Pending (1) | Final release verification and owner approval |
 
-**Latest accepted baseline:** R51 passed CI and 14/14 scheduled checks after the corrected Both runners retest. R48/R50 mapping body unchanged. RC11 will streamline the Windows ZIP and continue modular runner development without adding an unspecified runner.
+**Latest accepted baseline:** R52 passed CI and all nine consolidated manual checks. Exact accepted R48/R50/R51 mapping body remains unchanged. The ten-file ZIP and shared backend are accepted. RC12 consolidates VODKA target safety, backend sequencing and shared partial-failure reporting. Candidate [notes](docs/SWINGERS-RC12.md); acceptance pending. The Bindings overhaul remains post-release.
 
 ## Historical upstream documentation
 

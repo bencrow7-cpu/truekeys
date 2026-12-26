@@ -10,6 +10,7 @@ use crate::core::{self, DiskInstallState, Loader, Status};
 use crate::pengvin;
 #[cfg(windows)]
 use crate::app::runner_targets::RunnerTarget;
+use crate::app::runner_adapters::{self, VodkaOperation as Job};
 
 /// A status in words, and whether it is good news.
 pub fn describe(s: &Status) -> (String, bool) {
@@ -33,11 +34,6 @@ pub fn describe(s: &Status) -> (String, bool) {
     }
 }
 
-enum Job {
-    Inspect,
-    Install,
-    Uninstall,
-}
 
 /// A finished job: the folder's status after it, and its log.
 struct Done {
@@ -45,6 +41,7 @@ struct Done {
     disk: Option<DiskInstallState>,
     log: Vec<String>,
     error: Option<String>,
+    operation: Job,
     #[cfg(windows)]
     target: RunnerTarget,
 }
@@ -61,13 +58,16 @@ pub struct InstallTab {
     status: Option<Result<Status, String>>,
     disk: Option<DiskInstallState>,
     log: Vec<String>,
+    operation_error: Option<String>,
+    #[cfg(windows)]
+    inspected_target: Option<RunnerTarget>,
     busy: Option<mpsc::Receiver<Done>>,
     started: bool,
 }
 
 impl InstallTab {
     pub fn new() -> Self {
-        InstallTab { folder: String::new(), #[cfg(windows)] vodka_exe: String::new(), pengvin: None, vodka: None, status: None, disk: None, log: Vec::new(), busy: None, started: false }
+        InstallTab { folder: String::new(), #[cfg(windows)] vodka_exe: String::new(), pengvin: None, vodka: None, status: None, disk: None, log: Vec::new(), operation_error: None, #[cfg(windows)] inspected_target: None, busy: None, started: false }
     }
 
     pub fn busy(&self) -> bool { self.busy.is_some() }
@@ -78,6 +78,8 @@ impl InstallTab {
         self.status = None;
         self.disk = None;
         self.log.clear();
+        self.operation_error = None;
+        self.inspected_target = None;
     }
 
     fn run(&mut self, job: Job, ctx: &egui::Context) {
@@ -98,25 +100,25 @@ impl InstallTab {
             let mut log = Vec::new();
             let config = pengvin::config();
             let config = config.as_deref();
-            // The R40 Windows package uses the same read-only inventory on the VODKA page.
-            #[cfg(windows)]
-            let preflight = if matches!(&job, Job::Inspect | Job::Install) {
-                crate::app::runner_adapters::vodka_preflight(&dir, &vodka_exe, &mut log)
-            } else { Ok(()) };
-            #[cfg(not(windows))]
-            let preflight: Result<(), String> = Ok(());
-            let installing = matches!(&job, Job::Install);
-            let mut error = if let Err(e) = preflight { Some(e) } else { match job {
-                Job::Inspect => None,
-                Job::Install => core::install(&dir, on_pengvin, on_vodka, config, &mut log).err(),
-                Job::Uninstall => core::uninstall(&dir, config, &mut log).err(),
-            } };
+            let installing = job == Job::Install;
+            let mut error = runner_adapters::run_vodka_with(job, &mut log,
+                |_log| {
+                    #[cfg(windows)]
+                    { runner_adapters::vodka_preflight(&dir, &vodka_exe, _log) }
+                    #[cfg(not(windows))]
+                    { Ok(()) }
+                },
+                |operation, log| match operation {
+                    Job::Inspect => Ok(()),
+                    Job::Install => core::install(&dir, on_pengvin, on_vodka, config, log),
+                    Job::Uninstall => core::uninstall(&dir, config, log),
+                }).err();
             let status = core::inspect(&dir).map_err(|e| format!("Can't read {}: {e}", dir.display()));
             let disk = status.as_ref().ok().map(|s| s.disk_installation(&dir));
             if installing && error.is_none() && !disk.is_some_and(DiskInstallState::current) {
                 error = Some("Installation completed but the on-disk verification did not confirm the current package.".into());
             }
-            let _ = tx.send(Done { status, disk, log, error, #[cfg(windows)] target });
+            let _ = tx.send(Done { status, disk, log, error, operation: job, #[cfg(windows)] target });
             ctx.request_repaint();
         });
         self.busy = Some(rx);
@@ -135,15 +137,24 @@ impl InstallTab {
         }
         if let Some(rx) = &self.busy {
             match rx.try_recv() {
-            Ok(done) => {
+            Ok(mut done) => {
                 self.busy = None;
                 // A folder with the game in it becomes the app's game folder (the Bindings tab's too).
-                if done.status.as_ref().is_ok_and(|s| s.game.is_some()) && done.error.is_none() {
-                    #[cfg(windows)]
-                    { shared.register_runner_target(&done.target); }
-                    #[cfg(not(windows))]
+                let supported = done.status.as_ref().is_ok_and(|s| s.game.is_some());
+                #[cfg(windows)]
+                {
+                    if runner_adapters::vodka_register(done.operation, done.error.is_none(), supported, done.disk.is_some_and(DiskInstallState::current)) {
+                        if !shared.register_runner_target(&done.target) {
+                            done.error = Some("Editor registration stopped: resolve pending binding changes first, then check again.".into());
+                        }
+                    }
+                    self.inspected_target = Some(done.target);
+                }
+                #[cfg(not(windows))]
+                if supported && done.error.is_none() {
                     shared.register_game_folder(&self.folder);
                 }
+                self.operation_error = done.error.clone();
                 self.status = Some(done.status);
                 self.disk = done.disk;
                 if !done.log.is_empty() || done.error.is_some() {
@@ -158,6 +169,10 @@ impl InstallTab {
                 self.busy = None;
                 self.status = Some(Err("Installer worker did not return a result. Check again.".into()));
                 self.disk = None;
+                self.operation_error = Some("Installer worker did not return a result.".into());
+                shared.toast("Installer worker did not return a result. Check again.", false);
+                #[cfg(windows)]
+                { self.inspected_target = None; }
             }
             Err(mpsc::TryRecvError::Empty) => {}
             }
@@ -188,6 +203,9 @@ impl InstallTab {
                     }
                 });
                 ui.add_space(6.0);
+                #[cfg(windows)]
+                let status = if RunnerTarget::matches_vodka(self.inspected_target.as_ref(), &self.folder, &self.vodka_exe) { self.status.as_ref() } else { None };
+                #[cfg(not(windows))]
                 let status = self.status.as_ref();
                 if busy {
                     ui.horizontal(|ui| {
@@ -197,7 +215,9 @@ impl InstallTab {
                 } else if let Some(s) = status {
                     match s {
                         Ok(s) => {
-                            if let Some(disk) = self.disk {
+                            if let Some(error) = &self.operation_error {
+                                status_line(ui, &format!("Stopped: {error}"), theme::BAD);
+                            } else if let Some(disk) = self.disk {
                                 status_line(ui, disk.message(), if disk.current() || disk == DiskInstallState::NotInstalled { theme::GOOD } else { theme::WARN });
                             } else {
                                 let (text, good) = describe(s);
@@ -221,8 +241,19 @@ impl InstallTab {
             if !pending_ok {
                 ui.label(RichText::new("Resolve pending native binding changes before selecting another game folder.").color(theme::WARN));
             }
-            let can_install = pending_ok && st.is_some_and(|s| s.game.is_some() && describe(s).1);
-            let installed = pending_ok && st.is_some_and(Status::anything);
+            #[cfg(windows)]
+            let current_target = RunnerTarget::matches_vodka(self.inspected_target.as_ref(), &self.folder, &self.vodka_exe);
+            #[cfg(not(windows))]
+            let current_target = true;
+            #[cfg(windows)]
+            if !current_target && !busy { ui.label(theme::muted("Check the current game and executable paths before installing or uninstalling.")); }
+            #[cfg(windows)]
+            let operation_ready = self.operation_error.is_none();
+            #[cfg(not(windows))]
+            let operation_ready = true;
+            let can_install = pending_ok && current_target && operation_ready && st.is_some_and(|s| s.game.is_some() && describe(s).1);
+            // Uninstall stays available for a checked target even after ownership preflight stops.
+            let installed = pending_ok && current_target && st.is_some_and(Status::anything);
             let label = match st {
                 Some(s) if s.up_to_date() => "Reinstall",
                 Some(s) if s.installed() => "Update",
@@ -274,16 +305,20 @@ impl InstallTab {
             }
             ui.add_space(16.0);
 
+            #[cfg(windows)]
+            let can_act_on_target = RunnerTarget::matches_vodka(self.inspected_target.as_ref(), &self.folder, &self.vodka_exe);
+            #[cfg(not(windows))]
+            let can_act_on_target = true;
             ui.horizontal(|ui| {
-                if ui.add_enabled(!busy && can_install, theme::primary(label).min_size(egui::vec2(140.0, 36.0))).clicked() {
+                if ui.add_enabled(!busy && can_install && can_act_on_target, theme::primary(label).min_size(egui::vec2(140.0, 36.0))).clicked() {
                     self.run(Job::Install, &ctx);
                 }
-                if ui.add_enabled(!busy && installed, egui::Button::new("Uninstall").min_size(egui::vec2(110.0, 36.0))).clicked() {
+                if ui.add_enabled(!busy && installed && can_act_on_target, egui::Button::new("Uninstall").min_size(egui::vec2(110.0, 36.0))).clicked() {
                     self.run(Job::Uninstall, &ctx);
                 }
             });
 
-            if !self.log.is_empty() {
+            if !self.log.is_empty() && can_act_on_target {
                 ui.add_space(16.0);
                 egui::CollapsingHeader::new(theme::muted("What it did")).default_open(true).show(ui, |ui| {
                     egui::Frame::new().fill(theme::CAP_OFF).corner_radius(8).inner_margin(12).show(ui, |ui| {

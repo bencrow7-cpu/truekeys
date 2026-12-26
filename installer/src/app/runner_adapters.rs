@@ -74,6 +74,34 @@ pub fn vodka_preflight(game: &Path, vodka_exe: &str, log: &mut Vec<String>) -> R
     if out.status.success() { Ok(()) } else { Err("Input ownership preflight stopped; review the report.".into()) }
 }
 
+/// VODKA keeps its core uninstall independent from ownership preflight:
+/// removing the shared runtime may be necessary to resolve a conflict.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum VodkaOperation { Inspect, Install, Uninstall }
+
+/// Keep the VODKA sequence in the adapter, not the view. Failed ownership
+/// checks never reach installation, but cannot prohibit explicit uninstall.
+pub fn run_vodka_with(
+    operation: VodkaOperation,
+    log: &mut Vec<String>,
+    preflight: impl FnOnce(&mut Vec<String>) -> Result<(), String>,
+    mutate: impl FnOnce(VodkaOperation, &mut Vec<String>) -> Result<(), String>,
+) -> Result<(), String> {
+    if operation != VodkaOperation::Uninstall { preflight(log)?; }
+    if operation != VodkaOperation::Inspect { mutate(operation, log)?; }
+    Ok(())
+}
+
+/// A successful read-only check can register a supported target; an install
+/// must verify its current files. Uninstall never registers a new target.
+pub fn vodka_register(operation: VodkaOperation, error_free: bool, supported: bool, current: bool) -> bool {
+    error_free && supported && match operation {
+        VodkaOperation::Inspect => true,
+        VodkaOperation::Install => current,
+        VodkaOperation::Uninstall => false,
+    }
+}
+
 /// Runner backend contract: the common sequence owns authorization order,
 /// but runner-specific helper execution and runtime setup are replaceable.
 /// No extra runner is registered by this interface.
@@ -100,25 +128,32 @@ fn run_shared_with(backend: &mut impl SharedBackend, operation: SharedOperation)
         check.stderr.extend_from_slice(format!("\n{}\nSTOP: {e}", log.join("\n")).as_bytes());
         return Err(std::io::Error::other(String::from_utf8_lossy(&check.stderr).into_owned()));
     }
-    let mut result = backend.execute(SharedOperation::Install)?;
+    let mut result = backend.execute(SharedOperation::Install).map_err(|e| std::io::Error::other(
+        format!("Shared runtime setup completed, but runner installation could not complete: {e}.\n{}\nCheck disk and runner status before retrying.", log.join("\n"))
+    ))?;
     let mut combined = log.join("\n").into_bytes();
     combined.push(b'\n');
     combined.extend_from_slice(&result.stdout);
+    if !result.status.success() {
+        combined.extend_from_slice(b"\nShared runtime setup completed, but runner installation did not complete. Check disk and runner status before retrying.\n");
+    }
     result.stdout = combined;
     Ok(result)
 }
 
 #[cfg(windows)]
 struct BundledSharedBackend<'a> {
-    cmd: std::process::Command,
+    runner: &'a Path,
+    vodka_exe: &'a str,
     game: &'a Path,
 }
 
 #[cfg(windows)]
 impl SharedBackend for BundledSharedBackend<'_> {
     fn execute(&mut self, operation: SharedOperation) -> std::io::Result<std::process::Output> {
-        if let Some(flag) = operation.flag() { self.cmd.arg(flag); }
-        self.cmd.output()
+        let mut cmd = helper_command(HelperTarget::Shared { runner: self.runner, game: self.game }, self.vodka_exe)?;
+        if let Some(flag) = operation.flag() { cmd.arg(flag); }
+        cmd.output()
     }
 
     fn install_runtime(&mut self, log: &mut Vec<String>) -> Result<(), String> {
@@ -130,8 +165,7 @@ impl SharedBackend for BundledSharedBackend<'_> {
 pub fn run_shared(runner: &Path, game: &Path, vodka_exe: &str, operation: SharedOperation)
     -> std::io::Result<std::process::Output>
 {
-    let cmd = helper_command(HelperTarget::Shared { runner, game }, vodka_exe)?;
-    let mut backend = BundledSharedBackend { cmd, game };
+    let mut backend = BundledSharedBackend { runner, game, vodka_exe };
     run_shared_with(&mut backend, operation)
 }
 
@@ -158,6 +192,60 @@ pub fn shared_result(operation: SharedOperation, helper_ok: bool, disk: &Result<
 mod tests {
     use super::*;
     use SharedOperation::*;
+
+    #[test]
+    fn r53_vodka_sequence_blocks_mutation_on_failed_preflight() {
+        use std::cell::RefCell;
+        let calls = RefCell::new(Vec::new());
+        let mut log = Vec::new();
+        let result = run_vodka_with(VodkaOperation::Install, &mut log,
+            |_| { calls.borrow_mut().push("check"); Err("conflict".into()) },
+            |_, _| { calls.borrow_mut().push("mutate"); Ok(()) });
+        assert_eq!(result, Err("conflict".into()));
+        assert_eq!(*calls.borrow(), ["check"]);
+    }
+
+    #[test]
+    fn r53_vodka_sequence_preserves_check_install_uninstall_routes() {
+        use std::cell::RefCell;
+        for (operation, expected) in [
+            (VodkaOperation::Inspect, vec!["check"]),
+            (VodkaOperation::Install, vec!["check", "install"]),
+            (VodkaOperation::Uninstall, vec!["uninstall"]),
+        ] {
+            let calls = RefCell::new(Vec::new());
+            let mut log = Vec::new();
+            run_vodka_with(operation, &mut log,
+                |_| { calls.borrow_mut().push("check"); Ok(()) },
+                |op, _| { calls.borrow_mut().push(if op == VodkaOperation::Install { "install" } else { "uninstall" }); Ok(()) }).unwrap();
+            assert_eq!(*calls.borrow(), expected);
+        }
+    }
+
+    #[test]
+    fn r53_vodka_registration_requires_valid_operation_and_disk() {
+        for op in [VodkaOperation::Inspect, VodkaOperation::Install, VodkaOperation::Uninstall] {
+            for error_free in [false,true] { for supported in [false,true] { for current in [false,true] {
+                let expected = error_free && supported && (op == VodkaOperation::Inspect || (op == VodkaOperation::Install && current));
+                assert_eq!(vodka_register(op,error_free,supported,current), expected);
+            }}}
+        }
+    }
+
+    #[test]
+    fn r53_shared_helper_failure_reports_partial_runtime_setup() {
+        let mut backend = FakeBackend::new(vec![Ok(fake_output(0, "preflight", "")),
+            Ok(fake_output(1, "", "runner write failed"))], Ok(()));
+        let output = run_shared_with(&mut backend, Install).unwrap();
+        assert!(!output.status.success());
+        assert!(String::from_utf8_lossy(&output.stdout).contains("runtime setup completed"));
+        assert_eq!(output.stderr.as_slice(), b"runner write failed");
+        let mut backend = FakeBackend::new(vec![Ok(fake_output(0, "", "")),
+            Err(io::Error::other("helper unavailable"))], Ok(()));
+        let err = run_shared_with(&mut backend, Install).unwrap_err().to_string();
+        assert!(err.contains("runtime setup completed") && err.contains("helper unavailable") && err.contains("runtime report"));
+    }
+
     fn words(args: &[OsString]) -> Vec<String> { args.iter().map(|s| s.to_string_lossy().into_owned()).collect() }
 
     #[test]
@@ -292,7 +380,7 @@ mod tests {
         let result = run_shared_with(&mut backend, Install).unwrap();
         assert_eq!(backend.calls, ["check", "runtime-install", "helper-install"]);
         assert!(!result.status.success());
-        assert_eq!(result.stdout.as_slice(), b"runtime report\ninstall stopped");
+        assert_eq!(result.stdout.as_slice(), b"runtime report\ninstall stopped\nShared runtime setup completed, but runner installation did not complete. Check disk and runner status before retrying.\n");
         assert_eq!(result.stderr.as_slice(), b"helper error");
     }
 
