@@ -16,7 +16,7 @@ use crate::editor::labels::Category;
 use crate::editor::model::{self, Model, State, View, WarnKind, Warning, STATES};
 use crate::editor::ops::AddTo;
 use crate::app::share;
-use crate::editor::{actions, binding_context, layout, ops, presets};
+use crate::editor::{actions, binding_context, bundle_move, layout, ops, presets};
 
 /// The file being edited and its history.
 struct Editor {
@@ -152,6 +152,7 @@ pub struct BindingsTab {
     drawer: Drawer,
     drawer_open: bool,
     capture: Option<Capture>,
+    bundle_move: Option<(String, String)>,
     /// Modifiers held during a capture with no other key yet (a modifier alone is the key).
     capture_mods: egui::Modifiers,
     /// Rows of the key panel shown opened (a group's or the controller button's actions).
@@ -189,6 +190,7 @@ impl BindingsTab {
             drawer: Drawer::Key,
             drawer_open: true,
             capture: None,
+            bundle_move: None,
             capture_mods: egui::Modifiers::NONE,
             expanded: Default::default(),
             hover_row: None,
@@ -628,6 +630,7 @@ impl BindingsTab {
             });
         });
         self.capture_overlay(ctx, shared);
+        self.bundle_dialog(ctx, shared);
         self.picker_dialog(ctx, shared);
         self.preset_dialogs(ctx, shared);
         self.import_dialog(ctx, shared);
@@ -710,7 +713,7 @@ impl BindingsTab {
                     self.drawer = Drawer::Issues;
                     self.drawer_open = true;
                 }
-                ui.add(egui::TextEdit::singleline(&mut self.search).hint_text("Search actions or keys").desired_width(240.0).margin(egui::vec2(10.0, 6.0)));
+                ui.add(egui::TextEdit::singleline(&mut self.search).hint_text("Search keys, actions or contexts").desired_width(240.0).margin(egui::vec2(10.0, 6.0)));
             });
         });
         // Banners: what waits for the game to close; a change made outside the app.
@@ -849,9 +852,20 @@ impl BindingsTab {
         let id = ui.id().with(("cap", key));
         let resp = ui.interact(rect, id, Sense::click_and_drag());
         let matches = search.is_empty()
-            || key.to_ascii_lowercase().contains(search)
-            || key_label(key).to_ascii_lowercase().contains(search)
-            || slot.is_some_and(|s| s.controls.iter().any(|c| c.label.to_ascii_lowercase().contains(search) || c.words.iter().any(|w| w.to_ascii_lowercase().contains(search))));
+            || binding_context::matches_query(&format!("{key} {}", key_label(key)), search)
+            || slot.is_some_and(|s| s.controls.iter().any(|c| {
+                let descriptions = c.words.iter().filter_map(|word| model::action_of(word))
+                    .map(|action| {
+                        let note = binding_context::action_note(&action).unwrap_or("");
+                        let info = actions::find(&action);
+                        format!("{} {} {} {}", action, note,
+                            actions::label_of(&action).unwrap_or(""), info.map_or("", |a| a.purpose.as_str()))
+                    }).collect::<Vec<_>>().join(" ");
+                binding_context::matches_query(&format!("{key} {} {} {} {}", c.label,
+                    c.words.join(" "), descriptions, c.comment), search)
+            }))
+            || (matches!(view.state.id, "foot" | "aim" | "melee") && self.ed.as_ref()
+                .is_some_and(|ed| binding_context::key_matches_context(&ed.model, key, search)));
         let dim = if matches { 1.0 } else { 0.25 };
         // While a key is dragged, egui reports no hover on the others: use the pointer itself.
         let pointer = ui.input(|i| i.pointer.latest_pos());
@@ -1068,7 +1082,7 @@ impl BindingsTab {
                 if ui.add_enabled(has, egui::Button::new("Unbind key")).clicked() {
                     ed.edit(shared, |d| ops::clear_key(d, state.id, &key));
                 }
-                if ui.add_enabled(has, egui::Button::new("Move to another key…")).clicked() {
+                if ui.add_enabled(has, egui::Button::new("Swap in this state…")).clicked() {
                     self.capture = Some(Capture::WholeKey { from: key.clone() });
                     self.capture_mods = egui::Modifiers::NONE;
                 }
@@ -1078,6 +1092,13 @@ impl BindingsTab {
             });
         });
         ui.add_space(6.0);
+        ui.add_space(6.0);
+        ui.horizontal(|ui| {
+            if ui.button("Move to another key (all related mappings)…").on_hover_text("Preview every affected native, layer and alias row; destination must be unused.").clicked() {
+                self.bundle_move = Some((key.clone(), String::new()));
+            }
+            ui.label(theme::muted("Coordinated move across contexts; review before applying."));
+        });
         // The normal keyboard view represents a base state. Show real runtime-selected
         // lines from the loaded INI separately so users can plan coordinated remaps.
         if matches!(state.id, "foot" | "aim" | "melee") {
@@ -1089,6 +1110,7 @@ impl BindingsTab {
                         for route in routes {
                             ui.label(RichText::new(route.scope.label).strong().color(theme::TEXT));
                             ui.label(RichText::new(route.scope.explanation).size(12.0).color(theme::MUTED));
+                            ui.label(RichText::new(binding_context::route_description(route.value)).size(12.5).color(theme::TEXT));
                             let value = if route.value.is_empty() { "blocked / empty override" } else { route.value };
                             ui.label(RichText::new(format!("[{}]  {}", route.scope.section, value)).monospace().size(11.5).color(theme::FAINT));
                             ui.add_space(4.0);
@@ -1096,6 +1118,22 @@ impl BindingsTab {
                     });
                 ui.add_space(6.0);
             }
+        }
+        let families = binding_context::family_previews(&ed.model, &key);
+        if !families.is_empty() {
+            egui::CollapsingHeader::new("Related function routes (remapping review)")
+                .id_salt(("function-families", state.id, &key)).show(ui, |ui| {
+                    ui.label(theme::muted("Current INI dependency preview. Shared native routes are not automatically moved together; keep separate gameplay functions and timing intact."));
+                    for preview in families {
+                        egui::CollapsingHeader::new(preview.family.label)
+                            .id_salt(("family", state.id, &key, preview.family.label)).show(ui, |ui| {
+                                ui.label(theme::muted(preview.family.guidance));
+                                for route in preview.routes {
+                                    ui.label(RichText::new(format!("[{}] {} = {}", route.section, route.key, route.expression)).monospace().size(11.5).color(theme::FAINT));
+                                }
+                            });
+                    }
+                });
         }
         let rows = model::key_rows(&ed.model, &slot);
         if rows.is_empty() {
@@ -1270,6 +1308,54 @@ impl BindingsTab {
 
     /// While waiting for a key: a dimmed screen with a prompt; any key, mouse button or wheel notch
     /// answers (Esc cancels).
+    fn bundle_dialog(&mut self, ctx: &egui::Context, shared: &mut Shared) {
+        let Some((from, mut to)) = self.bundle_move.clone() else { return };
+        let Some(ed) = self.ed.as_mut() else { self.bundle_move = None; return };
+        let mut close = false;
+        let mut apply = false;
+        let modal = egui::Modal::new(egui::Id::new("bundle-move")).show(ctx, |ui| {
+            ui.set_width(660.0);
+            ui.heading(format!("Move all related mappings from {}", key_label(&from)));
+            ui.label("Moves the entire physical-key bundle, not just one action. Existing alternate contexts and alias callers are preserved. Choose an unused destination.");
+            egui::ComboBox::from_id_salt("bundle-destination").selected_text(if to.is_empty() { "Choose destination".to_string() } else { key_label(&to) }).show_ui(ui, |ui| {
+                for key in keys::all_keys() {
+                    if key != &from {
+                        ui.selectable_value(&mut to, key.clone(), key_label(key));
+                    }
+                }
+            });
+            let result = bundle_move::plan(&ed.doc, &from, &to);
+            match &result {
+                Ok(plan) => {
+                    ui.label(format!("{} affected rows. No changes applied yet.", plan.changes.len()));
+                    if plan.native_changed { ui.label(theme::muted("Native mappings changed: save and restart the game if prompted.")); }
+                    egui::ScrollArea::vertical().max_height(300.0).show(ui, |ui| {
+                        for change in &plan.changes { ui.label(RichText::new(change).monospace().size(12.0)); }
+                    });
+                }
+                Err(error) if !to.is_empty() => { ui.label(error.as_str()); }
+                _ => {}
+            }
+            ui.horizontal(|ui| {
+                if ui.button("Cancel").clicked() { close = true; }
+                if ui.add_enabled(result.is_ok(), egui::Button::new("Apply as one undo step")).clicked() { apply = true; }
+            });
+        });
+        if modal.should_close() { close = true; }
+        if apply {
+            match bundle_move::plan(&ed.doc, &from, &to) {
+                Ok(plan) => {
+                    ed.set_text(plan.document.text());
+                    shared.toast(format!("Moved {} mapping rows; review before saving.", plan.changes.len()), true);
+                    self.selected = Some(to.clone());
+                    close = true;
+                }
+                Err(error) => shared.toast(error, false),
+            }
+        }
+        self.bundle_move = if close { None } else { Some((from, to)) };
+    }
+
     fn capture_overlay(&mut self, ctx: &egui::Context, shared: &mut Shared) {
         let Some(cap) = self.capture.clone() else { return };
         let what = match &cap {
@@ -1368,15 +1454,16 @@ impl BindingsTab {
             ui.add_space(6.0);
             let mut contexts: Vec<&str> = state.classes.to_vec();
             contexts.extend(["any", state.id]);
-            let hits: Vec<_> = actions::search(&pk.query, &contexts).into_iter().filter(|a| pk.unnamed || (a.named && a.control != actions::GameControl::None)).take(150).collect();
+            let hits: Vec<_> = actions::search(&pk.query, &contexts).into_iter().filter(|a| pk.unnamed || ((a.named || binding_context::researched_label(&a.name).is_some_and(|r| r.evidence == binding_context::Evidence::Project)) && a.control != actions::GameControl::None)).take(150).collect();
             // truekeys' own keys ([options]) that count in this state and match the search.
             let words: Vec<String> = pk.query.split_whitespace().map(str::to_ascii_lowercase).collect();
             let opts: Vec<&(&str, &str, &str)> = model::KEY_OPTIONS
                 .iter()
                 .filter(|(n, l, a)| model::key_option_in(n, state) && words.iter().all(|w| format!("{n} {l} {a} truekeys").to_ascii_lowercase().contains(w.as_str())))
                 .collect();
+            let references = binding_context::research_references(&pk.query);
             egui::ScrollArea::vertical().max_height(400.0).auto_shrink([false, false]).show(ui, |ui| {
-                if hits.is_empty() && opts.is_empty() {
+                if hits.is_empty() && opts.is_empty() && references.is_empty() {
                     ui.label(theme::muted("No action matches."));
                 }
                 for (name, label, about) in opts {
@@ -1408,13 +1495,21 @@ impl BindingsTab {
                     }
                     ui.add_space(4.0);
                 }
+                if !references.is_empty() {
+                    ui.label(theme::muted("Research matches — reference only, not verified for binding"));
+                    for (id, info) in references {
+                        ui.label(RichText::new(format!("{}  [{}]", info.label, id)).color(theme::TEXT).size(13.0));
+                        ui.label(RichText::new(info.note).color(theme::MUTED).size(11.5));
+                    }
+                    ui.add_space(8.0);
+                }
                 for a in hits {
                     let resp = egui::Frame::new().fill(theme::RAISED).corner_radius(8).inner_margin(egui::Margin::symmetric(12, 8)).show(ui, |ui| {
                         ui.set_width(ui.available_width());
                         ui.horizontal(|ui| {
                             let (r, p) = ui.allocate_painter(egui::vec2(4.0, 18.0), Sense::hover());
                             p.rect_filled(r.rect, CornerRadius::same(2), cat_color(a.cat));
-                            ui.label(RichText::new(&a.label).color(theme::TEXT).size(14.5));
+                            ui.label(RichText::new(actions::label_of(&a.name).unwrap_or(&a.label)).color(theme::TEXT).size(14.5));
                             if !a.context.is_empty() && a.context != "any" {
                                 ui.label(RichText::new(&a.context).color(theme::FAINT).size(12.0));
                             }
@@ -1425,7 +1520,7 @@ impl BindingsTab {
                         if a.control == actions::GameControl::None {
                             ui.label(RichText::new("No control in this game: a key bound to it does nothing.").color(theme::WARN).size(12.0));
                         }
-                        if !a.purpose.is_empty() {
+                        if !a.purpose.is_empty() && binding_context::researched_label(&a.name).is_none() {
                             ui.label(RichText::new(&a.purpose).color(theme::MUTED).size(12.5));
                         }
                         if let Some(note) = binding_context::action_note(&a.name) {
@@ -1598,13 +1693,23 @@ fn number_field(ui: &mut egui::Ui, key: &str, current: &str, lo: f64, hi: f64, w
 /// One game action: the catalogue's label and its name; what truekeys knows of it on hover.
 fn action_name(ui: &mut egui::Ui, name: &str, size: f32) {
     let info = actions::find(name);
-    let label = info.map_or_else(|| crate::editor::labels::prettify(name), |i| i.label.clone());
+    let label = crate::editor::labels::prettify(name);
     let r = ui.label(RichText::new(label).size(size).color(theme::TEXT));
     ui.label(RichText::new(info.map_or(name, |i| i.name.as_str())).monospace().size(11.0).color(theme::FAINT));
     if info.is_some_and(|i| i.control == actions::GameControl::None) {
         ui.label(RichText::new("no control in this game: does nothing").size(11.5).color(theme::WARN));
     }
-    let base = info.map(|i| i.purpose.as_str()).filter(|p| !p.is_empty());
+    let researched = binding_context::researched_label(name);
+    if let Some(research) = researched {
+        let status = match research.evidence {
+            binding_context::Evidence::Project => "Project evidence",
+            binding_context::Evidence::External => "External report — not tested here",
+            binding_context::Evidence::HashDerived => "Hash-derived name — not tested here",
+            binding_context::Evidence::Unresolved => "Unresolved",
+        };
+        ui.label(RichText::new(status).size(11.5).color(theme::MUTED));
+    }
+    let base = info.map(|i| i.purpose.as_str()).filter(|p| !p.is_empty() && researched.is_none());
     let context = binding_context::action_note(info.map_or(name, |i| i.name.as_str()));
     match (base, context) {
         (Some(p), Some(note)) => { r.on_hover_text(format!("{p}\n\nSwingers Edition context: {note}")); }
@@ -1633,7 +1738,7 @@ fn row_title(ui: &mut egui::Ui, row: &model::Row) {
             ui.label(RichText::new(word).monospace().size(11.0).color(theme::FAINT)).on_hover_text("An action group: one key for several game actions that mean the same direction");
         }
         model::RowKind::Also(_) => {
-            ui.label(RichText::new("More game actions on this key").size(14.5).color(theme::TEXT))
+            ui.label(RichText::new("Additional context-dependent actions").size(14.5).color(theme::TEXT))
                 .on_hover_text("The game had these on the same controller button as this key's main action, for other prompts and minigames. The runtime keeps them here so those prompts work from the keyboard. Open the list to move or remove any of them.");
         }
         model::RowKind::Note(n) => {
