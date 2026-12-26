@@ -2,34 +2,33 @@
 
 ![Approved neon logo](installer/res/logo/swinger-edition.png)
 
-**Latest public test release: Baseline 14 — RC11 (R52).** Windows x64 · VODKA, Larpmorebetter (LMB), and Both runners.
+**Official stable release: v1.0.0 — Baseline 15 (R53).** Windows x64 · VODKA, Larpmorebetter (LMB), and Both runners (shared mode).
 
-**[Download the precompiled Windows test release](https://github.com/bencrow7-cpu/truekeys/releases/tag/baseline-14-r52-test.4)** — pre-release, not the final release.
+**[Download the official precompiled Windows release](https://github.com/bencrow7-cpu/truekeys/releases/tag/swingers-edition-v1.0.0)** — exact owner-verified R53 package, published without recompiling.
 
-- [Direct Windows x64 ZIP](https://github.com/bencrow7-cpu/truekeys/releases/download/baseline-14-r52-test.4/TrueKeYs-Swingers-Edition-RC11-Windows-x64.zip)
-- [Frozen Baseline 14 source](https://github.com/bencrow7-cpu/truekeys/tree/trukey-baseline-14) — commit `6f4afc9434d3425dabbb614a3640ba40b3cea669`
-- [Baseline 14 acceptance and provenance](docs/BASELINE-14.md)
-- [Previous R51 public test release](https://github.com/bencrow7-cpu/truekeys/releases/tag/baseline-13-r51-test.3)
-- [Windows installation and cleanup guide](https://github.com/bencrow7-cpu/truekeys/blob/trukey-baseline-14/docs/WINDOWS-USER-GUIDE.md)
-- [Approved R52 mapping](https://github.com/bencrow7-cpu/truekeys/blob/trukey-baseline-14/config/truekeys-swingers-rc11.ini)
+- [Direct Windows x64 ZIP](https://github.com/bencrow7-cpu/truekeys/releases/download/swingers-edition-v1.0.0/TrueKeYs-Swingers-Edition-RC12-Windows-x64.zip)
+- [Frozen Baseline 15 source](https://github.com/bencrow7-cpu/truekeys/tree/trukey-baseline-15) — commit `7a2e21683c176da3de4b0b5d64fc990f7e21cd1f`
+- [Baseline 15 acceptance and provenance](docs/BASELINE-15.md)
+- [Previous R52 public test release](https://github.com/bencrow7-cpu/truekeys/releases/tag/baseline-14-r52-test.4)
+- [Windows installation and cleanup guide](https://github.com/bencrow7-cpu/truekeys/blob/trukey-baseline-15/docs/WINDOWS-USER-GUIDE.md)
+- [Approved R53 mapping](https://github.com/bencrow7-cpu/truekeys/blob/trukey-baseline-15/config/truekeys-swingers-rc12.ini)
 - [Full goals and milestone status](docs/FINAL-RELEASE-REQUIREMENTS.md)
 
-Extract the whole Windows package, keep files together, close runners and game, independently back up settings and launch `truekeys.exe`. Choose the correct runner and game directory. The R52 CI workflow selects the exact approved candidate INI rather than the upstream default.
+Extract the whole Windows package, keep files together, close runners and game, independently back up settings and launch `truekeys.exe`. Choose the correct runner and game directory. The original RC12 filename and embedded candidate provenance are deliberately retained to preserve byte-for-byte verification.
 
 ## Project goals and progress
 
 Native keyboard/mouse gameplay, reliable contextual controls, a remapping-friendly editor, optimized production builds, safe restoration and modular future runner support.
 
-**10 of 13 milestones complete/accepted (77% by milestone count).** Not a final release readiness or effort estimate.
+**12 of 13 original milestones complete/accepted (92% by milestone count); 1 expressly deferred.** This is not an engineering effort estimate or a claim of full gameplay coverage.
 
 | Status | Goals |
 |---|---|
-| Complete/accepted (10) | Core baseline gameplay, unified runner operation, disk recognition, VISE recovery, diagnostic suppression, branding, backup cleanup, optimized build/verification, public test release, contextual binding assistance |
-| Ongoing (1) | Modular runner support: R52 shared backend accepted; VODKA boundary and final compatibility review remain |
+| Complete/accepted (12) | Core baseline gameplay, unified runner operation, disk recognition, VISE recovery, diagnostic suppression, branding, backup cleanup, optimized build/verification, public test release, contextual binding assistance, modular boundaries for supported runners, official release |
 | Deferred (1) | Preferred V door-kick with melee weapons |
-| Pending (1) | Final release verification and owner approval |
+| Post-release development | Bindings Editor and Contextual Labeling Overhaul; separate scope |
 
-**Latest accepted baseline:** R52 passed CI and all nine consolidated manual checks. Exact accepted R48/R50/R51 mapping body remains unchanged. The ten-file ZIP and shared backend are accepted. RC12 will consolidate release-readiness work without adding an unspecified runner.
+**Latest accepted baseline:** R53 passed all 19 CI steps and 10 consolidated manual verification groups. Exact accepted R48 mapping body remains unchanged. Both runners is not a third runner; new compatible runner integrations are future work. No measured FPS improvement claimed. The accepted door kick remains V with firearms and LMB while unarmed or melee-equipped. Other unverified contextual actions remain unverified.
 
 ## Historical upstream documentation
 
