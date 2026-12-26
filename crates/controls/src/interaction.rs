@@ -532,7 +532,7 @@ mod tests {
         assert!(notes.is_empty(), "{notes:?}");
         let h = configured(&cfg);
         for (section, _, action) in ACTIVITY_PROMPTS {
-            let key = *cfg.keybind.get(action).expect("native key exists");
+            let key = cfg.keybind.iter().find(|(name, _)| name == action).expect("native key exists").1;
             h.clear();
             h.observe(&alloc::format!("INPUT_{action},INPUT_ATTACK"), 100);
             assert!(!h.r55_activity_hint(key, section, 101));

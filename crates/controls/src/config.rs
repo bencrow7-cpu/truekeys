@@ -1599,7 +1599,7 @@ WheelUp = SNIPER_ZOOM_IN_SECONDARY
         assert!(c.lookup(&strike, code("V")).unwrap().iter().any(|t|
             matches!(t.what, What::Key(k) if k == code("F23"))));
         for (section, cancelled, action) in crate::interaction::ACTIVITY_PROMPTS {
-            let key = &key_name(*c.keybind.get(action).unwrap());
+            let key = &key_name(c.keybind.iter().find(|(name, _)| name == action).unwrap().1);
             let chain = c.with_layer(base.clone(), section);
             let targets = c.lookup(&chain, code(key)).unwrap();
             assert_eq!(targets.len(), 1);
