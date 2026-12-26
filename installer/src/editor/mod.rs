@@ -6,6 +6,7 @@
 
 pub mod actions;
 pub mod binding_context;
+pub mod bundle_move;
 pub mod doc;
 pub mod keys;
 pub mod layout;
