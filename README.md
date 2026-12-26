@@ -47,7 +47,7 @@ Requires your own copy of the supported game build, Windows x64 and a compatible
 
 **Current stable scope:** 12 of 13 original milestones accepted (92% by milestone count; one deferred). The post-release Bindings Editor overhaul is a separate milestone, not part of v1.0.0.
 
-**Next:** RC13/R54 — function-based editing, context and evidence labels, dependency previews, safe coordinated remapping, and continued unnamed-action research. No RC13 package is available yet.
+**Candidate ready for manual testing:** RC13/R54 — evidence-aware labels, dependency previews and guarded coordinated physical-key moves. [Candidate Windows artifact](https://github.com/bencrow7-cpu/truekeys/actions/runs/51889408930/artifacts/17889376605) · [Source](https://github.com/bencrow7-cpu/truekeys/tree/6265bbd830c4b1aee538e73d678503e920127e8f) · [Action research](https://github.com/bencrow7-cpu/truekeys/blob/trukey-rc13-r54/docs/RC13-ACTION-RESEARCH.md). All 19 CI steps passed; gameplay acceptance pending. Baseline 15 remains stable.
 
 [Current roadmap and limitations](docs/FINAL-RELEASE-REQUIREMENTS.md)
 
