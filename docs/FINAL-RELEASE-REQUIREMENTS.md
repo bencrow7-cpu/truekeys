@@ -93,3 +93,18 @@ For RC12, batch evidence-backed remaining work into a single proposed RC12 (R53)
 - Keep frozen baselines and existing public releases unchanged. Record acceptance evidence, obtain explicit owner approval before promotion, and use a separate candidate branch for any new public source/build, subject to authorization.
 
 - [Baseline 14 publication](https://github.com/bencrow7-cpu/truekeys/actions/runs/51869058615) succeeded; owner approved R52 and authorized one substantive public RC12 build. Exact source and ZIP frozen; R51 and earlier releases retained.
+
+
+## 7. Post-release add-on — Bindings editor and contextual labeling overhaul
+
+**Owner-requested follow-on milestone; queued after all current release goals and final release acceptance.** Not part of RC12/R53 or a prerequisite for the initial final release. Freeze the released baseline before starting this add-on; use a separate candidate and consolidate changes under the development standard.
+
+- Overhaul the Bindings screen layout and all user-facing action, state, group and control labels for straightforward keyboard/mouse remapping. Use plain-language names and concise descriptions; preserve raw native identifiers as searchable technical references, not the primary presentation.
+- Present each mapping's applicable contexts and conditions from the actual loaded INI: player state, aiming/lock-on, weapon type, carried objects, vehicle, interaction/menus/VISE, modifiers, tap versus hold and overrides where supported by verified configuration. Make context-dependent shared keys distinguishable from real conflicts.
+- Provide searchable labels, native identifiers, assigned keys, contextual synonyms and categories; make related actions easy to find without requiring knowledge of native identifiers. Show actual current keys, not hard-coded defaults; reflect custom remaps and disabled/blocked actions accurately.
+- Make remapping clearer: show old/new key and affected contexts, detect duplicates or contradictory assignments according to existing native-only/one-function-one-key rules, distinguish independent state-specific bindings from linked conditional routes, and offer safe undo/revert and explicit confirmation for changes that affect multiple contexts. Preserve current save/reload behavior, profiles, settings, pending-native-target protections, shared runner support and F4/Backspace functionality.
+- Audit all supported mappings against accepted configuration, prior gameplay findings and available native evidence; label uncertain/unverified conditions as such rather than inventing action behavior. In particular preserve the accepted firearm V vs unarmed/melee LMB door-kick behavior; deferred changes are not implicitly authorized. Any advanced-layer editing beyond the currently read-only context reference requires validated parsing, round-trip preservation and dedicated regression tests.
+- Use an original interface matching the existing TrueKeYs Swingers Edition branding without altering approved gameplay defaults or changing the runtime merely for display improvements. Keep legacy INI compatibility and preserve unknown entries, comments and user customizations.
+- Acceptance: automated stock/custom INI fixtures, label coverage and search tests, context-aware conflict/round-trip tests, reversible edits and save/runtime reload; one focused interactive user matrix across supported runners. No additional optimized builds solely for minor wording/cosmetic tweaks.
+
+The current 13-milestone completion metric excludes this separately queued post-release enhancement. Track its own scope and progress after initial final release approval.
