@@ -4,6 +4,10 @@ Official v1.0.0 is owner-approved Baseline 15 (R53). The shipped RC12 labels are
 
 **[Download the verified Windows x64 release](https://github.com/bencrow7-cpu/truekeys/releases/download/swingers-edition-v1.0.0/TrueKeYs-Swingers-Edition-RC12-Windows-x64.zip)**. This online guide clarifies the release status; the guide included in the original ZIP remains unchanged.
 
+## Supported game build
+
+The frozen R53 source documents the supported `game.exe` SHA-256: `e95020b2fa4a721db3df59fdecf75621730ac559d8835252f6c3b658d5a08993`. The installer checks the supported build. Do not attempt to bypass that verification.
+
 ## Install or update
 
 1. Download, extract the entire ZIP to one folder, and leave all files together. Close the runners and game. Independently back up custom bindings, profiles and any needed installation restore points; installation replaces the active INI with the supplied R53 defaults.
