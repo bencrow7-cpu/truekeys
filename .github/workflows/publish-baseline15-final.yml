@@ -1,0 +1,85 @@
+name: Publish approved Baseline 15 official release
+on:
+  push:
+    branches: [trukey-baseline15-final-release]
+    paths: [.github/workflows/publish-baseline15-final.yml]
+permissions:
+  contents: write
+  actions: read
+concurrency:
+  group: trukey-baseline15-final-release
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: bencrow7-cpu/truekeys
+      BASELINE: 7a2e21683c176da3de4b0b5d64fc990f7e21cd1f
+      TAG: swingers-edition-v1.0.0
+      FILE: TrueKeYs-Swingers-Edition-RC12-Windows-x64.zip
+      DIGEST: 2889139e5ecf66892395139d38a44515c2c297b4795246fb42c4510c90232ce1
+      RUN: '51870461832'
+      ARTIFACT: '17881712710'
+    steps:
+      - name: Verify the original successful build and download its immutable artifact
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(gh api "repos/$GH_REPO/git/ref/heads/trukey-baseline-15" --jq '.object.sha')" = "$BASELINE"
+          gh api "repos/$GH_REPO/actions/runs/$RUN" > run.json
+          jq -e --arg sha "$BASELINE" '.conclusion == "success" and .head_sha == $sha' run.json
+          gh api "repos/$GH_REPO/actions/artifacts/$ARTIFACT" > artifact.json
+          jq -e --arg sha "$BASELINE" --arg digest "sha256:$DIGEST" '.expired == false and .digest == $digest and .workflow_run.head_sha == $sha and .size_in_bytes == 11792653' artifact.json
+          gh api "repos/$GH_REPO/actions/artifacts/$ARTIFACT/zip" > "$FILE"
+          printf '%s  %s\n' "$DIGEST" "$FILE" > "$FILE.sha256"
+          sha256sum -c "$FILE.sha256"
+          unzip -t "$FILE"
+          unzip -p "$FILE" BUILD-PROVENANCE.txt | grep -F "$BASELINE"
+      - name: Create draft stable release and verify uploaded asset
+        shell: bash
+        run: |
+          set -euo pipefail
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo 'Release already exists; refusing to replace it.'
+            exit 1
+          fi
+          cat > RELEASE-NOTES.md <<'RELEASE_NOTES'
+          # TrueKeYs Swingers Edition — first official release (v1.0.0)
+          
+          Owner-approved Baseline 15 (R53 / RC12). Native keyboard and mouse controls for the supported game build with VODKA and Larpmorebetter (LMB), plus Both runners mode for their shared game installation.
+          
+          ## Features
+          - Unified Windows x64 installer, read-only ownership checks, prelaunch recognition, shared target registration and safe restoration/backup cleanup.
+          - Contextual Bindings editor with search, descriptions, custom key references and runtime reload; Settings and profiles remain shared.
+          - Approved native gameplay mappings including F4 VISE and Backspace recovery, and production diagnostic suppression.
+          - Approved neon branding, ten-file distribution and modular runner adapters, including checked-target readiness and explicit partial failure reporting.
+          
+          ## Install
+          Extract the complete ZIP, keep its files together, close the game and runners, independently back up custom settings, then launch truekeys.exe. Select the runner mode and correct paths; check before installation. Use a disposable installation for restore/cleanup checks. Candidate-style installer replacement of the active INI remains documented; back up custom mappings before upgrading.
+          
+          ## Verification
+          Owner manual acceptance: 10 Pass, 0 Fail, 0 Partial, 0 Skip (VODKA 4, LMB 3, shared 3). All 19 optimized Windows CI steps and five new R53 Rust tests passed. [Original build 51870461832](https://github.com/bencrow7-cpu/truekeys/actions/runs/51870461832), commit 7a2e21683c176da3de4b0b5d64fc990f7e21cd1f.
+          
+          The attached ZIP is the exact verified RC12 build, not a rebuilt or repackaged copy. Filename, INI header, guide and CI provenance preserve original candidate identification; this published release and owner acceptance supersede the earlier candidate status. Previous test releases remain available.
+          
+          ## Known scope and backlog
+          V with firearms and LMB when unarmed/melee-equipped remain accepted door-kick behavior; the preferred V with melee equipment is deferred. Both runners is not a third runner. No additional runner, advanced-layer editor, unverified mapping behavior or measured FPS improvement is claimed. The full Bindings Editor and Contextual Labeling Overhaul is a post-release milestone.
+          
+          [Baseline 15 acceptance](https://github.com/bencrow7-cpu/truekeys/blob/main/docs/BASELINE-15.md) · [Project roadmap](https://github.com/bencrow7-cpu/truekeys/blob/main/docs/FINAL-RELEASE-REQUIREMENTS.md).
+          RELEASE_NOTES
+          gh release create "$TAG" "$FILE" "$FILE.sha256" --target "$BASELINE" --draft --latest=false --title "TrueKeYs Swingers Edition v1.0.0 — Baseline 15 (R53)" --notes-file RELEASE-NOTES.md
+          mkdir -p verified
+          gh release download "$TAG" --pattern "$FILE" --dir verified
+          printf '%s  %s\n' "$DIGEST" "verified/$FILE" | sha256sum -c -
+      - name: Publish the verified stable release
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh release edit "$TAG" --draft=false --prerelease=false --latest=true
+          test "$(gh api "repos/$GH_REPO/git/ref/tags/$TAG" --jq '.object.sha')" = "$BASELINE"
+          gh release view "$TAG" --json url,isDraft,isPrerelease,tagName,assets > published.json
+          jq -e --arg tag "$TAG" '.isDraft == false and .isPrerelease == false and .tagName == $tag' published.json
+          test "$(gh api "repos/$GH_REPO/releases/latest" --jq '.tag_name')" = "$TAG"
+          cat published.json
