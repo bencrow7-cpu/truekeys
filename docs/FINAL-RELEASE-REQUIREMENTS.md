@@ -38,7 +38,7 @@
 ## 5. Project goals and completion — December 25, 2026
 
 **Latest public test release:** [Baseline 14 / RC11 (R52)](https://github.com/bencrow7-cpu/truekeys/releases/tag/baseline-14-r52-test.4), published as a pre-release; R48, R50 and R51 releases remain available.  
-**Latest development:** [RC11 / R52](https://github.com/bencrow7-cpu/truekeys/tree/trukey-swingers-rc11) — optimized Windows CI passed; exact ten-file distribution and runner backend contract verified; consolidated manual testing 9/9 passed; approved as Baseline 14; consolidated RC12 release-readiness review underway.
+**Latest development:** [RC12 / R53](https://github.com/bencrow7-cpu/truekeys/tree/trukey-swingers-rc12) — consolidated source complete, local preflight 11/11 passed, optimized Windows build pending. R52 is the approved baseline.
 **Accepted baseline:** R52. [Full acceptance and provenance](BASELINE-14.md).
 
 **Milestone completion: 10 of 13 (77%) complete/accepted for their stated scope; 1 ongoing, 1 deferred, 1 pending.** This is an equally weighted milestone count, not an estimate of engineering effort, ETA, complete control coverage, or final release readiness.
@@ -108,3 +108,7 @@ For RC12, batch evidence-backed remaining work into a single proposed RC12 (R53)
 - Acceptance: automated stock/custom INI fixtures, label coverage and search tests, context-aware conflict/round-trip tests, reversible edits and save/runtime reload; one focused interactive user matrix across supported runners. No additional optimized builds solely for minor wording/cosmetic tweaks.
 
 The current 13-milestone completion metric excludes this separately queued post-release enhancement. Track its own scope and progress after initial final release approval.
+
+### RC12 development checkpoint
+
+Candidate `6ca3d04b282a56fb0a74fae3f2898c3623097271` is published on [the separate RC12 branch](https://github.com/bencrow7-cpu/truekeys/tree/trukey-swingers-rc12); optimized ref matches. VODKA typed operation/preflight and target safety, persistent stop feedback and shared partial-failure reporting are implemented; local Python checks 11/11 passed. All retained Windows gates and five new Rust tests are configured. GitHub Actions is disabled for the fork, so no Windows run or precompiled RC12 artifact has been verified. Await re-enable authorization; no duplicate build. The post-release Bindings overhaul stays queued.
