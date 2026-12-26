@@ -78,3 +78,16 @@ This status page is maintained on the default branch; frozen baseline source and
 - RC10/R51: [optimized Windows CI passed](https://github.com/bencrow7-cpu/truekeys/actions/runs/51858996493); exact R50 mapping body and automated target tests passed; 10 individual-runner checks passed; the owner clarified the initial four shared failures reflected a third-runner expectation. Corrected shared retest 4 Pass / 0 Fail; authoritative combined results 14 Pass / 0 Fail / 0 Partial / 0 Skip. R51 approved as Baseline 13 and exact public test release 3 published. See [Baseline 12 candidate record](BASELINE-12.md).
 
 - R52: [optimized Windows CI passed](https://github.com/bencrow7-cpu/truekeys/actions/runs/51867162111); all retained tests and six new backend tests passed. One user guide, exact ten-file ZIP independently verified. Owner testing pending. See [Baseline 13 candidate record](BASELINE-13.md).
+
+## 6. Consolidated next milestone — release readiness
+
+**Decision gate:** Resume the existing R52 acceptance; no duplicate build. R51 stays the accepted baseline and public test release until owner approval of R52. R52’s package, mapping identity and automated backend tests have already been verified. Manual testing concentrates on real runner installation, editor/input recovery and shared target/restore behavior.
+
+After R52 acceptance, batch evidence-backed remaining work into a single proposed RC12 (R53) release-readiness milestone rather than incremental candidates:
+
+- Review and complete the existing VODKA/LMB adapter boundaries for discovery, ownership checks, preflight and install/restore execution, retaining shared target registration and Both runners behavior. Fix only demonstrated gaps and add automated regression/negative-path coverage before compiling.
+- Review historically unverified contextual actions against current evidence. Do not change approved mappings speculatively; document unsupported or deferred behavior. The melee-equipped V door-kick preference remains deferred unless reliable door-specific context is established and the owner agrees to revisit it.
+- Complete compatibility documentation, consolidated user guide and release packaging/provenance; preserve established branding, exact accepted bindings, production logging suppression, profiles and restoration safety.
+- Run retained and new targeted tests before one optimized Windows build, then one consolidated acceptance matrix covering affected paths and final release gates. If review shows no material code change is needed, reuse the already verified accepted package rather than compiling for documentation or metadata alone.
+- No additional runner is implied by Both runners mode. A real additional runner requires a named compatible target, verified discovery/ownership/install requirements and targeted acceptance; otherwise future integration remains an extension capability, not a claimed supported runner. Obtain owner disposition before final release.
+- Keep frozen baselines and existing public releases unchanged. Record acceptance evidence, obtain explicit owner approval before promotion, and use a separate candidate branch for any new public source/build, subject to authorization.
