@@ -1,6 +1,6 @@
 # TrueKeYs Swingers Edition — Final release requirements
 
-**Status:** Approved requirements; Baseline 13 (RC10/R51) is the current accepted development baseline. Public test release 3 is published; final release remains pending.  
+**Status:** Approved requirements; Baseline 14 (RC11/R52) is the current accepted development baseline. Public test release 4 is published; final release remains pending.  
 **Development reference:** Baseline 6 (R42), `325761cdd30ee64aa9f79657d7be3f8b289e801d`.  
 **Scope:** Requirements and implementation status. Preserve every frozen baseline.
 
@@ -37,9 +37,9 @@
 
 ## 5. Project goals and completion — December 25, 2026
 
-**Latest public test release:** [Baseline 13 / RC10 (R51)](https://github.com/bencrow7-cpu/truekeys/releases/tag/baseline-13-r51-test.3), published as a pre-release; R48 and R50 releases remain available.  
-**Latest development:** [RC11 / R52](https://github.com/bencrow7-cpu/truekeys/tree/trukey-swingers-rc11) — optimized Windows CI passed; exact ten-file distribution and runner backend contract verified; consolidated manual testing 9/9 passed; promotion approval pending.
-**Accepted baseline:** R51. [Full acceptance and provenance](BASELINE-13.md).
+**Latest public test release:** [Baseline 14 / RC11 (R52)](https://github.com/bencrow7-cpu/truekeys/releases/tag/baseline-14-r52-test.4), published as a pre-release; R48, R50 and R51 releases remain available.  
+**Latest development:** [RC11 / R52](https://github.com/bencrow7-cpu/truekeys/tree/trukey-swingers-rc11) — optimized Windows CI passed; exact ten-file distribution and runner backend contract verified; consolidated manual testing 9/9 passed; approved as Baseline 14; consolidated RC12 release-readiness review underway.
+**Accepted baseline:** R52. [Full acceptance and provenance](BASELINE-14.md).
 
 **Milestone completion: 10 of 13 (77%) complete/accepted for their stated scope; 1 ongoing, 1 deferred, 1 pending.** This is an equally weighted milestone count, not an estimate of engineering effort, ETA, complete control coverage, or final release readiness.
 
@@ -53,8 +53,8 @@
 | 6 | TrueKeYs Swingers Edition branding | Accepted | RC6/R47 and RC7/R48; approved angled neon artwork and user-visible naming. Internal compatibility names and existing taskbar icon retained. |
 | 7 | Obsolete backup cleanup and safe restoration | Accepted | RC7/R48 cleanup and disposable-install restoration passed; current restoration point, essential and unverified files protected. |
 | 8 | Verified optimized Windows x64 build pipeline | Complete | Successful R48 and R50 CI; dependency-only caching, retained regression gates, checked ZIP contents and exact INI. |
-| 9 | Initial public test release | Complete | Verified R48, R50 and R51 ZIPs and checksums published on GitHub Releases; exact frozen baseline tags. |
-| 10 | Modular runner support / future runner integration | Foundation verified; ongoing | RC9/R50 typed VODKA/LMB/Both installer adapters passed automated and scheduled manual regression checks. Baseline 12 accepts the foundation; Baseline 13 accepts target snapshots and verified registration. Future runner-specific discovery/ownership interfaces remain; no new runner is claimed. |
+| 9 | Initial public test release | Complete | Verified R48, R50, R51 and R52 ZIPs and checksums published on GitHub Releases; exact frozen baseline tags. |
+| 10 | Modular runner support / future runner integration | Foundation verified; ongoing | RC9/R50 typed VODKA/LMB/Both installer adapters passed automated and scheduled manual regression checks. Baseline 12 accepts the foundation; Baseline 13 accepts target snapshots and verified registration. Baseline 14 accepts the shared backend lifecycle. VODKA boundary and release-readiness review remain; no new runner is claimed. |
 | 11 | Context-rich binding descriptions and remapping assistance | Accepted | RC9/R50 searchable action explanations, INI-derived conditional key references and custom remaps passed manual verification. Accepted as Baseline 12; advanced-layer editing is not implemented. |
 | 12 | Preferred V door-kick with melee weapon, without combat conflicts | Deferred | RC8/R49 failed the survival-knife target in both runners. Retain R51's unchanged R48 behavior: V with firearm, LMB unarmed/melee-equipped, until a door-specific context is confirmed. |
 | 13 | Final release validation and promotion | Pending | Accept subsequent candidate(s), address or explicitly disposition outstanding issues, verify packaging/documentation and regression results, then obtain owner approval for final release. |
@@ -77,13 +77,13 @@ This status page is maintained on the default branch; frozen baseline source and
 
 - RC10/R51: [optimized Windows CI passed](https://github.com/bencrow7-cpu/truekeys/actions/runs/51858996493); exact R50 mapping body and automated target tests passed; 10 individual-runner checks passed; the owner clarified the initial four shared failures reflected a third-runner expectation. Corrected shared retest 4 Pass / 0 Fail; authoritative combined results 14 Pass / 0 Fail / 0 Partial / 0 Skip. R51 approved as Baseline 13 and exact public test release 3 published. See [Baseline 12 candidate record](BASELINE-12.md).
 
-- R52: [optimized Windows CI passed](https://github.com/bencrow7-cpu/truekeys/actions/runs/51867162111); all retained tests and six new backend tests passed. One user guide, exact ten-file ZIP independently verified. Owner consolidated manual testing 9 Pass / 0 Fail / 0 Partial / 0 Skip; eligible for Baseline 14 promotion pending explicit approval. See [Baseline 13 candidate record](BASELINE-13.md).
+- R52: [optimized Windows CI passed](https://github.com/bencrow7-cpu/truekeys/actions/runs/51867162111); all retained tests and six new backend tests passed. One user guide, exact ten-file ZIP independently verified. Owner consolidated manual testing 9 Pass / 0 Fail / 0 Partial / 0 Skip; owner approved Baseline 14 and exact public test release 4 published. See [Baseline 13 candidate record](BASELINE-13.md).
 
 ## 6. Consolidated next milestone — release readiness
 
-**Decision gate:** R52 consolidated manual testing passed 9/9; no duplicate build. Await owner promotion approval. R51 stays the accepted baseline and public test release until owner approval of R52. R52’s package, mapping identity and automated backend tests have already been verified. Manual testing verified real runner installation, editor/input recovery and shared target/restore behavior.
+**Decision gate:** R52 consolidated manual testing passed 9/9; owner approved Baseline 14 and public test release 4 published without duplicate build. R52’s package, mapping identity and automated backend tests have already been verified. Manual testing verified real runner installation, editor/input recovery and shared target/restore behavior.
 
-After R52 acceptance, batch evidence-backed remaining work into a single proposed RC12 (R53) release-readiness milestone rather than incremental candidates:
+For RC12, batch evidence-backed remaining work into a single proposed RC12 (R53) release-readiness milestone rather than incremental candidates:
 
 - Review and complete the existing VODKA/LMB adapter boundaries for discovery, ownership checks, preflight and install/restore execution, retaining shared target registration and Both runners behavior. Fix only demonstrated gaps and add automated regression/negative-path coverage before compiling.
 - Review historically unverified contextual actions against current evidence. Do not change approved mappings speculatively; document unsupported or deferred behavior. The melee-equipped V door-kick preference remains deferred unless reliable door-specific context is established and the owner agrees to revisit it.
@@ -91,3 +91,5 @@ After R52 acceptance, batch evidence-backed remaining work into a single propose
 - Run retained and new targeted tests before one optimized Windows build, then one consolidated acceptance matrix covering affected paths and final release gates. If review shows no material code change is needed, reuse the already verified accepted package rather than compiling for documentation or metadata alone.
 - No additional runner is implied by Both runners mode. A real additional runner requires a named compatible target, verified discovery/ownership/install requirements and targeted acceptance; otherwise future integration remains an extension capability, not a claimed supported runner. Obtain owner disposition before final release.
 - Keep frozen baselines and existing public releases unchanged. Record acceptance evidence, obtain explicit owner approval before promotion, and use a separate candidate branch for any new public source/build, subject to authorization.
+
+- [Baseline 14 publication](https://github.com/bencrow7-cpu/truekeys/actions/runs/51869058615) succeeded; owner approved R52 and authorized one substantive public RC12 build. Exact source and ZIP frozen; R51 and earlier releases retained.
