@@ -1598,7 +1598,15 @@ WheelUp = SNIPER_ZOOM_IN_SECONDARY
         let strike = c.with_layer(base.clone(), "firearm_strike");
         assert!(c.lookup(&strike, code("V")).unwrap().iter().any(|t|
             matches!(t.what, What::Key(k) if k == code("F23"))));
-        for (section, cancelled, action) in crate::interaction::ACTIVITY_PROMPTS {
+        for (section, cancelled, action) in [
+            ("r55_activity_x", "r55_activity_x_cancelled", "CONTEXT_X"),
+            ("r55_activity_navigation", "r55_activity_navigation_cancelled", "SCRIPT_PAD_LEFT"),
+            ("r55_activity_right", "r55_activity_right_cancelled", "SCRIPT_PAD_RIGHT"),
+            ("r55_activity_up", "r55_activity_up_cancelled", "SCRIPT_PAD_UP"),
+            ("r55_activity_down", "r55_activity_down_cancelled", "SCRIPT_PAD_DOWN"),
+            ("r55_activity_view", "r55_activity_view_cancelled", "SCRIPT_RS"),
+            ("r55_activity_option", "r55_activity_option_cancelled", "SCRIPT_RLEFT"),
+        ] {
             let key = c.keybind.iter().find(|(name, _)| name == action).unwrap().1;
             let chain = c.with_layer(base.clone(), section);
             let targets = c.lookup(&chain, key).unwrap();
