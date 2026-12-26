@@ -1583,6 +1583,34 @@ WheelUp = SNIPER_ZOOM_IN_SECONDARY
     }
 
     #[test]
+    fn r55_context_layers_preserve_r54_and_do_not_open_radio_or_fine_aim() {
+        let (old, old_notes) = Config::parse(include_str!("../../../config/truekeys-swingers-rc13.ini"));
+        let (c, notes) = Config::parse(include_str!("../../../config/truekeys-swingers-1.1-rc1.ini"));
+        assert!(old_notes.is_empty() && notes.is_empty(), "{old_notes:?} {notes:?}");
+        assert_eq!(c.keybind, old.keybind);
+        for section in &old.sections {
+            let i = c.index(&section.name).expect("R54 section preserved");
+            assert_eq!(alloc::format!("{:?}", c.sections[i].binds),
+                alloc::format!("{:?}", section.binds), "{}", section.name);
+        }
+        let code = |name| key_code(name).unwrap();
+        let base = c.chain("foot", true);
+        let strike = c.with_layer(base.clone(), "firearm_strike");
+        assert!(c.lookup(&strike, code("V")).unwrap().iter().any(|t|
+            matches!(t.what, What::Key(k) if k == code("F23"))));
+        for (section, cancelled, action) in crate::interaction::ACTIVITY_PROMPTS {
+            let key = &key_name(*c.keybind.get(action).unwrap());
+            let chain = c.with_layer(base.clone(), section);
+            let targets = c.lookup(&chain, code(key)).unwrap();
+            assert_eq!(targets.len(), 1);
+            assert!(matches!(&targets[0].what, What::Action(n, _, v) if n == action && *v == 1.0));
+            let (_, layers) = c.with_combat_held_layers(chain.clone(), &[], &[code(key)], false);
+            assert!(!layers.iter().any(|n| n == "radio"));
+            assert!(c.lookup(&c.with_layer(chain, cancelled), code(key)).unwrap().is_empty());
+        }
+    }
+
+    #[test]
     fn r32_preserves_r31_and_adds_native_pair_and_armed_defense() {
         let (c, notes) = Config::parse(include_str!("../../../config/truekeys-custom-v1.5-candidate-r32.ini"));
         assert!(notes.is_empty(), "{notes:?}");

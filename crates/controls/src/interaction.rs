@@ -11,6 +11,17 @@ use truekeys_host::lock::Lock;
 const MOUSE_HINTS: [&str; 4] = ["CONTEXT_RT", "SCRIPT_RT", "ID_2B1", "ATTACK"];
 const FRESH_MS: u64 = 120;
 
+/// Exact native action, owned layer and cancellation layer; no controller emulation.
+pub(crate) const ACTIVITY_PROMPTS: [(&str, &str, &str); 7] = [
+    ("r55_activity_x", "r55_activity_x_cancelled", "CONTEXT_X"),
+    ("r55_activity_navigation", "r55_activity_navigation_cancelled", "SCRIPT_PAD_LEFT"),
+    ("r55_activity_right", "r55_activity_right_cancelled", "SCRIPT_PAD_RIGHT"),
+    ("r55_activity_up", "r55_activity_up_cancelled", "SCRIPT_PAD_UP"),
+    ("r55_activity_down", "r55_activity_down_cancelled", "SCRIPT_PAD_DOWN"),
+    ("r55_activity_view", "r55_activity_view_cancelled", "SCRIPT_RS"),
+    ("r55_activity_option", "r55_activity_option_cancelled", "SCRIPT_RLEFT"),
+];
+
 struct Hint {
     label: String,
     hash: u32,
@@ -97,6 +108,13 @@ impl Hints {
                 && cfg.binds_in("r32_activity_triggers", key) {
                 add("r32_activity_triggers");
             }
+            // Exact advertised script controls only. An unknown hash or ordinary
+            // combat prompt must not turn a key into a household/activity key.
+            for (section, _, action) in ACTIVITY_PROMPTS {
+                if label == action && cfg.binds_in(section, key) {
+                    add(section);
+                }
+            }
             if cfg.has_section("r32_armed_defense")
                 && matches!(label.as_str(), "THROW_CANCEL" | "THROWABLE_INCREASE_THROW_SPEED" | "THROWABLE_DECREASE_THROW_SPEED") {
                 add("r32_native_throw");
@@ -161,6 +179,7 @@ impl Hints {
             let Some(id) = token_id(part) else { continue };
             for h in entries.iter_mut() {
                 if Self::matches(h, part, id) {
+                    if ACTIVITY_PROMPTS.iter().any(|(section, _, _)| *section == h.source) && token.contains(',') { continue; }
                     if ring || (fresh(h.seen, now) && fresh(h.ring, now)) {
                         h.ring = now;
                     }
@@ -189,6 +208,11 @@ impl Hints {
 
     pub fn dual_trigger_hint(&self, now: u64) -> bool {
         self.0.lock().iter().any(|h| h.source == "r32_activity_triggers" && fresh(h.seen, now))
+    }
+
+    /// A configured native key has its exact script/context prompt visible.
+    pub fn r55_activity_hint(&self, key: u16, section: &str, now: u64) -> bool {
+        self.for_button(key, section, now, |_| ()).is_some()
     }
 
     pub fn native_throw_hint(&self, now: u64) -> bool {
@@ -226,6 +250,12 @@ impl Hints {
             })
             .map(select)
     }
+}
+
+/// A carry prompt cannot classify a positively identified firearm as a prop.
+pub(crate) fn carried_prompt_for_hand(hint: bool, recognized_melee: bool,
+    confirmed_firearm: bool, r32: bool, r55: bool) -> bool {
+    hint && !(r32 && recognized_melee) && !(r55 && confirmed_firearm)
 }
 
 /// A native paired-trigger activity keeps ownership while either physical trigger
@@ -462,6 +492,54 @@ mod tests {
         targets
             .iter()
             .any(|t| matches!(t.what, What::Key(c) if c == key_code(name).unwrap()))
+    }
+
+    #[test]
+    fn r55_confirmed_firearm_never_loses_strike_to_carried_prompt() {
+        assert!(carried_prompt_for_hand(true, false, true, true, false)); // old INIs
+        assert!(!carried_prompt_for_hand(true, false, true, true, true));
+        assert!(carried_prompt_for_hand(true, false, false, true, true)); // actual carry
+        assert!(!carried_prompt_for_hand(true, true, false, true, true)); // known melee
+        assert!(!carried_prompt_for_hand(false, false, false, true, true));
+    }
+
+    #[test]
+    fn r55_exact_context_prompts_follow_config_and_expire() {
+        let (cfg, notes) = Config::parse("[native]\nJ = CONTEXT_X\nLeft = SCRIPT_PAD_LEFT\n[r55_activity_x : -]\nJ = key:J\n[r55_activity_navigation : -]\nLeft = key:Left\n");
+        assert!(notes.is_empty(), "{notes:?}");
+        let h = configured(&cfg);
+        let j = key_code("J").unwrap();
+        let left = key_code("Left").unwrap();
+        for label in ["INPUT_ATTACK", "INPUT_SHOVE", "INPUT_CONTEXT_LT", "INPUT_SCRIPT_PAD_RIGHT"] {
+            h.observe(label, 100);
+            assert!(!h.r55_activity_hint(j, "r55_activity_x", 101));
+            assert!(!h.r55_activity_hint(left, "r55_activity_navigation", 101));
+        }
+        h.observe("INPUT_CONTEXT_X", 110);
+        assert!(h.r55_activity_hint(j, "r55_activity_x", 111));
+        assert!(!h.r55_activity_hint(key_code("N").unwrap(), "r55_activity_x", 111));
+        assert!(!h.r55_activity_hint(left, "r55_activity_navigation", 111));
+        h.observe("INPUT_SCRIPT_PAD_LEFT", 120);
+        assert!(h.r55_activity_hint(left, "r55_activity_navigation", 121));
+        assert!(!h.r55_activity_hint(left, "r55_activity_navigation", 241));
+        h.clear();
+        assert!(!h.r55_activity_hint(j, "r55_activity_x", 121));
+    }
+
+    #[test]
+    fn v11_activity_prompt_table_is_exact_and_excludes_combo_tokens() {
+        let (cfg, notes) = Config::parse(include_str!("../../../config/truekeys-swingers-1.1-rc1.ini"));
+        assert!(notes.is_empty(), "{notes:?}");
+        let h = configured(&cfg);
+        for (section, _, action) in ACTIVITY_PROMPTS {
+            let key = *cfg.keybind.get(action).expect("native key exists");
+            h.clear();
+            h.observe(&alloc::format!("INPUT_{action},INPUT_ATTACK"), 100);
+            assert!(!h.r55_activity_hint(key, section, 101));
+            h.observe(&alloc::format!("INPUT_{action}"), 110);
+            assert!(h.r55_activity_hint(key, section, 111));
+            assert!(!h.r55_activity_hint(key, section, 231));
+        }
     }
 
     #[test]

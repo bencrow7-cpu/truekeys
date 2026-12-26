@@ -478,6 +478,7 @@ mod game {
         r26_guard_since: Option<u64>,
         r31_activity_press: crate::interaction::ActivityPress,
         r32_activity_owned: bool,
+        r55_activity_presses: [crate::interaction::ActivityPress; crate::interaction::ACTIVITY_PROMPTS.len()],
         r32_throw_seen: bool,
         r18_heavy_start_hits: Option<u32>,
         r18_guard_since: Option<u64>,
@@ -987,6 +988,7 @@ mod game {
             self.r26_guard_since = None;
             self.r31_activity_press = Default::default();
             self.r32_activity_owned = false;
+            self.r55_activity_presses = Default::default();
             self.r32_throw_seen = false;
             self.r18_heavy_start_hits = None;
             self.r18_guard_since = None;
@@ -2110,6 +2112,7 @@ mod game {
             k.r14_combat_intent = false;
             k.r31_activity_press = Default::default();
             k.r32_activity_owned = false;
+            k.r55_activity_presses = Default::default();
         }
         // The lists changed their sources: the game files its input listeners again, in every
         // frame until the routing is rebuilt (the slow work set the byte for this one).
@@ -2352,6 +2355,7 @@ mod game {
         let r31 = r28 && native_first && ["r31_activity_native", "r31_activity_cancelled", "r31_carried_native"]
             .iter().all(|n| k.cfg.has_section(n));
         let r32 = r31 && k.cfg.has_section("r32_activity_triggers") && k.cfg.has_section("r32_armed_defense");
+        let r55 = r32 && k.cfg.has_section("r55_firearm_context");
         let r27 = r25 && ["r26_throw_recovery", "r27_weapon_attack", "r27_weapon_lock"].iter().all(|n| k.cfg.has_section(n))
             && (r31 || ["r27_weapon_dodge", "r27_weapon_guard"].iter().all(|n| k.cfg.has_section(n)))
             && (r28 || k.cfg.has_section("r27_drop"));
@@ -2398,7 +2402,13 @@ mod game {
                         // Once per press; otherwise retain the existing sync throttle.
                         let initial_aim = r7 && k.cfg.aim_key.is_some_and(|a|
                             held.contains(&a) && !k.down.get(&a).copied().unwrap_or(false));
-                        if f.is_none() && (initial_aim || now.saturating_sub(k.slots.synced_ms) >= 250) {
+                        // R55: a fresh configured firearm-strike press needs the
+                        // same exact live-hand resolution as the first aim press.
+                        // Do not promote an unreadable or guessed weapon class.
+                        let initial_strike = r55 && held.iter().any(|&key|
+                            k.cfg.binds_in("firearm_strike", key)
+                                && !k.down.get(&key).copied().unwrap_or(false));
+                        if f.is_none() && (initial_aim || initial_strike || now.saturating_sub(k.slots.synced_ms) >= 250) {
                             if let Some(l) = k.slots.sync(base, now) {
                                 k.log.line(&l);
                             }
@@ -2680,7 +2690,9 @@ mod game {
             && watch_interactions && combat_context && !layers.iter().any(|n| n == "radio");
         let recognized_melee = matches!(close_range, crate::weapons::CloseRange::Melee | crate::weapons::CloseRange::ThrowableMelee);
         // A native throw-cancel prompt on a melee weapon is not proof of a consumable.
-        let carry_hint = r8 && runtime::INTERACTIONS.carried_hint(now) && !(r32 && recognized_melee);
+        let carry_hint = crate::interaction::carried_prompt_for_hand(
+            r8 && runtime::INTERACTIONS.carried_hint(now), recognized_melee,
+            confirmed_firearm, r32, r55);
         let throw_down = r12 && held.iter().any(|&key| {
             let chain = k.cfg.with_layer(Vec::new(), "carried_aim");
             k.cfg.lookup(&chain, key).is_some_and(|ts| ts.iter().any(|t|
@@ -3085,6 +3097,30 @@ mod game {
             _ => {}
         }
         if r32_activity { layers.push(String::from("r32_activity_triggers")); }
+        // R55: the existing native activity trigger owns RMB before any
+        // additional scripted key can steal its meaning from aim or radio.
+        // Require a fresh exact prompt and an actually empty readable hand;
+        // never infer a TV from an unknown action or the controller's button.
+        let r55_activity_eligible = r55 && r32_activity && aim && hand_empty
+            && !overlay && !k.pressure_held && !k.rings.up && k.split.levels.is_none()
+            && !cable_watch && !k.cfg.pressure_key.is_some_and(|key| held.contains(&key));
+        for ((section, cancelled, _), press) in crate::interaction::ACTIVITY_PROMPTS.into_iter().zip(k.r55_activity_presses.iter_mut()) {
+            let eligible = r55_activity_eligible && k.cfg.has_section(section)
+                && k.cfg.has_section(cancelled);
+            let start = if eligible {
+                held.iter().copied().find(|&key| k.cfg.binds_in(section, key)
+                    && !k.down.get(&key).copied().unwrap_or(false)
+                    && runtime::INTERACTIONS.r55_activity_hint(key, section, now))
+            } else { None };
+            press.step(&held, start, eligible);
+            match *press {
+                crate::interaction::ActivityPress::Native(_) if eligible => layers.push(String::from(section)),
+                crate::interaction::ActivityPress::Cancelled(_) if state == "foot"
+                    && !phone_here && !wheel_key && !overlay
+                    && !layers.iter().any(|n| n == "radio") => layers.push(String::from(cancelled)),
+                _ => {}
+            }
+        }
         // The world map, the lockpick minigames and the cue ball have sections of their own, as layers.
         for (on, n) in [(on_map, "map"), (lockpick, "minigame"), (pool_ball, "pool_ball"), (pool_cue, "pool_cue")] {
             if on && k.cfg.has_section(n) && !layers.iter().any(|l| l == n) {
@@ -4875,6 +4911,7 @@ mod game {
                 r26_guard_since: None,
                 r31_activity_press: Default::default(),
                 r32_activity_owned: false,
+                r55_activity_presses: Default::default(),
                 r32_throw_seen: false,
                 r18_heavy_start_hits: None,
                 r18_guard_since: None,

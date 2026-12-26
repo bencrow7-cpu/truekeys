@@ -25,10 +25,13 @@ fn main() {
     // merging a prior candidate's custom layout. Never embed prior defaults.
     println!("cargo:rerun-if-env-changed=TRUKEY_CANDIDATE");
     let candidate = std::env::var("TRUKEY_CANDIDATE").ok();
-    let candidate_build = candidate.as_ref().is_some_and(|v| v.starts_with('r') && v[1..].chars().all(|c| c.is_ascii_digit()) && v.len() > 1);
+    let v11 = candidate.as_deref() == Some("v1.1-rc1");
+    let candidate_build = v11 || candidate.as_ref().is_some_and(|v| v.starts_with('r') && v[1..].chars().all(|c| c.is_ascii_digit()) && v.len() > 1);
+    if v11 { println!("cargo:rustc-env=TRUEKEYS_EDITION_VERSION=1.1 RC1"); }
     if candidate_build {
         let header = std::fs::read_to_string(&ini).expect("candidate INI readable");
-        let expected = format!("# Trukey v1.5 Candidate {}:", candidate.as_ref().unwrap().to_uppercase());
+        let expected = if v11 { "# TrueKeYs Swingers Edition 1.1 RC1:".to_string() }
+            else { format!("# Trukey v1.5 Candidate {}:", candidate.as_ref().unwrap().to_uppercase()) };
         assert!(header.starts_with(&expected), "installer default must match selected candidate");
     }
     let previous_dir = root.join("config/previous");

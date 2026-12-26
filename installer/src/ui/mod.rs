@@ -442,7 +442,11 @@ impl App {
             let was = self.runner;
             ui.add_enabled_ui(can_switch, |ui| {
                 for mode in crate::app::runner_modes::MODES {
-                    ui.selectable_value(&mut self.runner, mode.id, mode.label);
+                    let label = if mode.id == 0 { mode.label.to_owned() }
+                        else { format!("{} (legacy)", mode.label) };
+                    ui.selectable_value(&mut self.runner, mode.id, label).on_hover_text(
+                        if mode.id == 0 { "VODKA: active development and gameplay testing." }
+                        else { "Legacy installation/restore route retained; not a 1.1 gameplay test target." });
                 }
             });
             if was != self.runner {
@@ -455,7 +459,10 @@ impl App {
         });
         ui.horizontal(|ui| {
             ui.add_space(4.0);
-            ui.label(RichText::new(crate::PRODUCT_NAME).strong()).on_hover_text(format!("{} {}", crate::PRODUCT_NAME, env!("CARGO_PKG_VERSION")));
+            ui.label(RichText::new(crate::PRODUCT_NAME).strong()).on_hover_text(crate::PRODUCT_NAME);
+            if let Some(version) = option_env!("TRUEKEYS_EDITION_VERSION") {
+                ui.label(RichText::new(version).color(theme::MUTED));
+            }
             ui.add_space(16.0);
             let installing = self.install.busy();
             #[cfg(windows)]
