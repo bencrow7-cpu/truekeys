@@ -7,8 +7,8 @@ ROOT = Path(__file__).resolve().parents[1]
 
 class DiagnosticCandidate(unittest.TestCase):
     def test_config_exact_except_diagnostics(self):
-        old = (ROOT / "config/truekeys-swingers-1.1-rc1.ini").read_bytes().split(b"\n", 1)[1]
-        header, new = (ROOT / "config/truekeys-swingers-1.1-rc2.ini").read_bytes().split(b"\n", 1)
+        old = (ROOT / "config/truekeys-swingers-1.1-rc1.ini").read_bytes().replace(b"\r\n", b"\n").split(b"\n", 1)[1]
+        header, new = (ROOT / "config/truekeys-swingers-1.1-rc2.ini").read_bytes().replace(b"\r\n", b"\n").split(b"\n", 1)
         self.assertTrue(header.startswith(b"# TrueKeYs Swingers Edition 1.1 RC2:"))
         self.assertEqual(new, old.replace(b"log = on\n", b"log = on\nlog_reads = on\n", 1))
         for line in (b"log = on", b"log_reads = on", b"write_watch = off", b"diagnostic_record_key = Home", b"diagnostic_dump_key = End", b"overlay_key = F4"):
