@@ -3,9 +3,106 @@
 //! names, or infer a current physical key from the R48 default.
 use super::{keys::key_eq, model::Model};
 
+/// User-facing names are evidence-backed aliases, never replacement native identifiers.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Evidence { Project, External, HashDerived, Unresolved }
+
+#[derive(Clone, Copy, Debug)]
+pub struct ResearchedLabel {
+    pub label: &'static str,
+    pub evidence: Evidence,
+    pub note: &'static str,
+}
+
+pub fn researched_label(name: &str) -> Option<ResearchedLabel> {
+    use Evidence::*;
+    let name = name.trim().to_ascii_uppercase();
+    let (label, evidence, note) = match name.strip_prefix("INPUT_").unwrap_or(&name) {
+        "ID_2AB" => ("Drop / put down held item", Project, "Verified carried food/drink disposal in project tests; follow the hold prompt. Not weapon drop."),
+        "ID_2A5" => ("Wardrobe interaction", Project, "Wardrobe prompt identified in the accepted INI research. Other contexts are not excluded."),
+        "ID_2B6" => ("Trunk / vehicle-entry prompt", Project, "Trunk prompt identified in the accepted INI; external research also reports the same hash for the Slim Jim prompt. Do not treat it as an exclusive trunk command."),
+        "ID_2B1" => ("Dispose of held item at bin", External, "Upstream PR #214 reports this HUD action at a bin. Not separately verified in Swingers Edition; do not infer every context or change its assignment."),
+        "ID_2B4" => ("Smoke cigarette (reported)", External, "PengVIn controller-watch research associates hash 0x7e29e406 with smoking; requires Swingers Edition verification."),
+        "ID_2B7" => ("Trunk storage interaction (reported)", External, "SixM documentation identifies hash 0x28ca46bf as a trunk storage control. Requires Swingers Edition verification."),
+        "ID_2B5" => ("Unidentified action 2B5", Unresolved, "Shares an on-foot native source with cover and other prompts. PengVIn reports that it did not trigger cigarette smoking; its actual purpose is unknown."),
+        "ID_2D1" => ("Unidentified action 2D1", Unresolved, "On-foot shared native source; no verified gameplay purpose. Keep assigned until identified."),
+        "ID_2A6" | "ID_2A9" | "ID_2AA" | "ID_2B0" | "ID_2B3" => ("Unidentified on-foot context action", Unresolved, "Shared native A source on foot. Its exact function is unknown; do not assume it is jump, block or a minigame action just because it shares the source."),
+        "ID_2A7" => ("Unidentified on-foot context action", Unresolved, "Shared native X source on foot. Exact prompt and function remain unknown."),
+        "ID_2A8" | "ID_2B8" => ("Unidentified interaction-context action", Unresolved, "Shares the native Y source on foot with contextual interactions. Exact prompt and purpose remain unknown."),
+        "ID_2AC" | "ID_2B2" => ("Unidentified aim-context action", Unresolved, "Shares the native left-trigger source on foot. Exact purpose is not established; not necessarily aiming."),
+        "ID_2AF" => ("Unidentified HUD-context action", Unresolved, "Shares the native View source on foot. Exact purpose is not established; not necessarily map or radar."),
+        "ID_2D2" => ("Unidentified left-direction context action", Unresolved, "Shares the native left-direction source on foot; exact prompt unknown."),
+        "ID_2D3" => ("Unidentified right-direction context action", Unresolved, "Shares the native right-direction source on foot; exact prompt unknown."),
+        "ID_34B" => ("Weapon wheel companion (unidentified)", Unresolved, "Accepted configuration pairs it with OPEN_WHEEL_MENU. Exact independent purpose remains unverified; preserve the pair."),
+        "WEAPON_SUB_ACTION" => ("Weapon secondary action (unverified)", Unresolved, "Native name indicates a weapon sub-action, not a verified submarine action. Exact weapon/prompt behavior is unknown."),
+        "CONTEXT_RT" => ("Context-sensitive right-trigger action", Unresolved, "Native contextual input used by scripted activities/pressure controls. Not an independent confirmed action for any one gameplay function."),
+        "ID_16B" => ("Alternate next camera (hash-derived)", HashDerived, "Candidate name INPUT_NEXT_CAMERA_ALT matches both script and enum hashes at this index. Actual function is untested."),
+        "ID_2B" => ("Alternate character switch (hash-derived)", HashDerived, "Candidate name INPUT_SWITCH_CHARACTER_ALT matches both script and enum hashes at this index. Actual function is untested."),
+        "ID_17" => ("Radial menu special action (reported)", External, "Index and script hash 0x6333af34 match SDK name INPUT_RADIAL_MENU_SPECIAL. Actual gameplay/keyboard availability not verified."),
+        "ID_CC" => ("Vehicle menu upper option (reported)", External, "Index and script hash 0x107eb417 match SDK name INPUT_VEHICLE_MENU_RUP. Actual gameplay/keyboard availability not verified."),
+        "ID_CD" => ("Vehicle menu lower option (reported)", External, "Index and script hash 0x043aa3b7 match SDK name INPUT_VEHICLE_MENU_RDOWN. Actual gameplay/keyboard availability not verified."),
+        "ID_CE" => ("Vehicle menu left option (reported)", External, "Index and script hash 0x83bf2f8d match SDK name INPUT_VEHICLE_MENU_RLEFT. Actual gameplay/keyboard availability not verified."),
+        "ID_CF" => ("Vehicle menu right option (reported)", External, "Index and script hash 0xda1c059e match SDK name INPUT_VEHICLE_MENU_RRIGHT. Actual gameplay/keyboard availability not verified."),
+        "ID_F1" => ("Helicopter aim (reported)", External, "Index and script hash 0x5dba410b match SDK name INPUT_VEH_HELI_AIM. Actual gameplay/keyboard availability not verified."),
+        "ID_1FB" => ("Start action replay (reported)", External, "Index and script hash 0xd9961107 match SDK name INPUT_REPLAY_ACTION_REPLAY_START. Actual gameplay/keyboard availability not verified."),
+        "ID_1FC" => ("Cancel action replay (reported)", External, "Index and script hash 0x93776cae match SDK name INPUT_REPLAY_ACTION_REPLAY_CANCEL. Actual gameplay/keyboard availability not verified."),
+        "ID_1FD" => ("Start replay recording (reported)", External, "Index and script hash 0xfd28d0f4 match SDK name INPUT_REPLAY_RECORDING_START. Actual gameplay/keyboard availability not verified."),
+        "ID_1FE" => ("Stop replay recording (reported)", External, "Index and script hash 0xdb16e702 match SDK name INPUT_REPLAY_RECORDING_STOP. Actual gameplay/keyboard availability not verified."),
+        "ID_1FF" => ("Save replay snapshot (reported)", External, "Index and script hash 0xefec8fde match SDK name INPUT_REPLAY_SAVE_SNAPSHOT. Actual gameplay/keyboard availability not verified."),
+        "ID_211" => ("Toggle interaction lock-on (reported)", External, "Index and script hash 0x2c94f83e match SDK name INPUT_INTERACT_LOCKON_TOGGLE. Actual gameplay/keyboard availability not verified."),
+        "ID_212" => ("Toggle lock-on context (reported)", External, "Index and script hash 0xc8a381c5 match SDK name INPUT_INTERACT_LOCKON_CONTEXT_TOGGLE. Actual gameplay/keyboard availability not verified."),
+        "ID_217" => ("Alternate positive lock-on interaction (reported)", External, "Index and script hash 0x1b52e5fd match SDK name INPUT_INTERACT_LOCKON_POS_ALTERNATE. Actual gameplay/keyboard availability not verified."),
+        "ID_21B" => ("Next lock-on target (reported)", External, "Index and script hash 0x1ab89562 match SDK name INPUT_INTERACT_LOCKON_NEXT_TARGET. Actual gameplay/keyboard availability not verified."),
+        "ID_21C" => ("Previous lock-on target (reported)", External, "Index and script hash 0xe0c80020 match SDK name INPUT_INTERACT_LOCKON_PREV_TARGET. Actual gameplay/keyboard availability not verified."),
+        "ID_25A" => ("Loot ammunition (reported)", External, "Index and script hash 0xc23d7b9e match SDK name INPUT_LOOT_AMMO. Actual gameplay/keyboard availability not verified."),
+        "ID_267" => ("Menu touch zoom factor (reported)", External, "Index and script hash 0xe7f89c38 match SDK name INPUT_FRONTEND_TOUCH_ZOOM_FACTOR. Actual gameplay/keyboard availability not verified."),
+        "ID_268" => ("Menu touch zoom x (reported)", External, "Index and script hash 0x16661ad0 match SDK name INPUT_FRONTEND_TOUCH_ZOOM_X. Actual gameplay/keyboard availability not verified."),
+        "ID_269" => ("Menu touch zoom y (reported)", External, "Index and script hash 0x253db87f match SDK name INPUT_FRONTEND_TOUCH_ZOOM_Y. Actual gameplay/keyboard availability not verified."),
+        "ID_26A" => ("Menu touch drag x (reported)", External, "Index and script hash 0xec93548e match SDK name INPUT_FRONTEND_TOUCH_DRAG_X. Actual gameplay/keyboard availability not verified."),
+        "ID_26B" => ("Menu touch drag y (reported)", External, "Index and script hash 0x9ac130eb match SDK name INPUT_FRONTEND_TOUCH_DRAG_Y. Actual gameplay/keyboard availability not verified."),
+        "ID_26C" => ("Menu touch tap x (reported)", External, "Index and script hash 0xc10e180a match SDK name INPUT_FRONTEND_TOUCH_TAP_X. Actual gameplay/keyboard availability not verified."),
+        "ID_26D" => ("Menu touch tap y (reported)", External, "Index and script hash 0xcf4b3484 match SDK name INPUT_FRONTEND_TOUCH_TAP_Y. Actual gameplay/keyboard availability not verified."),
+        "ID_26E" => ("Menu touch double tap x (reported)", External, "Index and script hash 0x1661fab0 match SDK name INPUT_FRONTEND_TOUCH_DOUBLE_TAP_X. Actual gameplay/keyboard availability not verified."),
+        "ID_26F" => ("Menu touch double tap y (reported)", External, "Index and script hash 0x96e87bbf match SDK name INPUT_FRONTEND_TOUCH_DOUBLE_TAP_Y. Actual gameplay/keyboard availability not verified."),
+        "ID_270" => ("Menu touch hold x (reported)", External, "Index and script hash 0x0ff17f1d match SDK name INPUT_FRONTEND_TOUCH_HOLD_X. Actual gameplay/keyboard availability not verified."),
+        "ID_271" => ("Menu touch hold y (reported)", External, "Index and script hash 0x398ed257 match SDK name INPUT_FRONTEND_TOUCH_HOLD_Y. Actual gameplay/keyboard availability not verified."),
+        "ID_272" => ("Menu touch swipe up x (reported)", External, "Index and script hash 0x0b71d439 match SDK name INPUT_FRONTEND_TOUCH_SWIPE_UP_X. Actual gameplay/keyboard availability not verified."),
+        "ID_273" => ("Menu touch swipe up y (reported)", External, "Index and script hash 0x19ca70ea match SDK name INPUT_FRONTEND_TOUCH_SWIPE_UP_Y. Actual gameplay/keyboard availability not verified."),
+        "ID_274" => ("Menu touch swipe down x (reported)", External, "Index and script hash 0xe3b30955 match SDK name INPUT_FRONTEND_TOUCH_SWIPE_DOWN_X. Actual gameplay/keyboard availability not verified."),
+        "ID_275" => ("Menu touch swipe down y (reported)", External, "Index and script hash 0xbdff3dea match SDK name INPUT_FRONTEND_TOUCH_SWIPE_DOWN_Y. Actual gameplay/keyboard availability not verified."),
+        "ID_276" => ("Menu touch swipe left x (reported)", External, "Index and script hash 0x2545b0de match SDK name INPUT_FRONTEND_TOUCH_SWIPE_LEFT_X. Actual gameplay/keyboard availability not verified."),
+        "ID_277" => ("Menu touch swipe left y (reported)", External, "Index and script hash 0xd43d0ece match SDK name INPUT_FRONTEND_TOUCH_SWIPE_LEFT_Y. Actual gameplay/keyboard availability not verified."),
+        "ID_278" => ("Menu touch swipe right x (reported)", External, "Index and script hash 0xeab68397 match SDK name INPUT_FRONTEND_TOUCH_SWIPE_RIGHT_X. Actual gameplay/keyboard availability not verified."),
+        "ID_279" => ("Menu touch swipe right y (reported)", External, "Index and script hash 0x675b7ce3 match SDK name INPUT_FRONTEND_TOUCH_SWIPE_RIGHT_Y. Actual gameplay/keyboard availability not verified."),
+        "ID_27E" => ("Quit multiplayer race (reported)", External, "Index and script hash 0x5184d4de match SDK name INPUT_MULTIPLAYER_RACE_QUIT. Actual gameplay/keyboard availability not verified."),
+        "ID_2E3" => ("Show HUD controls (reported)", External, "Index and script hash 0x4a0a61b0 match SDK name INPUT_HUD_SHOW_CONTROLS. Actual gameplay/keyboard availability not verified."),
+        _ => return None,
+    };
+    Some(ResearchedLabel { label, evidence, note })
+}
+
+/// The externally named but unconfigured IDs are searchable references, not
+/// newly enabled actions. The raw table and selectable catalogue stay frozen.
+pub fn research_references(query: &str) -> Vec<(&'static str, ResearchedLabel)> {
+    const IDS: &[&str] = &["ID_16B", "ID_2B", "ID_17", "ID_CC", "ID_CD", "ID_CE", "ID_CF", "ID_F1", "ID_1FB", "ID_1FC", "ID_1FD", "ID_1FE", "ID_1FF", "ID_211", "ID_212", "ID_217", "ID_21B", "ID_21C", "ID_25A", "ID_267", "ID_268", "ID_269", "ID_26A", "ID_26B", "ID_26C", "ID_26D", "ID_26E", "ID_26F", "ID_270", "ID_271", "ID_272", "ID_273", "ID_274", "ID_275", "ID_276", "ID_277", "ID_278", "ID_279", "ID_27E", "ID_2E3"];
+    if query.trim().is_empty() { return Vec::new(); }
+    IDS.iter().filter_map(|&id| researched_label(id).map(|info| (id, info)))
+        .filter(|(id, info)| matches_query(&format!("{id} {} {}", info.label, info.note), query))
+        .collect()
+}
+
 pub fn action_note(name: &str) -> Option<&'static str> {
+    if let Some(info) = researched_label(name) { return Some(info.note); }
     let name = name.trim().to_ascii_uppercase();
     Some(match name.strip_prefix("INPUT_").unwrap_or(&name) {
+        "CONCEAL_WEAPON" => "Conceal or holster weapon in its applicable context; not identical to cover.",
+        "COVER_AIM" => "Aiming while using cover; not independently verified as a required companion of COVER.",
+        "OPEN_EMOTE_WHEEL" => "Open the emote wheel in the applicable social context.",
+        "INTERACT_LOCKON_TARGET_INFO" => "Show information about a focused target; distinct from starting lock-on.",
+        "INTERACT_LOCKON_STUDY_BINOCULARS" => "Study or scan a target through binoculars; separate from normal cover.",
+        "TOGGLE_HAND_HOLD" => "Toggle hand holding when offered by the social interaction prompt. Upstream PR #214 reports this can conflict with melee without prompt ownership.",
+        "VIEWFINDER_TAKE_PHOTO" => "Capture a photo in the viewfinder context; unrelated to firing a gun.",
+        "INSPECT_ZOOM" | "ITEM_INSPECT_ZOOM" | "AMBIENT_INFO_INSPECT_ZOOM" => "Zoom in the respective inspection context; distinct from firearm and melee attack.",
         "ATTACK" => "Fire with a firearm; also used by native contextual attacks and carried-item throws. A door kick is not a separate confirmed action.",
         "SHOVE" | "CONTEXT_X" => "Shared contextual attack or shove, not a unique door-kick identifier. The proposed dedicated melee-equipped door-kick remap is deferred.",
         "MELEE_ATTACK" | "MELEE_ATTACK_LIGHT" => "Light melee with an empty hand or equipped melee weapon. The native melee alias is shared with heavy, combo and grapple attacks; check the conditional layers before moving it.",
@@ -22,7 +119,6 @@ pub fn action_note(name: &str) -> Option<&'static str> {
         "SWITCH_SHOULDER" => "Shoulder switch while aiming; the same physical key can operate vehicle lights in a different state.",
         "THROW_CANCEL" => "Native throw cancellation/drop when the item and aim context permit it. For the precision-throw route, release aim before cancellation as described in the configured layer.",
         "THROWABLE_INCREASE_THROW_SPEED" | "THROWABLE_DECREASE_THROW_SPEED" => "Native throwable speed/aim controls; not the ordinary melee timing family.",
-        "ID_2AB" => "Native carried food/drink or item disposal action. Follow the game's hold prompt; not a weapon drop.",
         "DROP_WEAPON" => "Weapon drop prompt, distinct from putting down a food/drink or miscellaneous carried object.",
         "RELOAD" => "Firearm reload; the native key can also carry the contextual throw-cancel function.",
         "VEH_HEADLIGHT_NEXT" => "Vehicle headlight mode cycle, independent of the aiming shoulder-switch context.",
@@ -107,6 +203,100 @@ pub fn routes_for_key<'a>(model: &'a Model, key: &str) -> Vec<KeyRoute<'a>> {
     routes
 }
 
+/// Match all query words without requiring a raw INI identifier.
+pub fn matches_query(text: &str, query: &str) -> bool {
+    let text = text.to_ascii_lowercase();
+    query.split_whitespace().all(|word| text.contains(&word.to_ascii_lowercase()))
+}
+
+/// Presentation-only description of one configured route. Never reinterpret aliases
+/// as real physical user keys, and retain the original expression in the UI.
+pub fn route_description(value: &str) -> String {
+    if value.trim().is_empty() {
+        return "Blocked in this context (explicit empty override)".into();
+    }
+    value.split_whitespace().map(|word| {
+        let target = super::model::strip_timing(word);
+        let timing = if word == target { String::new() } else {
+            format!("{} — ", word[..word.len() - target.len()].trim_end_matches(':'))
+        };
+        let label = if let Some(alias) = target.strip_prefix("key:") {
+            format!("Native key route: {alias}")
+        } else if let Some(action) = super::model::action_of(word) {
+            super::actions::label_of(&action).map(str::to_owned)
+                .unwrap_or_else(|| format!("Unverified action: {action}"))
+        } else {
+            format!("Configured route: {target}")
+        };
+        format!("{timing}{label}")
+    }).collect::<Vec<_>>().join("; ")
+}
+
+/// Contextual search follows current INI assignments rather than stock keys.
+pub fn key_matches_context(model: &Model, key: &str, query: &str) -> bool {
+    routes_for_key(model, key).iter().any(|route| {
+        let description = route_description(route.value);
+        matches_query(&format!("{key} {} {} {} {} {description}", route.scope.section,
+            route.scope.label, route.scope.explanation, route.value), query)
+    })
+}
+
+/// Families describe related native mechanisms, not permission to move every
+/// member. Multiple physical routes can use one family with different timing.
+pub struct FunctionFamily {
+    pub label: &'static str,
+    pub members: &'static [&'static str],
+    pub guidance: &'static str,
+}
+const FAMILIES: &[FunctionFamily] = &[
+    FunctionFamily { label: "Fire / draw weapon", members: &["ATTACK", "DRAW_WEAPON"], guidance: "The accepted native pair handles firing and drawing. Check separate throw, inspection and activity routes before moving it." },
+    FunctionFamily { label: "Melee and grapple strike inputs", members: &["MELEE_ATTACK", "MELEE_ATTACK_HOLD_ON", "MELEE_ATTACK_LIGHT", "MELEE_ATTACK_HEAVY", "MELEE_ATTACK_COMBO", "MELEE_GRAPPLE_ATTACK", "MELEE_GRAPPLE_ATTACK_HOLD_ON", "MELEE_GRAPPLE_ATTACK_LIGHT", "MELEE_GRAPPLE_ATTACK_HEAVY"], guidance: "Light and heavy use different physical timing routes to the shared native family. Firearm strikes may share it too. Do not move the whole alias or combine light with heavy." },
+    FunctionFamily { label: "Initiate grapple", members: &["MELEE_FIRE", "MELEE_FIRE_HOLD_ON", "MELEE_GRAPPLE", "MELEE_GRAPPLE_HOLD_ON", "MELEE_GRAPPLE_AUTO_GRAB"], guidance: "Keep initiation separate from grapple release and firearm strikes; preserve cancelled-press guards." },
+    FunctionFamily { label: "Block / dodge / counter", members: &["MELEE_BLOCK", "MELEE_COUNTER"], guidance: "Shared defense mechanism; retain tap/hold behavior and separate jump and contextual interactions." },
+    FunctionFamily { label: "Weapon wheel", members: &["OPEN_WHEEL_MENU", "ID_34B"], guidance: "Stock native pair plus the wheel-opening route. Preserve the unidentified companion; the tab-navigation alias can serve menus too." },
+    FunctionFamily { label: "Focus ability", members: &["SPECIAL_ABILITY", "SPECIAL_ABILITY_ACTION"], guidance: "The accepted configuration deliberately uses two distinct native sources for SPECIAL_ABILITY plus a separate action. Preserve that topology, not duplicate physical assignments." },
+    FunctionFamily { label: "Aim / lock-on routing", members: &["AIM", "INTERACT_LOCKON", "MELEE_STRAFE"], guidance: "Separate firearm aim, social focus and melee strafe; inspect the state-specific combinations before remapping." },
+];
+
+#[derive(Debug, PartialEq, Eq)]
+pub struct FamilyRoute {
+    pub section: String,
+    pub key: String,
+    pub expression: String,
+}
+pub struct FamilyPreview {
+    pub family: &'static FunctionFamily,
+    pub routes: Vec<FamilyRoute>,
+}
+
+/// Return source lines for a related family when the selected physical key (or
+/// native source) participates. Use only current INI values, never fixed F-key
+/// addresses. Aliases of a shared native source are shown even if unrelated
+/// actions also occur on that line; this is a dependency review, not an edit.
+pub fn family_previews(model: &Model, key: &str) -> Vec<FamilyPreview> {
+    use super::model::{action_of, alias_target};
+    let mut out = Vec::new();
+    for family in FAMILIES {
+        let member = |word: &str| action_of(word).is_some_and(|action| family.members.contains(&action.as_str()));
+        let native: Vec<_> = model.native.iter().filter(|n| n.words.iter().any(|w| member(w))).collect();
+        let mut routes: Vec<FamilyRoute> = native.iter().map(|n| FamilyRoute {
+            section: format!("native / {}", n.ctx), key: n.key.clone(), expression: n.words.join(" "),
+        }).collect();
+        for section in &model.sections {
+            for bind in &section.binds {
+                let words = model.expand_words(&bind.words);
+                if words.iter().any(|word| member(word) || alias_target(word).is_some_and(|target| native.iter().any(|n| key_eq(&n.key, &target)))) {
+                    routes.push(FamilyRoute { section: section.name.clone(), key: bind.key.clone(), expression: bind.value.clone() });
+                }
+            }
+        }
+        if routes.iter().any(|route| key_eq(&route.key, key)) {
+            out.push(FamilyPreview { family, routes });
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -131,4 +321,46 @@ mod tests {
         assert!(routes.iter().any(|r| r.scope.section == "throw_release" && r.value.is_empty()));
         assert!(routes_for_key(&model, "V").is_empty());
     }
+
+    #[test]
+    fn contextual_board_search_respects_custom_keys_and_multiword_queries() {
+        let model = Model::build(&Doc::parse("[r27_weapon_attack : -]\nJ = tap(0-100):key:F23\n[throw_release : -]\nJ =\n"));
+        assert!(key_matches_context(&model, "J", "equipped melee"));
+        assert!(key_matches_context(&model, "J", "blocked override"));
+        assert!(key_matches_context(&model, "J", "tap F23"));
+        assert!(!key_matches_context(&model, "N", "equipped melee"));
+        assert!(!key_matches_context(&model, "J", "firearm strike"));
+        assert!(route_description("tap(0-100):key:F23").contains("Native key route: F23"));
+        assert!(route_description("UNKNOWN_ACTION").contains("Unverified action"));
+        assert!(route_description("").contains("Blocked"));
+    }
+
+
+    #[test]
+    fn researched_labels_keep_raw_native_identity_and_evidence() {
+        assert_eq!(actions::find("ID_2AB").unwrap().name, "ID_2AB");
+        assert_eq!(actions::label_of("ID_2AB"), Some("Drop / put down held item"));
+        assert_eq!(researched_label("ID_2B4").unwrap().evidence, Evidence::External);
+        assert_eq!(researched_label("ID_2B5").unwrap().evidence, Evidence::Unresolved);
+        assert!(actions::search("put down held item", &["foot"]).iter().any(|a| a.name == "ID_2AB"));
+        assert!(researched_label("ID_211").unwrap().note.contains("INPUT_INTERACT_LOCKON_TOGGLE"));
+        assert!(research_references("toggle interaction lock-on").iter().any(|(id, _)| *id == "ID_211"));
+        assert!(research_references("").is_empty());
+        assert_eq!(researched_label("ID_16B").unwrap().evidence, Evidence::HashDerived);
+    }
+
+    #[test]
+    fn family_preview_follows_timed_aliases_without_rebinding_other_actions() {
+        let doc = Doc::parse("[native]\nF23 = MELEE_ATTACK MELEE_ATTACK_HEAVY\nR = COVER ID_2B4\n[foot]\nJ = tap(0-100):key:F23\n[melee_timing : -]\nK = tap(0-1000):key:F23\n");
+        let model = Model::build(&doc);
+        let previews = family_previews(&model, "J");
+        assert_eq!(previews.len(), 1);
+        assert_eq!(previews[0].family.label, "Melee and grapple strike inputs");
+        assert!(previews[0].routes.iter().any(|r| r.key == "K" && r.expression.contains("0-1000")));
+        assert!(previews[0].routes.iter().any(|r| r.key == "F23"));
+        assert!(!previews[0].routes.iter().any(|r| r.key == "R"));
+        assert!(family_previews(&model, "R").is_empty());
+        assert!(family_previews(&model, "Mouse1").is_empty());
+    }
+
 }
