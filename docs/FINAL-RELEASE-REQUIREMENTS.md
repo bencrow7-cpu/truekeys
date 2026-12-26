@@ -38,7 +38,7 @@
 ## 5. Project goals and completion — December 25, 2026
 
 **Latest public test release:** [Baseline 14 / RC11 (R52)](https://github.com/bencrow7-cpu/truekeys/releases/tag/baseline-14-r52-test.4), published as a pre-release; R48, R50 and R51 releases remain available.  
-**Latest development:** [RC12 / R53](https://github.com/bencrow7-cpu/truekeys/tree/trukey-swingers-rc12) — consolidated source complete, local preflight 11/11 passed, optimized Windows build pending. R52 is the approved baseline.
+**Latest development:** [RC12 / R53](https://github.com/bencrow7-cpu/truekeys/tree/trukey-swingers-rc12) — consolidated source complete, local preflight 11/11 passed, optimized Windows build and all 19 CI steps passed; package verified; manual acceptance pending. R52 is the approved baseline.
 **Accepted baseline:** R52. [Full acceptance and provenance](BASELINE-14.md).
 
 **Milestone completion: 10 of 13 (77%) complete/accepted for their stated scope; 1 ongoing, 1 deferred, 1 pending.** This is an equally weighted milestone count, not an estimate of engineering effort, ETA, complete control coverage, or final release readiness.
@@ -111,4 +111,10 @@ The current 13-milestone completion metric excludes this separately queued post-
 
 ### RC12 development checkpoint
 
-Candidate `6ca3d04b282a56fb0a74fae3f2898c3623097271` is published on [the separate RC12 branch](https://github.com/bencrow7-cpu/truekeys/tree/trukey-swingers-rc12); optimized ref matches. VODKA typed operation/preflight and target safety, persistent stop feedback and shared partial-failure reporting are implemented; local Python checks 11/11 passed. All retained Windows gates and five new Rust tests are configured. GitHub Actions is disabled for the fork, so no Windows run or precompiled RC12 artifact has been verified. Await re-enable authorization; no duplicate build. The post-release Bindings overhaul stays queued.
+Candidate `6ca3d04b282a56fb0a74fae3f2898c3623097271` is published on [the separate RC12 branch](https://github.com/bencrow7-cpu/truekeys/tree/trukey-swingers-rc12); optimized ref matches. VODKA typed operation/preflight and target safety, persistent stop feedback and shared partial-failure reporting are implemented; local Python checks 11/11 passed. All retained Windows gates and five new Rust tests are configured. GitHub Actions was disabled for the fork at initial publication. Owner authorized re-enabling Actions; identical source tree re-triggered on commit `7a2e21683c176da3de4b0b5d64fc990f7e21cd1f`. No duplicate build. The post-release Bindings overhaul stays queued.
+
+### RC12 optimized build — December 25, 2026 (Pacific time)
+
+- [Optimized Windows run 51870461832](https://github.com/bencrow7-cpu/truekeys/actions/runs/51870461832) completed successfully: 19/19 steps, warm dependency-cache hit and restore, runtime release compile 38.90 s, installer release compile 55.52 s, setup to artifact upload ~4m06s. Single RC12 run after re-enabling Actions.
+- Exact build commit `7a2e21683c176da3de4b0b5d64fc990f7e21cd1f` on RC12 and optimized refs; identical tree to initial candidate `6ca3d04b282a56fb0a74fae3f2898c3623097271`. All retained runtime, editor, installer, profile and frozen helper gates passed; five new R53 tests passed, 204 control and 86 runtime tests passed in both dev and production.
+- [RC12 artifact 17881712710](https://github.com/bencrow7-cpu/truekeys/actions/runs/51870461832/artifacts/17881712710), 11,792,653 bytes, SHA-256 `2889139e5ecf66892395139d38a44515c2c297b4795246fb42c4510c90232ce1`. Independently verified exact ten-file ZIP, nine internal checksums, x64 PE headers, R53 guide and INI (Windows CRLF), byte-identical R52 mapping body, and matching provenance. Manual acceptance pending; no final promotion or public test release change. Post-release Bindings overhaul remains queued.
