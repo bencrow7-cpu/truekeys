@@ -1,4 +1,4 @@
-name: TrueKeYs Swingers Edition RC12 Windows (optimized)
+name: TrueKeYs Swingers Edition RC13 Windows (optimized)
 on:
   push:
     branches: ['trukey-build-optimized']
@@ -42,6 +42,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'RC11 backend/package regression failed' }
           python -m unittest discover -s tools -p test_rc12_release_readiness.py
           if ($LASTEXITCODE -ne 0) { throw 'RC12 release-readiness checks failed' }
+          python -m unittest discover -s tools -p test_rc13_bindings.py
+          if ($LASTEXITCODE -ne 0) { throw 'RC13 bindings checks failed' }
           python -m unittest discover -s tools -p test_rc7_cleanup.py
           if ($LASTEXITCODE -ne 0) { throw 'RC7 cleanup tests failed' }
           python -m unittest discover -s tools -p test_lmb_r40_shared.py
@@ -114,12 +116,12 @@ jobs:
             cargo test --locked --target x86_64-pc-windows-msvc rc3_
             if ($LASTEXITCODE -ne 0) { throw 'Disk recognition tests failed' }
           } finally { Pop-Location; Remove-Item Env:CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER -ErrorAction SilentlyContinue }
-      - name: Generate R53 baseline-preserving config and test candidate UI
+      - name: Generate R54 baseline-preserving config and test candidate UI
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          $env:TRUKEY_CANDIDATE = 'r53'
-          Copy-Item config/truekeys-swingers-rc12.ini config/truekeys.ini -Force
+          $env:TRUKEY_CANDIDATE = 'r54'
+          Copy-Item config/truekeys-swingers-rc13.ini config/truekeys.ini -Force
           Push-Location installer
           try {
             $env:CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER = 'link.exe'
@@ -127,13 +129,15 @@ jobs:
             if ($LASTEXITCODE -ne 0) { throw 'Installer tests failed' }
             cargo test --locked --target x86_64-pc-windows-msvc r41_custom_
             if ($LASTEXITCODE -ne 0) { throw 'Custom editor tests failed' }
+            cargo test --locked --target x86_64-pc-windows-msvc r54_bundle_
+            if ($LASTEXITCODE -ne 0) { throw 'RC13 bundle tests failed' }
             cargo test --locked --target x86_64-pc-windows-msvc swingers_runner_mode_ids_and_routes_are_compatible
             if ($LASTEXITCODE -ne 0) { throw 'Runner mode compatibility test failed' }
           } finally { Pop-Location; Remove-Item Env:CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER -ErrorAction SilentlyContinue }
       - name: Compile unified UI
         shell: pwsh
         env:
-          TRUKEY_CANDIDATE: r53
+          TRUKEY_CANDIDATE: r54
         run: |
           $ErrorActionPreference = 'Stop'
           Push-Location installer
@@ -145,7 +149,7 @@ jobs:
       - name: Package unified UI and frozen helper
         shell: pwsh
         env:
-          TRUKEY_CANDIDATE: r53
+          TRUKEY_CANDIDATE: r54
         run: |
           $ErrorActionPreference = 'Stop'
           New-Item -ItemType Directory unified-package -Force | Out-Null
@@ -156,8 +160,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Bundled LMB helper build failed' }
           Copy-Item LICENSE unified-package/LICENSE.txt
           Copy-Item THIRD-PARTY.md unified-package/THIRD-PARTY.txt
-          Copy-Item docs/WINDOWS-USER-GUIDE.md unified-package/USER-GUIDE.md
-          @("Commit: $env:GITHUB_SHA", "Run: $env:GITHUB_RUN_ID", "Gameplay: unverified", "Edition: TrueKeYs Swingers Edition RC12; release readiness and runner safety", "INI: R53 header; exact Baseline 14 mapping body") | Set-Content unified-package/BUILD-PROVENANCE.txt
+          Copy-Item docs/RC13-USER-GUIDE.md unified-package/USER-GUIDE.md
+          @("Commit: $env:GITHUB_SHA", "Run: $env:GITHUB_RUN_ID", "Gameplay: unverified", "Edition: TrueKeYs Swingers Edition RC13; contextual Bindings editor", "INI: R54 header; exact Baseline 15 mapping body") | Set-Content unified-package/BUILD-PROVENANCE.txt
       - name: Verify shared package and frozen helper
         shell: pwsh
         run: |
@@ -202,7 +206,7 @@ jobs:
           if ($LASTEXITCODE -ne 0 -or (Test-Path fixture-lmb/mods/trukey_lmb_r37.dll) -or (Get-FileHash fixture-lmb/lmb.toml).Hash -ne $before) { throw 'Frozen helper uninstall failed' }
       - uses: actions/upload-artifact@v4
         with:
-          name: TrueKeYs-Swingers-Edition-RC12-Windows-x64
+          name: TrueKeYs-Swingers-Edition-RC13-Windows-x64
           path: unified-package/
           if-no-files-found: error
           retention-days: 30
