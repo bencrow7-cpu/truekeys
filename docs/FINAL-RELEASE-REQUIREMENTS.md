@@ -39,3 +39,7 @@ One optimized Windows candidate only after substantive implementation, preflight
 - [Released source](https://github.com/bencrow7-cpu/truekeys/tree/e87fa484054c50651e910f75de3585098d862758), [Actions](https://github.com/bencrow7-cpu/truekeys/actions/runs/52041103577), [development standard](../AGENTS.md).
 
 No percentage is assigned to whole-game control coverage or future development: the remaining scope is not a fixed count of known game functions.
+
+## Upstream handoff
+
+[FiveNine/truekeys #333](https://github.com/FiveNine/truekeys/issues/333) received the mapping-neutral native evidence, verified downstream upstream-fix results, and standing TV limitation. The [sanitized exact action hash table and handoff record](UPSTREAM-NATIVE-FINDINGS.md) excludes personal mapping preferences and private logs. Monitor substantive upstream responses before reopening any evidence-blocked item.
