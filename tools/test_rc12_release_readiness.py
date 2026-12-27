@@ -30,9 +30,9 @@ class RC12(unittest.TestCase):
         self.assertNotIn("self.cmd", flow)
     def test_guide_and_identity(self):
         guide = (ROOT / "docs/WINDOWS-USER-GUIDE.md").read_text()
-        self.assertIn("RC12 / R53", guide)
-        self.assertIn("queued after final release", guide)
-        self.assertIn("partial completion", guide)
+        self.assertIn("Baseline 17", guide)
+        self.assertIn("VODKA as the active target", guide)
+        self.assertIn("LMB (Larp More Better) runner compatibility is currently broken", guide)
         workflow = (ROOT / ".github/workflows/swingers-rc12.yml").read_text()
         self.assertIn("TRUKEY_CANDIDATE: r54", workflow)
         self.assertIn("truekeys-swingers-rc13.ini", workflow)
