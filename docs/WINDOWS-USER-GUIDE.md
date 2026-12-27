@@ -1,6 +1,9 @@
 # TrueKeYs Swingers Edition — Windows user guide
 
-Official 1.1 is owner-approved Baseline 17, Windows x64, with VODKA as the active target. LMB and Both runners are legacy paths, not a third runner or newly gameplay-tested. No game files are included.
+Official 1.1 is owner-approved Baseline 17, Windows x64, with VODKA as the active target. No game files are included.
+
+> [!WARNING]
+> **LMB (Larp More Better) runner compatibility is currently broken following recent project changes.** A compatibility fix and in-game verification are required before LMB can be supported again. Use VODKA for the current release. The legacy LMB/Both installer paths remain for compatibility and restoration purposes; their presence does not mean LMB gameplay works.
 
 **[Download the verified Windows x64 release](https://github.com/bencrow7-cpu/truekeys/releases/download/swingers-edition-v1.1.0/TrueKeYs-Swingers-Edition-1.1-Windows-x64.zip)**. See [1.1 quick guide](V1.1-USER-GUIDE.md). The earlier [1.0 release](https://github.com/bencrow7-cpu/truekeys/releases/tag/swingers-edition-v1.0.0) remains unchanged.
 
@@ -11,9 +14,9 @@ The original frozen R53 source documents the supported `game.exe` SHA-256: `e950
 ## Install or update
 
 1. Download, extract the entire ZIP to one folder, and leave all files together. Close the runners and game. Independently back up custom bindings, profiles and any needed installation restore points; installation replaces the active INI with the exact supplied 1.1 defaults.
-2. Open truekeys.exe. Choose VODKA, Larpmorebetter, or Both runners. Select the actual game directory and, for LMB/Both, the runner directory containing lmb.toml or the legacy launcher, not the game directory. The optional VODKA executable path enables read-only adjacent bindings/mod-folder inspection. Alternate-launcher active binding detection is retained.
+2. Open truekeys.exe and choose VODKA for current installations. Select the actual game directory. The optional VODKA executable path enables read-only adjacent bindings/mod-folder inspection. Alternate-launcher active binding detection is retained. Do not select LMB or Both for new gameplay installations until the LMB compatibility fix is verified; existing legacy installations can still be inspected for restoration.
 3. Check disk recognition and use Check (read-only) to inspect before installing. Resolve any reported ownership conflict; do not force two input mappers to operate simultaneously. The installer does not require a game launch to recognize its current package. In VODKA, changing the game folder or optional executable requires a check of that target before Install/Update or Uninstall becomes available. A failed preflight displays Stopped and disables install until a successful recheck; uninstall remains available for an inspected installed target when needed to remove the runtime.
-4. Once paths and status are correct, close the runner and game, confirm they are closed when prompted, and choose Install/Update. Open Bindings and Settings to verify the selected shared game directory. Switching runner modes does not require reinstalling the shared runtime.
+4. Once paths and status are correct, close the runner and game, confirm they are closed when prompted, and choose Install/Update. Open Bindings and Settings to verify the selected game directory.
 5. Start the game through your normal runner. Existing approved gameplay controls, F4 VISE and Backspace navigation/recovery remain unchanged.
 
 ## Bindings and settings

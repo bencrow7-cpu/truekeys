@@ -2,7 +2,10 @@
 
 ![Approved neon logo](installer/res/logo/swinger-edition.png)
 
-Native keyboard/mouse control mapping for the supported game build. **Active development: VODKA.** LMB and shared/Both runner paths remain legacy; new runner support is deferred.
+Native keyboard/mouse control mapping for the supported game build. **Active development: VODKA.** New runner support is deferred.
+
+> [!WARNING]
+> **LMB (Larp More Better) runner compatibility is currently broken following recent project changes.** A compatibility fix and in-game verification are required before LMB can be supported again. Use VODKA for the current release. The legacy LMB/Both installer paths remain for compatibility and restoration purposes; their presence does not mean LMB gameplay works.
 
 ## Download — official 1.1 (Baseline 17)
 
