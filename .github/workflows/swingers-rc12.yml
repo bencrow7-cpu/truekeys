@@ -1,7 +1,8 @@
 name: TrueKeYs Swingers Edition RC13 Windows (optimized)
 on:
   push:
-    branches: ['trukey-build-optimized']
+    # Retired from trukey-build-optimized; preserved for historical checks.
+    branches: ['trukey-rc13-archive']
   workflow_dispatch:
 permissions:
   contents: read
@@ -210,3 +211,4 @@ jobs:
           path: unified-package/
           if-no-files-found: error
           retention-days: 30
+
