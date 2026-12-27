@@ -174,6 +174,7 @@ pub struct BindingsTab {
     changes_vs_default: bool,
     /// The file changed outside the app while there were unsaved changes here.
     outside_change: bool,
+    saving: bool,
 }
 
 impl BindingsTab {
@@ -203,6 +204,7 @@ impl BindingsTab {
             show_numpad: false,
             changes_vs_default: false,
             outside_change: false,
+            saving: false,
         };
         // Debug builds, for snapshots: TRUEKEYS_SNAPSHOT_STATE=<state id>, TRUEKEYS_SNAPSHOT_KEY=<key>.
         #[cfg(debug_assertions)]
@@ -258,13 +260,22 @@ impl BindingsTab {
         let reload = folder != self.loaded_folder || shared.ini_generation != self.loaded_generation || self.ed.is_none();
         if reload {
             let saved_ours = folder == self.loaded_folder && self.ed.is_some();
+            let written = shared.last_outcome.as_ref().and_then(|out| out.written.as_ref())
+                .filter(|(p, _)| *p == path).map(|(_, live)| live);
+            let current = if saved_ours && shared.busy() {
+                let Some(live) = written else { return };
+                Some(live.clone())
+            } else { crate::app::files::read_text(&path) };
+            let saving = self.saving;
+            self.saving = saving && shared.busy() && shared.last_outcome.as_ref().is_some_and(|out| out.staged.is_some());
             self.loaded_folder = folder;
             self.loaded_generation = shared.ini_generation;
-            match crate::app::files::read_text(&path) {
+            match current {
                 Some(text) => {
                     // After our own save: keep the history, take the file as the new base.
                     if let (true, Some(ed)) = (saved_ours, self.ed.as_mut()) {
-                        if !ed.dirty() || ed.text == text {
+                        if (!saving && !ed.dirty()) || ed.text == text {
+                            self.outside_change = false;
                             ed.base = text.clone();
                             if ed.text != text {
                                 ed.text = text;
@@ -274,10 +285,12 @@ impl BindingsTab {
                             self.load_error = None;
                             return;
                         }
+                        if text != *written.unwrap_or(&ed.base) { self.outside_change = true; }
                         ed.base = text;
                         ed.stamp = stamp;
                         return;
                     }
+                    self.outside_change = false;
                     self.ed = Some(Editor::new(text, stamp));
                     self.load_error = None;
                     // Debug builds, for snapshots: TRUEKEYS_SNAPSHOT_SWAP=<a>,<b> swaps two keys on foot.
@@ -289,6 +302,7 @@ impl BindingsTab {
                     }
                 }
                 None => {
+                    if saved_ours && (saving || self.dirty()) { return; }
                     self.ed = None;
                     self.load_error = Some(if path.parent().is_some_and(|p| p.is_dir()) {
                         "There's no truekeys.ini in the game folder yet. Install TrueKeYs Swingers Edition (Install tab), or start the game once: the runtime writes the default file.".into()
@@ -299,6 +313,7 @@ impl BindingsTab {
             }
             return;
         }
+        if shared.busy() { return; }
         // Changed outside the app (an editor, the game writing its default, another tool)?
         if let Some(ed) = self.ed.as_mut() {
             if stamp.is_some() && stamp != ed.stamp {
@@ -338,6 +353,16 @@ impl BindingsTab {
                 shared.apply(ed.text.clone(), &name, Some(id));
             }
             _ => shared.apply(ed.text.clone(), "Bindings", None),
+        }
+        self.saving = shared.busy();
+    }
+
+    pub(super) fn saved_for_close(&self, shared: &Shared) -> bool {
+        let (Some(ed), Some(out)) = (&self.ed, &shared.last_outcome) else { return false };
+        if self.outside_change || !out.describe().1 { return false; }
+        match &out.staged {
+            Some(text) => *text == ed.text && shared.pending().as_ref() == Some(text),
+            None => !ed.dirty(),
         }
     }
 

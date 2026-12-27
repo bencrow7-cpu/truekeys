@@ -93,6 +93,37 @@ mod runner_ownership;
 #[cfg(not(test))]
 static LOOK_HOOKED: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
 
+/// A key only sends 0 or +1. A menu action that read the negative half of a
+/// stick (up or left) must accept the positive half when rebound to a key.
+/// Keep combinations and full axes intact. Explicit signed bindings use
+/// their own conversion and the real pad keeps the original entry.
+fn key_entry_flags([source, other, flags]: [u32; 3], count: usize) -> u32 {
+    if count == 1 && other == 0xF000 && (0x3010..=0x3013).contains(&source) && flags & 0xFF == 1 {
+        flags & 0xFFFF_FF00
+    } else {
+        flags
+    }
+}
+
+#[test]
+fn native_menu_keys_accept_up_and_left_without_changing_combos_or_full_axes() {
+    // GAME_MENU_STICK_UP, SHOP_MENU_STICK_LEFT, and the stick mapping
+    // of FRONTEND_NAV_UP from a dump of the game's original bindings.
+    for (source, flags) in [(0x3011, 0x9dc01), (0x3010, 0x83601), (0x3011, 0x87201)] {
+        assert_eq!(key_entry_flags([source, 0xF000, flags], 1), flags - 1);
+    }
+    for (entry, count) in [
+        ([0x3010, 0xF000, 1], 2), // GAME_MENU_TAB_LEFT_ALT
+        ([0x3011, 0x3008, 1], 1),
+        ([0x3011, 0xF000, 0xbdc00], 1), // down
+        ([0x3012, 0xF000, 0x88802], 1), // full right-stick axis
+        ([0x3014, 0xF000, 1], 1),
+        ([0x26, 0xF000, 1], 1),
+    ] {
+        assert_eq!(key_entry_flags(entry, count), entry[2]);
+    }
+}
+
 /// The navigation key a numpad key doubles as with NumLock off (Num6 = Right, Num0 = Insert, ...).
 /// Some hosts put an arrow / navigation press in the game's keyboard table as this numpad key too.
 pub(crate) fn numpad_twin(numpad: u16) -> Option<u16> {
@@ -1617,9 +1648,9 @@ mod game {
                             ((list + 4) as *mut u32).write_unaligned(count as u32);
                             ((list + 8) as *mut usize).write_unaligned(list + 0x10);
                             for i in 0..count {
-                                let third = ((entries + 12 * i + 8) as *const u32).read_unaligned();
+                                let e = ((entries + 12 * i) as *const [u32; 3]).read_unaligned();
                                 let kc = if i > 0 { second.unwrap_or(key) } else { key };
-                                ((list + 0x10 + 12 * i) as *mut [u32; 3]).write_unaligned([u32::from(kc), 0xF000, third]);
+                                ((list + 0x10 + 12 * i) as *mut [u32; 3]).write_unaligned([u32::from(kc), 0xF000, super::key_entry_flags(e, count)]);
                             }
                             adopt(&mut k.own_lists, k.lists_pad, list, cur, entries, count);
                             ((m + 0x10) as *mut usize).write_unaligned(list);
@@ -2478,7 +2509,15 @@ mod game {
         }
         // Menus (not the map): the pointer moves the focus (menu.rs). A left click only goes through
         // over something the pointer can focus (as the pointer last found it).
-        let menu_here = k.menu_ok && k.cfg.mouse.menu_hover && state == "menu" && !on_map && focus.is_some() && !pad_mode;
+        let r59 = r58 && k.cfg.has_section("r59_activity_entry");
+        let r59_menu_owner = if r59 && state == "menu" && world && focus.is_some() && !pad_mode
+            && !overlay && !on_map && !k.phone_on && !minigame && !pool_ball && !pool_cue && !pool_shot
+            && !k.fishing_active && !cable_watch && !k.pressure_held && !k.rings.up && k.split.levels.is_none()
+            && !k.cfg.pressure_key.is_some_and(|key| held.contains(&key))
+            && !held.iter().any(|&c| k.cfg.keybind.iter().any(|(n, kc)| *kc == c && n == "OPEN_WHEEL_MENU")) {
+            crate::devtools::script_activity_owner(base)
+        } else { None };
+        let menu_here = r59_menu_owner.is_none() && k.menu_ok && k.cfg.mouse.menu_hover && state == "menu" && !on_map && focus.is_some() && !pad_mode;
         crate::menu::set_button(menu_here && k.menu_on && held.contains(&0x01));
         // Settings `<` / `>`, slider bars and the scrollbar take the left button instead of accept.
         let on_control = menu_here && k.menu_on && crate::menu::on_control();
@@ -2661,12 +2700,12 @@ mod game {
         }
         // RC5: the active native mapper, not the misleading on-foot classifier,
         // owns these six keys. Physical pad input is never synthesized.
-        let r58_owner = if r58 && watch_interactions && !overlay && !phone_here
+        let r58_owner = if r58 && (watch_interactions || r59_menu_owner.is_some()) && !overlay && !phone_here
             && !minigame && !pool_ball && !pool_cue && !pool_shot && !k.fishing_active
             && !cable_watch && !k.pressure_held && !k.rings.up && k.split.levels.is_none()
             && !k.cfg.pressure_key.is_some_and(|key| held.contains(&key))
             && !held.iter().any(|&c| k.cfg.keybind.iter().any(|(n, kc)| *kc == c && n == "OPEN_WHEEL_MENU")) {
-            crate::devtools::script_activity_owner(base)
+            r59_menu_owner.or_else(|| crate::devtools::script_activity_owner(base))
         } else { None };
         let r58_activity = r58_owner.is_some();
         if k.r58_activity_gate.step(r58_owner, &mut held,
@@ -3149,6 +3188,11 @@ mod game {
             diagnostic_only! { k.log.line(&alloc::format!("RC4 ACTIVITY EVIDENCE: eligible={r31_eligible} empty={hand_empty} aim={aim} DANCE={} CONTEXT_RT={} SCRIPT_PAD_LEFT={} MELEE_HOLD={} MELEE_LIGHT={} fallback={r57_activity}",
                 dance, rt, left, melee_hold, melee_light)); }
         }
+        if r59 && watch_interactions && held.iter().any(|&c| k.cfg.binds_in("r31_activity_native", c)
+            && !k.down.get(&c).copied().unwrap_or(false)) {
+            diagnostic_only! { k.log.line(&alloc::format!("RC6 ENTRY: state={state}; eligible={r31_eligible}; empty={hand_empty}; aim={aim}; menu_owner={r59_menu_owner:?}; prompt={:?}",
+                held.iter().find_map(|&c| runtime::INTERACTIONS.activity_hint(c, now)))); }
+        }
         let r31_start = if r31_eligible {
             held.iter().copied().find(|&c| k.cfg.binds_in("r31_activity_native", c)
                 && !k.down.get(&c).copied().unwrap_or(false)
@@ -3156,6 +3200,12 @@ mod game {
         } else { None };
         let r31_before = k.r31_activity_press;
         k.r31_activity_press.step(&held, r31_start, r31_eligible);
+        if r59 && r31_before != k.r31_activity_press
+            && matches!(k.r31_activity_press, crate::interaction::ActivityPress::Native(_)) {
+            k.r12_attack_pulse = None;
+            k.r15_buffer = Default::default();
+            k.key_taps.clear();
+        }
         if r31_before != k.r31_activity_press {
             diagnostic_only! { k.log.line(&alloc::format!("R31 ACTIVITY: {:?} -> {:?}; prompt={:?}", r31_before, k.r31_activity_press,
                 r31_start.and_then(|key| runtime::INTERACTIONS.activity_hint(key, now)))); }
@@ -3259,6 +3309,9 @@ mod game {
         let (with_held, held_layers) = k.cfg.with_combat_held_layers(chain, &layers, &layer_keys, combat);
         chain = with_held;
         layers.extend(held_layers);
+        if r59 && r31_eligible && matches!(k.r31_activity_press, crate::interaction::ActivityPress::Native(_)) {
+            chain = k.cfg.with_layer(chain, "r31_activity_native");
+        }
         if r58_activity { chain = k.cfg.with_layer(chain, "r58_script_activity"); }
         // The radio menu's episode list has a section of its own (radiomenu.rs).
         let radio = layers.iter().any(|n| n == "radio");

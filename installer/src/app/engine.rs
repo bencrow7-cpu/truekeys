@@ -32,6 +32,7 @@ pub struct Outcome {
     pub label: String,
     /// False when the file already said this.
     pub changed: bool,
+    pub written: Option<(PathBuf, String)>,
     /// The full new text, when its [native] part waits for the game to close.
     pub staged: Option<String>,
     /// [native] key = action pairs added / removed by the waiting part.
@@ -93,6 +94,7 @@ pub fn apply(req: &Request) -> Outcome {
     (out.native_added, out.native_removed) = plan.diff.clone();
     out.changed = current.as_deref() != Some(plan.write.as_str());
     if !out.changed {
+        out.written = current.map(|text| (ini, text));
         return out;
     }
     if current.is_some() {
@@ -124,6 +126,7 @@ pub fn apply(req: &Request) -> Outcome {
         }
         out.verdict = Some(verdict);
     }
+    if !out.rolled_back { out.written = Some((ini, plan.write)); }
     out
 }
 
