@@ -50,6 +50,7 @@ mod hooks;
 #[cfg(not(test))]
 mod menu;
 mod meter;
+mod script_activity;
 #[cfg_attr(test, allow(dead_code))]
 mod meditation;
 mod meter_font;
@@ -478,6 +479,7 @@ mod game {
         r26_guard_since: Option<u64>,
         r31_activity_press: crate::interaction::ActivityPress,
         r32_activity_owned: bool,
+        r58_activity_gate: crate::script_activity::PressGate,
         r55_activity_presses: [crate::interaction::ActivityPress; crate::interaction::ACTIVITY_PROMPTS.len()],
         r56_activity_presses: [crate::interaction::ActivityPress; crate::interaction::R56_RT_PROMPTS.len()],
         r32_throw_seen: bool,
@@ -2373,6 +2375,7 @@ mod game {
         let r55 = r32 && k.cfg.has_section("r55_firearm_context");
         let r56 = r55 && k.cfg.has_section("r56_firearm_strike_aim");
         let r57 = r56 && k.cfg.has_section("r57_firearm_strike_aim");
+        let r58 = r57 && k.cfg.has_section("r58_script_activity");
         let r27 = r25 && ["r26_throw_recovery", "r27_weapon_attack", "r27_weapon_lock"].iter().all(|n| k.cfg.has_section(n))
             && (r31 || ["r27_weapon_dodge", "r27_weapon_guard"].iter().all(|n| k.cfg.has_section(n)))
             && (r28 || k.cfg.has_section("r27_drop"));
@@ -2655,6 +2658,32 @@ mod game {
                 k.log.line("FISHING phase: left fishing, automatic 30 deg/detent");
                 k.fishing_fast = false;
             }
+        }
+        // RC5: the active native mapper, not the misleading on-foot classifier,
+        // owns these six keys. Physical pad input is never synthesized.
+        let r58_owner = if r58 && watch_interactions && !overlay && !phone_here
+            && !minigame && !pool_ball && !pool_cue && !pool_shot && !k.fishing_active
+            && !cable_watch && !k.pressure_held && !k.rings.up && k.split.levels.is_none()
+            && !k.cfg.pressure_key.is_some_and(|key| held.contains(&key))
+            && !held.iter().any(|&c| k.cfg.keybind.iter().any(|(n, kc)| *kc == c && n == "OPEN_WHEEL_MENU")) {
+            crate::devtools::script_activity_owner(base)
+        } else { None };
+        let r58_activity = r58_owner.is_some();
+        if k.r58_activity_gate.step(r58_owner, &mut held,
+            |c| k.cfg.binds_in("r58_script_activity", c),
+            |c| k.down.get(&c).copied().unwrap_or(false)) {
+            k.key_taps.clear();
+            k.taps.clear();
+            k.pad_taps.clear();
+            k.tap_hold.clear();
+            k.r12_attack_pulse = None;
+            k.r15_buffer = Default::default();
+            k.r25_throw = Default::default();
+            k.r26_session = Default::default();
+            k.r12_v_latched = false;
+            k.r21_grapple_press = Default::default();
+            k.interaction_presses = Default::default();
+            diagnostic_only! { k.log.line(&alloc::format!("RC5 SCRIPT OWNER: {r58_owner:?}")); }
         }
         let aim = k.cfg.aim_key.is_some_and(|a| held.contains(&a)) && !phone_here;
         // A car shop uses the same navigation as on foot, including the stick axes on WASD.
@@ -2941,7 +2970,7 @@ mod game {
             if r15 && aim { layers.push(String::from("firearm_aim")); }
             // RC3: native AIM stays in place. Add only the named contextual LT
             // while a configured firearm strike is held; never add NPC lock-on.
-            if r56 && aim && !layers.iter().any(|n| n == "radio")
+            if r56 && !r58 && aim && !layers.iter().any(|n| n == "radio")
                 && held.iter().any(|&key| k.cfg.binds_in("firearm_strike", key)) {
                 layers.push(String::from(if r57 { "r57_firearm_strike_aim" } else { "r56_firearm_strike_aim" }));
             }
@@ -3081,7 +3110,7 @@ mod game {
         }
         // R31: a positively observed native RT activity owns only a fresh
         // non-weapon, unaimed press. Never change weapon or UI bindings.
-        let r32_activity_eligible = r32 && watch_interactions && !confirmed_firearm && !confirmed_throwable
+        let r32_activity_eligible = !r58_activity && r32 && watch_interactions && !confirmed_firearm && !confirmed_throwable
             && close_range == crate::weapons::CloseRange::Other
             && !phone_here && !wheel_key && !grapple_active && !carry_hint && !carried_item
             && !minigame && !pool_ball && !pool_cue && !pool_shot && !k.fishing_active
@@ -3094,7 +3123,7 @@ mod game {
         if r32_activity_before != r32_activity {
             diagnostic_only! { k.log.line(&alloc::format!("R32 ACTIVITY: native paired triggers={r32_activity}")); }
         }
-        let r31_eligible = r31 && watch_interactions && !confirmed_firearm && !confirmed_throwable
+        let r31_eligible = !r58_activity && r31 && watch_interactions && !confirmed_firearm && !confirmed_throwable
             && close_range == crate::weapons::CloseRange::Other && (!aim || r32_activity)
             && !phone_here && !wheel_key && !grapple_active && !carry_hint && !carried_item
             && !minigame && !pool_ball && !pool_cue && !pool_shot
@@ -3109,7 +3138,7 @@ mod game {
             (r57_read(0x098, 0x07b8beaf), r57_read(0x2d5, 0x2f342465),
              r57_read(0x2c9, 0x1af81d9e), r57_read(0x134, 0xc70bfbb8), r57_read(0x136, 0x215bd5f2))
         } else { (false, false, false, false, false) };
-        let r57_activity = crate::interaction::rc4_activity_reads(r57 && r31_eligible && hand_empty && !aim && !overlay
+        let r57_activity = crate::interaction::rc4_activity_reads(r57 && !r58 && r31_eligible && hand_empty && !aim && !overlay
             && !k.pressure_held && !recent_grapple, rt, dance, melee_hold, melee_light);
         let r57_direction = r57_activity && left;
         if r57_direction && k.cfg.has_section("r57_activity_direction") {
@@ -3131,7 +3160,7 @@ mod game {
             diagnostic_only! { k.log.line(&alloc::format!("R31 ACTIVITY: {:?} -> {:?}; prompt={:?}", r31_before, k.r31_activity_press,
                 r31_start.and_then(|key| runtime::INTERACTIONS.activity_hint(key, now)))); }
         }
-        let r31_owned = r32_activity || (r31 && k.r31_activity_press != crate::interaction::ActivityPress::Idle);
+        let r31_owned = r58_activity || r32_activity || (r31 && k.r31_activity_press != crate::interaction::ActivityPress::Idle);
         match k.r31_activity_press {
             crate::interaction::ActivityPress::Native(_) if r31_eligible => layers.push(String::from("r31_activity_native")),
             crate::interaction::ActivityPress::Cancelled(_) if state == "foot" && !phone_here && !wheel_key
@@ -3207,6 +3236,7 @@ mod game {
                 layers.push(String::from(n));
             }
         }
+        if r58_activity { layers.push(String::from("r58_script_activity")); }
         for n in &layers {
             chain = k.cfg.with_layer(chain, n);
         }
@@ -3229,6 +3259,7 @@ mod game {
         let (with_held, held_layers) = k.cfg.with_combat_held_layers(chain, &layers, &layer_keys, combat);
         chain = with_held;
         layers.extend(held_layers);
+        if r58_activity { chain = k.cfg.with_layer(chain, "r58_script_activity"); }
         // The radio menu's episode list has a section of its own (radiomenu.rs).
         let radio = layers.iter().any(|n| n == "radio");
         if radio {
@@ -3253,7 +3284,7 @@ mod game {
         // A scoped toggle belongs only to a live on-foot firearm aim session.
         // Releasing aim, changing hand (including a failed read), opening UI,
         // losing focus, or leaving combat must release the alias immediately.
-        let scoped_aim = state == "foot" && aim && focus.is_some() && !pad_mode
+        let scoped_aim = !r58_activity && state == "foot" && aim && focus.is_some() && !pad_mode
             && !phone_here && !radio && combat_context && !wheel_key
             && now.saturating_sub(k.wheel_key_ms) >= 300;
         let fine_aim_context = scoped_aim && confirmed_firearm;
@@ -3465,7 +3496,7 @@ mod game {
                 continue;
             }
             let pressed = !k.down.get(&code).copied().unwrap_or(false);
-            if pressed && watch_interactions {
+            if pressed && watch_interactions && !r58_activity {
                 if let Some(label) = k.interaction_presses.press(&k.cfg, &chain, &runtime::INTERACTIONS, code, now) {
                     if r11 { diagnostic_only! { k.log.line(&alloc::format!("R11 CONTEXT: {} prompt={label}", config::key_name(code))); } }
                     if k.interaction_presses.awaiting_release_for(code) {
@@ -3579,7 +3610,7 @@ mod game {
         }
         // The native key has been down from the start, so the game times Drop
         // itself. Only a quick release may add the configured kick alias.
-        let drop_chain = (watch_interactions && !phone_here && !wheel_key && !minigame)
+        let drop_chain = (!r58_activity && watch_interactions && !phone_here && !wheel_key && !minigame)
             .then_some(chain.as_slice());
         if let Some(alias) = k.interaction_presses.finish_frame(&k.cfg, drop_chain,
             &runtime::INTERACTIONS, &held, now) {
@@ -4730,7 +4761,7 @@ mod game {
                 }
             }
             if k.cfg.has_section("r57_diagnostic_capture") && !k.cfg.write_watch {
-                let header = alloc::format!("TrueKeYs 1.1 RC4 continuous state={state}{layer}");
+                let header = alloc::format!("TrueKeYs 1.1 {} continuous state={state}{layer}", if r58 { "RC5" } else { "RC4" });
                 let slots = &k.slots;
                 let mut extra = |out: &mut Vec<String>| crate::weapons::dump(base, slots, out);
                 for l in k.dev.continuous(base, pad_mode, &header, hashes, &name_of, &mut extra) {
@@ -5004,6 +5035,7 @@ mod game {
                 r26_guard_since: None,
                 r31_activity_press: Default::default(),
                 r32_activity_owned: false,
+                r58_activity_gate: Default::default(),
                 r55_activity_presses: Default::default(),
                 r56_activity_presses: Default::default(),
                 r32_throw_seen: false,

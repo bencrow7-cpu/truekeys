@@ -336,6 +336,34 @@ fn controls(base: usize) -> Option<(usize, usize)> {
     (count > 0 && count < 100_000 && ptr(at)).then_some((count, at))
 }
 
+/// RC5 fast, read-only mapper check. No full atlas scan or game writes on the input path.
+pub(crate) fn script_activity_owner(base: usize) -> Option<usize> {
+    let (count, at) = controls(base)?;
+    crate::script_activity::owner(|index, hash| {
+        if index >= count { return None; }
+        let c = at + index * CONTROL_SIZE;
+        if r32(c + 0x128) != hash { return None; }
+        let header = copy(c + 4, 12)?;
+        let n = u32::from_le_bytes(header[0..4].try_into().ok()?) as usize;
+        let list = u64::from_le_bytes(header[4..12].try_into().ok()?) as usize;
+        if n == 0 { return Some(0); }
+        if n > 16 || !ptr(list) { return None; }
+        let entries = copy(list, n * 8)?;
+        let mut active = 0;
+        for raw in entries.chunks_exact(8) {
+            let m = u64::from_le_bytes(raw.try_into().ok()?) as usize;
+            if !ptr(m) { return None; }
+            let row = copy(m, 0x48)?;
+            if usize::from(u16::from_le_bytes(row[0x18..0x1a].try_into().ok()?)) != index { return None; }
+            if row[0x41] != 1 { continue; }
+            let owner = u64::from_le_bytes(row[8..16].try_into().ok()?) as usize;
+            if !ptr(owner) || (active != 0 && active != owner) { return None; }
+            active = owner;
+        }
+        Some(active)
+    }).filter(|&owner| r64(owner).checked_sub(base) == Some(0x065b4f50) && r32(owner + 0x10) == 6)
+}
+
 /// Every mapping: the controls' own lists and every source record's two lists.
 fn mappings(base: usize) -> Vec<usize> {
     let mut out = Vec::new();
