@@ -107,7 +107,8 @@ pub fn find(name: &str) -> Option<&'static ActionInfo> {
 
 /// The readable label of an action word (`ATTACK`, `ID_2A6`), when the catalogue knows it.
 pub fn label_of(name: &str) -> Option<&'static str> {
-    find(name).map(|a| a.label.as_str())
+    super::binding_context::researched_label(name).map(|r| r.label)
+        .or_else(|| find(name).map(|a| a.label.as_str()))
 }
 
 /// Actions matching `query` (label, name or purpose; every word must match), the ones that work
@@ -117,7 +118,7 @@ pub fn search(query: &str, contexts: &[&str]) -> Vec<&'static ActionInfo> {
     let mut hits: Vec<(u8, &ActionInfo)> = all()
         .iter()
         .filter(|a| {
-            let hay = format!("{} {} {} {} {}", a.label, a.name, a.purpose, a.context,
+            let hay = format!("{} {} {} {} {}", label_of(&a.name).unwrap_or(&a.label), a.name, a.purpose, a.context,
                 super::binding_context::action_note(&a.name).unwrap_or("")).to_ascii_lowercase();
             words.iter().all(|w| hay.contains(w.as_str()))
         })

@@ -1,68 +1,41 @@
 # Swingers Edition — current objectives and development roadmap
 
-**Stable release:** [v1.0.0 — Baseline 15 (R53)](https://github.com/bencrow7-cpu/truekeys/releases/tag/swingers-edition-v1.0.0).  
-**Current development:** RC13 (R54), post-release Bindings Editor and Contextual Labeling Overhaul. Not yet compiled, accepted or published as a Windows package.
+**Stable:** [1.1 / Baseline 17](https://github.com/bencrow7-cpu/truekeys/releases/tag/swingers-edition-v1.1.0). **Active runner:** VODKA. **Next development milestone (proposed):** 1.2 RC1, function-first Bindings and safe selective remapping. No candidate or build authorized by this roadmap alone.
 
-## Original release objectives
+## Completed or accepted
 
-12 of 13 original milestones accepted (92% by milestone count, not an effort or total game-coverage estimate). One remains explicitly deferred.
-
-| Objective | Status |
+| Area | Status |
 |---|---|
-| Native keyboard/mouse gameplay and approved mappings | Accepted for baseline scope |
-| Unified VODKA/LMB/Both installation and shared settings | Accepted |
-| Recognition before game launch | Accepted |
-| F4 VISE and Backspace gameplay input recovery | Accepted |
-| Production diagnostic suppression | Accepted |
-| Approved Swingers Edition branding | Accepted |
-| Obsolete backup cleanup + safe restoration | Accepted |
-| Verified optimized Windows x64 build pipeline | Complete |
-| Initial public test releases | Complete |
-| Modular runner adapters for current supported runners | Accepted |
-| Context-rich editor descriptions and search | Accepted |
-| V door kick with melee weapons | Deferred; R49 did not pass |
-| Final release validation/publication | Complete |
+| Original release goals | 1.0 / Baseline 15 published; original 12 of 13 milestone count is historical, not a total completion metric for 1.1. |
+| Native gameplay, contextual household controls | Baseline 16 mappings retained; standing TV entry exception below. |
+| F4 VISE, Backspace recovery, installer recognition, profiles, safe restore | Prior owner acceptance retained; no recurring manual retest absent a relevant change. |
+| Bindings context labels, search, dependency previews, whole-key bundle moves | Implemented and inherited from RC13 onward; context, search and remapping owner-tested in 1.1 RC1. |
+| VODKA active binding lookup, native menu directional conversion, editor save and external-edit safety | Seven RC6 focused checks passed; upstream #299, #319, #322, #325 relevant improvements incorporated. |
+| Non-logging production release and optimized CI | Baseline 17 published with all CI gates passed. 7 pass / 2 fail / 4 skip on RC6; final production binary not separately gameplay-tested. |
 
-See [changelog](CHANGELOG.md), [R53 acceptance record](BASELINE-15.md) and [original release download](https://github.com/bencrow7-cpu/truekeys/releases/tag/swingers-edition-v1.0.0). All earlier baseline records, releases and the [full historical requirements and evidence](https://github.com/bencrow7-cpu/truekeys/blob/b42f7ef8089d47085adff2d06724d2e0ee63f8fc/docs/FINAL-RELEASE-REQUIREMENTS.md) are retained.
+## Remaining objectives and disposition
 
-## Current candidate — RC13 / R54 (manual acceptance pending)
+| Priority | Objective | Evidence and success criteria |
+|---|---|---|
+| 1 | Function-first Bindings browser | Existing key-first screen and family previews are not a complete function catalogue. Group by gameplay context; expose actual configured key, activation/tap/hold and native dependencies, evidence level, blocked routes and clear labels. Preserve expert/raw view. |
+| 1 | Safe selective remapping | Existing `bundle_move::plan` moves entire physical-key bundles only and rejects runtime-owned shared routes. Build a dependency model of native inputs, aliases, groups, inheritance, overrides and runtime ownership; preview exactly what would change and keep unrelated functions unchanged. Support only proven separable functions; refuse ambiguous routes, occupied/reserved destinations and unsafe changes. One atomic undo/redo, cancel, reversible save/reload, custom INI round trip. Preserve default mapping bytes unless expressly approved. |
+| 1 | Consolidated action catalogue and conflict explanation | Use recorded evidence, 38 external name matches, two hash-derived candidates and six contextual identifications; distinguish observed gameplay, reported names, hypotheses and unknown raw IDs. Show legitimate mutually exclusive contexts separately from actual conflicts. Never invent labels or promote unknown behavior from key co-location alone. |
+| 2 | Upstream editor compatibility | Assess #306 and #318 shortcut aliases and #329 pending-edit isolation proposal against our current safeguards only as part of editor milestone. Integrate only exact, relevant source changes with stock/custom fixtures and tests. #314 invariant already retained; no gratuitous merges. |
+| Evidence blocked | Standing TV initial LMB entry | Failed RC3 through RC6 despite existing six-action ownership gate; RC5 other TV functions passed. No verified uniquely attributable entry action. Controller entry workaround where available. Reopen only with same-state, timestamp-aligned physical-controller versus KBM capture showing specific native action/read site and prompt; no speculative fallback, no controller emulation, no repeat of RC6 experiment. |
+| Closed / excluded | Aimed firearm strikes; melee-equipped V door kick | Aimed strikes failed even with controller; native availability unproven. Door-kick preference failed R49. Owner removed both from objectives. Retain current accepted behavior. |
+| Deferred | Additional runners, LMB development, unsupported functions | Legacy paths remain; no new runner work, no unverified grapple-turn or other native behavior promoted. |
 
-The overhaul should let users remap a recognizable **gameplay function** rather than manually locating every required native action or alias.
+## Proposed consolidated next build
 
-| Objective | Status |
-|---|---|
-| Review stock contextual layers and unnamed action table | Initial research complete: all 41 conditional layers and 73 unnamed entries reviewed |
-| Context search and readable labels | Implemented; automated Windows tests passed, manual acceptance pending |
-| Research evidence indicators and raw ID reference | Implemented; 38 externally matched action names + 2 hash-derived candidates, 6 contextual IDs identified from project/external evidence; no guessed bindings |
-| Function dependency preview | Implemented; current configured routes and shared dependencies |
-| Redesigned function-first screen and complete state/action/group coverage | Partial: current keyboard editor enhanced with function dependency details; full selective-function view remains future work |
-| Atomic coordinated remapping | Implemented for moving an entire physical-key bundle with preview, unused-destination checking, native alias retargeting and one undo step. Selective moves of runtime-owned shared combat functions remain unverified/deferred. |
-| Full stock/custom INI regression coverage and Windows test | All 19 CI steps passed; owner gameplay validation pending |
+Start from Baseline 17. First implement and cheaply validate the function catalogue, contextual labels, dependency explanation and a selective move planner for demonstrably safe functions, with stock/custom fixtures. Include only upstream fixes demonstrably applicable to these mechanisms. Keep actual default gameplay mappings, native-only rules, F4/Backspace, profile/restore protection and production logging behavior intact. No generic remapping of uncertain runtime-owned combat functions. No TV work unless the evidence gate is satisfied before build.
 
+One optimized Windows candidate only after substantive implementation, preflight and approved public publication. Run all existing automated gates plus native/alias/group inheritance, shared-route preservation, unknown action round-trip, conflict rejection, undo, external edit/save failure and pending target regression tests. Focus manual verification on function search, contextual clarity, selective move and whole-key fallback, safe refusal, cancel/undo, reversible save/reload and affected function behavior; no routine combat, TV or legacy runner regression matrix if untouched. Stable 1.1 remains immutable until explicit promotion. Diagnostic builds only when a specific unresolved runtime question warrants capture.
 
-### RC13 build verification
+## Reference and historical records
 
-- Candidate source: `6265bbd830c4b1aee538e73d678503e920127e8f` on `trukey-rc13-r54`; [run 51889408930](https://github.com/bencrow7-cpu/truekeys/actions/runs/51889408930), [Windows artifact](https://github.com/bencrow7-cpu/truekeys/actions/runs/51889408930/artifacts/17889376605).
-- Warm dependency cache hit; from checkout to artifact upload approximately 3m55s. Cache step ~29s, runtime tests ~32s, runtime compile/icons ~38s, layered editor tests ~25s, candidate UI test ~9s, optimized UI compilation ~54s, packaging ~10s, final verification ~6s. All 19 steps passed, including 44 layered editor tests and the 3 targeted bundle tests. Earlier runs stopped at UTF-8 and renamed-label assertions; those were corrected without bypassing gates. Only the successful run produced a release package.
-- ZIP SHA-256 `bae5f5e1f44a330f4f41ab6ff68e26e727b7e9824ae46187f1a1be74340d6de9`; ten files, all nine internal checksums verified locally and exact R53 mapping body confirmed. Baseline 15 stable ZIP and tag remain unchanged.
-- [Complete Baseline 15 mapping cheat sheet](BINDINGS-CHEAT-SHEET.md) is also attached to the official stable release separately from the ZIP.
+- [Baseline 17](BASELINE-17.md), [Baseline 16](BASELINE-16.md), [Baseline 15](BASELINE-15.md), [changelog](CHANGELOG.md)
+- [1.1 mapping reference](BINDINGS-1.1-REFERENCE.md), [historical R53 cheat sheet](BINDINGS-CHEAT-SHEET.md), [R54 research](RC13-ACTION-RESEARCH.md), [1.1 control evidence](V1.1-CONTROL-EVIDENCE.md)
+- [Historical original release requirements and RC13 build record](https://github.com/bencrow7-cpu/truekeys/blob/57f28527c165e6cba4e43b0c55fd8f6c227cca0e/docs/FINAL-RELEASE-REQUIREMENTS.md)
+- [Released source](https://github.com/bencrow7-cpu/truekeys/tree/e87fa484054c50651e910f75de3585098d862758), [Actions](https://github.com/bencrow7-cpu/truekeys/actions/runs/52041103577), [development standard](../AGENTS.md).
 
-### Remapping principles
-
-- Keep verified native names/IDs, user customizations, comments, unknown entries and existing INI compatibility. Provenance/uncertainty must be visible; a hash-matched name is not proof of gameplay behavior.
-- Display actual current keys, active contexts, linked native inputs, modifiers and timing. Separate true conflicts from legitimate state-specific shared inputs.
-- Move only the required function routes, preserving unrelated actions on the original key, context/timing guards and blocked overrides. No guesses, no new controller emulation, no duplicate physical bindings for a function.
-- Keep low-level editing available and preserve profile/settings and save/runtime reload behavior. Advanced editing requires parsing/round-trip and conflict regression tests.
-- New third runner support requires a named, compatible target and verified ownership/discovery/install/restore behavior. Both runners is not a third runner.
-
-## Deferred and unverified
-
-Retain accepted V firearm / LMB melee-equipped and unarmed door kicks. Do not resurrect R49's failed preference without reliable context evidence and explicit approval. Dedicated grapple-turn and other unverified behaviors remain unverified. No measured FPS increase is claimed.
-
-## Development and release standards
-
-- Protect immutable baselines, exact published packages, source provenance and previous release history.
-- Consolidate substantive changes before a single optimized candidate build; no wasted rebuilds for documentation changes.
-- Run retained and new targeted tests, verify exact package contents and checksums, and use one focused interactive acceptance pass before promotion.
-- Keep production logs suppressed; preserve essential settings, profiles, restore receipts and user-facing errors.
-- Release stable packages only after explicit owner approval. Keep Windows package documentation concise; historical material belongs in repository history and dedicated records.
+No percentage is assigned to whole-game control coverage or future development: the remaining scope is not a fixed count of known game functions.

@@ -243,7 +243,8 @@ mod tests {
         assert_eq!(prettify_raw("INPUT_MOVE_UD*-1"), "Move ud");
         assert_eq!(prettify("VEH_PUSHBIKE_FRONT_BRAKE"), "Pushbike front brake");
         assert_eq!(prettify("INPUT_MOVE_UD*-1"), "Move up / down");
-        assert_eq!(prettify("ID_2A6"), "Unnamed 2A6");
+        assert_eq!(prettify("ID_2A6"), "Unidentified on-foot context action");
+        assert_eq!(super::super::actions::find("ID_2A6").unwrap().name, "ID_2A6");
         assert_eq!(class_of_word("VEH_FLY_YAW_LEFT"), Some("air"));
         assert_eq!(class_of_word("JUMP"), None);
         assert_eq!(control_of_word("dive").map(|c| c.id), Some("crouch"));

@@ -1,5 +1,7 @@
 # TrueKeYs Swingers Edition — Baseline 15 mapping cheat sheet
 
+> Historical Baseline 15 reference. For the current approved 1.1 baseline, use [Baseline 17 mapping reference](BINDINGS-1.1-REFERENCE.md) and its exact released INI.
+
 Reference: official R53 (RC12) Windows x64 package, shared by VODKA and Larpmorebetter. This is the approved stock configuration, not a snapshot of later personal edits.
 
 Verified packaged INI SHA-256: `514d235ce5dc0791c53c6296fe81d54892b9e5cec55ae37f2f93d3d8f9757417`.

@@ -1,6 +1,15 @@
 # Swingers Edition changelog
 
-This records changes introduced by this fork, not upstream TrueKeys release notes. See [Baseline 15](BASELINE-15.md) for acceptance/provenance and the [official release](https://github.com/bencrow7-cpu/truekeys/releases/tag/swingers-edition-v1.0.0) for downloads.
+This records changes introduced by this fork, not upstream TrueKeys release notes. See [Baseline 17](BASELINE-17.md) and the [official 1.1 release](https://github.com/bencrow7-cpu/truekeys/releases/tag/swingers-edition-v1.1.0) for current acceptance and downloads.
+
+## v1.1.0 — Baseline 17 (December 26, 2026 Pacific)
+
+- VODKA is the active development target; existing LMB and Both runner paths are retained as legacy.
+- R54 Bindings overhaul: contextual descriptions and evidence-coded native IDs, dependency previews, safe coordinated whole-key moves with alias retargeting, preview and undo. Selective function moves across shared runtime-owned routes remain incomplete.
+- 1.1 RC1–RC5: accepted unaimed firearm strike, household and scripted activity mappings, controller/KMB comparison and native TV power, direction prompts and view/exit improvements. RC5 approved as Baseline 16 with initial standing-TV LMB defect; skipped regressions not counted as new passes.
+- RC6: native up/left menu navigation and controller navigation passed, alternate VODKA active profile recognition passed, editor save/save-and-close and failed-save protections passed. The standing-TV entry experiment failed and was removed; retain Baseline 16 gameplay mappings.
+- Final optimized production build disables ordinary diagnostic logging, automatic capture and debug keys, including stale logging options. Configuration status and fatal errors remain. Owner approved Baseline 17 with known limitation; final binary passed CI, not independently gameplay-tested.
+- Aimed firearm strikes and V door-kick remapping with melee equipped are removed objectives, not active bugs to fix. Standing TV LMB entry remains open only with new evidence.
 
 ## v1.0.0 — Baseline 15 (R53)
 
@@ -29,12 +38,12 @@ This records changes introduced by this fork, not upstream TrueKeys release note
 - RC11/R52: shared backend and reduced distribution documentation, Baseline 14.
 - RC12/R53: VODKA target invalidation, read-only checks and readiness, safe uninstall registration, final consolidated verification, Baseline 15.
 
-## In development — RC13 (R54), not a public release
+## Historical post-release milestone — RC13 (R54)
 
-Bindings Editor / Contextual Labeling Overhaul: human-readable functions and states; evidence-coded action labels; actual configured route/dependency preview; simplified safe coordinated remapping. The current development research reviewed 73 unnamed entries, recovering 38 external catalogue action-name matches plus two independently hash-derived candidate names (not verified gameplay behaviors), along with contextual evidence for six configured IDs. Unidentified actions remain identified by raw ID and are not silently moved. No RC13 Windows package has been verified or published.
+Bindings Editor / Contextual Labeling Overhaul: human-readable functions and states; evidence-coded action labels; actual configured route/dependency preview; simplified safe coordinated remapping. The current development research reviewed 73 unnamed entries, recovering 38 external catalogue action-name matches plus two independently hash-derived candidate names (not verified gameplay behaviors), along with contextual evidence for six configured IDs. Unidentified actions remain identified by raw ID and are not silently moved. RC13 was built and its editor work carried forward into 1.1; see the current Baseline 17 record and roadmap.
 
 ## Known limitations
 
-The preferred V door-kick mapping with a melee weapon is deferred; the accepted behavior is V with firearms, LMB with melee weapons or unarmed. Further runner support, unverified contextual actions, and advanced-layer editing are not claimed. No measured FPS gain is claimed.
+Standing TV LMB entry remains unresolved. The preferred V door-kick mapping with a melee weapon is no longer an objective; the accepted behavior is V with firearms, LMB with melee weapons or unarmed. Further runner support, unverified contextual actions, and advanced-layer editing are not claimed. No measured FPS gain is claimed.
 
 Historical evidence is retained in the [prior roadmap](https://github.com/bencrow7-cpu/truekeys/blob/b42f7ef8089d47085adff2d06724d2e0ee63f8fc/docs/FINAL-RELEASE-REQUIREMENTS.md), baseline records, git history, and [previous releases](https://github.com/bencrow7-cpu/truekeys/releases). GPL and upstream credits remain intact.

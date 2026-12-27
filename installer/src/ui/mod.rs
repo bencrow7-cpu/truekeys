@@ -374,6 +374,7 @@ pub struct App {
     /// Closing with unsaved bindings: asked first.
     confirm_close: bool,
     closing: bool,
+    discard_close: bool,
     /// Debug builds: `TRUEKEYS_SNAPSHOT=<file.ppm>` saves the window as an image after a moment and
     /// quits (`TRUEKEYS_SNAPSHOT_TAB=install|bindings|settings` picks the tab). For checking the look.
     #[cfg(debug_assertions)]
@@ -403,6 +404,7 @@ impl App {
             settings: settings::SettingsTab::default(),
             confirm_close: false,
             closing: false,
+            discard_close: false,
             #[cfg(debug_assertions)]
             snapshot: std::env::var_os("TRUEKEYS_SNAPSHOT").map(|p| (PathBuf::from(p), 0)),
         };
@@ -442,7 +444,11 @@ impl App {
             let was = self.runner;
             ui.add_enabled_ui(can_switch, |ui| {
                 for mode in crate::app::runner_modes::MODES {
-                    ui.selectable_value(&mut self.runner, mode.id, mode.label);
+                    let label = if mode.id == 0 { mode.label.to_owned() }
+                        else { format!("{} (legacy)", mode.label) };
+                    ui.selectable_value(&mut self.runner, mode.id, label).on_hover_text(
+                        if mode.id == 0 { "VODKA: active development and gameplay testing." }
+                        else { "Legacy installation/restore route retained; not a 1.1 gameplay test target." });
                 }
             });
             if was != self.runner {
@@ -455,7 +461,10 @@ impl App {
         });
         ui.horizontal(|ui| {
             ui.add_space(4.0);
-            ui.label(RichText::new(crate::PRODUCT_NAME).strong()).on_hover_text(format!("{} {}", crate::PRODUCT_NAME, env!("CARGO_PKG_VERSION")));
+            ui.label(RichText::new(crate::PRODUCT_NAME).strong()).on_hover_text(crate::PRODUCT_NAME);
+            if let Some(version) = option_env!("TRUEKEYS_EDITION_VERSION") {
+                ui.label(RichText::new(version).color(theme::MUTED));
+            }
             ui.add_space(16.0);
             let installing = self.install.busy();
             #[cfg(windows)]
@@ -489,14 +498,22 @@ impl App {
 impl App {
     /// Closing the window with unsaved bindings asks first: save, discard or keep editing.
     fn close_guard(&mut self, ctx: &egui::Context) {
+        if self.discard_close { return; }
+        if ctx.input(|i| i.viewport().close_requested()) && self.shared.busy() {
+            ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+        }
         if ctx.input(|i| i.viewport().close_requested()) && !self.closing && self.bindings.dirty() {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
             self.confirm_close = true;
         }
         // Saved (the save finished): now close.
         if self.closing && !self.shared.busy() {
-            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
-            return;
+            if self.bindings.saved_for_close(&self.shared) {
+                ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                return;
+            }
+            self.closing = false;
+            self.confirm_close = true;
         }
         if !self.confirm_close {
             return;
@@ -508,13 +525,14 @@ impl App {
             ui.label(theme::muted("Your bindings have changes that aren't in truekeys.ini yet."));
             ui.add_space(14.0);
             ui.horizontal(|ui| {
-                if ui.add(theme::primary("Save and close")).clicked() {
+                if ui.add_enabled(!self.shared.busy(), theme::primary("Save and close")).clicked() {
                     self.bindings.save(&mut self.shared);
                     self.closing = true;
                     self.confirm_close = false;
                 }
-                if ui.button("Close without saving").clicked() {
-                    self.closing = true;
+                if ui.add_enabled(!self.shared.busy(), egui::Button::new("Close without saving")).clicked() {
+                    self.discard_close = true;
+                    self.closing = false;
                     self.confirm_close = false;
                     ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
                 }

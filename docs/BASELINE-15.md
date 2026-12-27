@@ -1,5 +1,7 @@
 # Baseline 15 — RC12 (R53), official v1.0.0
 
+> Historical baseline record; current approved release is [Baseline 17 / 1.1](BASELINE-17.md). Status statements below describe the original acceptance period.
+
 Owner approved after 10 Pass / 0 Fail / 0 Partial / 0 Skip consolidated real-environment checks on December 25, 2026 (Pacific time).
 
 - [Official stable release](https://github.com/bencrow7-cpu/truekeys/releases/tag/swingers-edition-v1.0.0) and [frozen source](https://github.com/bencrow7-cpu/truekeys/tree/trukey-baseline-15).

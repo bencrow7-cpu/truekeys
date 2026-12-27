@@ -1,5 +1,7 @@
 # Baseline 12 — TrueKeYs Swingers Edition RC9 (R50)
 
+> Historical baseline record; current approved release is [Baseline 17 / 1.1](BASELINE-17.md). Status statements below describe the original acceptance period.
+
 **Status:** Approved by the owner on 2026-12-25 following all 16 scheduled manual checks passing. Current accepted development baseline and updated public test release; not final release.
 
 - Frozen source: [trukey-baseline-12](https://github.com/bencrow7-cpu/truekeys/tree/trukey-baseline-12); exact commit `9677fcc1c7655df0f37618004da505cd5ad90a31`.

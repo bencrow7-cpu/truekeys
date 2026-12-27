@@ -25,10 +25,31 @@ fn main() {
     // merging a prior candidate's custom layout. Never embed prior defaults.
     println!("cargo:rerun-if-env-changed=TRUKEY_CANDIDATE");
     let candidate = std::env::var("TRUKEY_CANDIDATE").ok();
-    let candidate_build = candidate.as_ref().is_some_and(|v| v.starts_with('r') && v[1..].chars().all(|c| c.is_ascii_digit()) && v.len() > 1);
+    let v11 = candidate.as_deref() == Some("v1.1-rc1");
+    let v11_rc2 = candidate.as_deref() == Some("v1.1-rc2");
+    let v11_rc3 = candidate.as_deref() == Some("v1.1-rc3");
+    let v11_rc4 = candidate.as_deref() == Some("v1.1-rc4");
+    let v11_rc5 = candidate.as_deref() == Some("v1.1-rc5");
+    let v11_rc6 = candidate.as_deref() == Some("v1.1-rc6");
+    let v11_release = candidate.as_deref() == Some("v1.1-release");
+    let candidate_build = v11_release || v11_rc6 || v11_rc5 || v11_rc4 || v11_rc3 || v11_rc2 || v11 || candidate.as_ref().is_some_and(|v| v.starts_with('r') && v[1..].chars().all(|c| c.is_ascii_digit()) && v.len() > 1);
+    if v11 { println!("cargo:rustc-env=TRUEKEYS_EDITION_VERSION=1.1 RC1"); }
+    if v11_rc2 { println!("cargo:rustc-env=TRUEKEYS_EDITION_VERSION=1.1 RC2 (diagnostic)"); }
+    if v11_release { println!("cargo:rustc-env=TRUEKEYS_EDITION_VERSION=1.1 (Baseline 17)"); }
+    if v11_rc6 { println!("cargo:rustc-env=TRUEKEYS_EDITION_VERSION=1.1 RC6 (diagnostic)"); }
+    if v11_rc5 { println!("cargo:rustc-env=TRUEKEYS_EDITION_VERSION=1.1 RC5 (diagnostic)"); }
+    if v11_rc4 { println!("cargo:rustc-env=TRUEKEYS_EDITION_VERSION=1.1 RC4 (diagnostic)"); }
+    if v11_rc3 { println!("cargo:rustc-env=TRUEKEYS_EDITION_VERSION=1.1 RC3 (diagnostic)"); }
     if candidate_build {
         let header = std::fs::read_to_string(&ini).expect("candidate INI readable");
-        let expected = format!("# Trukey v1.5 Candidate {}:", candidate.as_ref().unwrap().to_uppercase());
+        let expected = if v11_release { "# TrueKeYs Swingers Edition 1.1:".to_string() }
+            else if v11_rc6 { "# TrueKeYs Swingers Edition 1.1 RC6:".to_string() }
+            else if v11_rc5 { "# TrueKeYs Swingers Edition 1.1 RC5:".to_string() }
+            else if v11_rc4 { "# TrueKeYs Swingers Edition 1.1 RC4:".to_string() }
+            else if v11_rc3 { "# TrueKeYs Swingers Edition 1.1 RC3:".to_string() }
+            else if v11_rc2 { "# TrueKeYs Swingers Edition 1.1 RC2:".to_string() }
+            else if v11 { "# TrueKeYs Swingers Edition 1.1 RC1:".to_string() }
+            else { format!("# Trukey v1.5 Candidate {}:", candidate.as_ref().unwrap().to_uppercase()) };
         assert!(header.starts_with(&expected), "installer default must match selected candidate");
     }
     let previous_dir = root.join("config/previous");

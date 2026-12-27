@@ -27,6 +27,12 @@ impl RunnerTarget {
         } }
     }
 
+    /// Only inspection of the identical editable paths authorizes using that
+    /// result. Changing either path invalidates the view's previous readiness.
+    pub fn matches_vodka(inspected: Option<&Self>, game: &str, executable: &str) -> bool {
+        inspected == Some(&Self::vodka(game, executable))
+    }
+
     pub fn game(&self) -> &str { &self.game }
     pub fn game_path(&self) -> &Path { Path::new(&self.game) }
     pub fn vodka_exe(&self) -> &str {
@@ -64,6 +70,18 @@ impl RunnerTarget {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn r53_vodka_target_check_cannot_authorize_edited_paths() {
+        let t = RunnerTarget::vodka("game folder", "launcher.exe");
+        assert!(RunnerTarget::matches_vodka(Some(&t), " game folder ", " launcher.exe "));
+        assert!(!RunnerTarget::matches_vodka(Some(&t), "other game", "launcher.exe"));
+        assert!(!RunnerTarget::matches_vodka(Some(&t), "game folder", "other.exe"));
+        assert!(!RunnerTarget::matches_vodka(Some(&t), "", "launcher.exe"));
+        assert!(!RunnerTarget::matches_vodka(None, "game folder", "launcher.exe"));
+        let shared = RunnerTarget::shared("runner", "game folder", "launcher.exe");
+        assert!(!RunnerTarget::matches_vodka(Some(&shared), "game folder", "launcher.exe"));
+    }
 
     #[test]
     fn r51_target_snapshot_preserves_spaces_and_route_specific_paths() {

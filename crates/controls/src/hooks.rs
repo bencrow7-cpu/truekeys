@@ -641,6 +641,40 @@ pub fn stop_host_pad_trace() {
 }
 
 
+// Diagnostic capture observes the writer inputs before filtering; it never modifies them.
+#[cfg(not(feature = "production"))]
+static DIAG_PAD_ON: AtomicU32 = AtomicU32::new(0);
+#[cfg(not(feature = "production"))]
+static DIAG_PAD: [AtomicU32; 7] = [ZERO; 7];
+
+pub fn diagnostic_pad_capture(on: bool) {
+    #[cfg(not(feature = "production"))]
+    {
+        DIAG_PAD_ON.store(0, Ordering::Relaxed);
+        for cell in &DIAG_PAD { cell.store(0, Ordering::Relaxed); }
+        DIAG_PAD_ON.store(on as u32, Ordering::Relaxed);
+    }
+    #[cfg(feature = "production")]
+    let _ = on;
+}
+
+pub fn diagnostic_pad_snapshot() -> [u32; 7] {
+    #[cfg(not(feature = "production"))]
+    { core::array::from_fn(|i| DIAG_PAD[i].load(Ordering::Relaxed)) }
+    #[cfg(feature = "production")]
+    { [0; 7] }
+}
+
+#[inline]
+fn diagnostic_axis(index: usize, raw: f32) {
+    #[cfg(not(feature = "production"))]
+    if DIAG_PAD_ON.load(Ordering::Relaxed) != 0 {
+        DIAG_PAD[index].store(raw.to_bits(), Ordering::Relaxed);
+    }
+    #[cfg(feature = "production")]
+    let _ = (index, raw);
+}
+
 pub fn set_take_keys(on: bool) {
     TAKE_KEYS.store(on as u32, Ordering::Relaxed);
 }
@@ -676,6 +710,11 @@ unsafe extern "system" fn write_button(device: *mut u8, index: u32, raw: u32) {
     let suppressed = index < 32
         && (SUPPRESS.load(Ordering::Relaxed) & (1 << index) != 0
             || (raw != 0 && TAKE_KEYS.load(Ordering::Relaxed) != 0 && stand_in_down(index)));
+    #[cfg(not(feature = "production"))]
+    if index < 32 && DIAG_PAD_ON.load(Ordering::Relaxed) != 0 {
+        if raw != 0 { DIAG_PAD[0].fetch_or(1u32 << index, Ordering::Relaxed); }
+        else { DIAG_PAD[0].fetch_and(!(1u32 << index), Ordering::Relaxed); }
+    }
     trace_host_pad(raw != 0, raw != 0 && suppressed);
     if raw != 0 && !suppressed {
         host_pad_seen();
@@ -697,14 +736,18 @@ unsafe fn trigger(device: *mut u8, axis: u32, raw: f32, dz: f32, limit: f32, add
 }
 
 unsafe extern "system" fn write_left_trigger(device: *mut u8, axis: u32, raw: f32, dz: f32, limit: f32) {
+    diagnostic_axis(1, raw);
     trigger(device, axis, raw, dz, limit, f(&LT));
 }
 
 unsafe extern "system" fn write_right_trigger(device: *mut u8, axis: u32, raw: f32, dz: f32, limit: f32) {
+    diagnostic_axis(2, raw);
     trigger(device, axis, raw, dz, limit, f(&RT));
 }
 
 unsafe extern "system" fn write_left_stick(device: *mut u8, x: f32, y: f32) {
+    diagnostic_axis(3, x);
+    diagnostic_axis(4, y);
     let base = BASE.load(Ordering::Relaxed);
     trace_host_pad(x.abs() > HOST_PAD_FAR || y.abs() > HOST_PAD_FAR, false);
     if x.abs() > HOST_PAD_FAR || y.abs() > HOST_PAD_FAR {
@@ -838,6 +881,8 @@ pub fn set_right_stick(stick: Option<(f32, f32)>) {
 }
 
 unsafe extern "system" fn write_right_stick(device: *mut u8, x: f32, y: f32) {
+    diagnostic_axis(5, x);
+    diagnostic_axis(6, y);
     let hook = FRAME_HOOK.load(Ordering::Acquire);
     let now = host::sys::now_us();
     if hook != 0 && !input_driven(now) {
