@@ -1,3 +1,9 @@
+# Stable branch
+
+[Production profile and control changes](docs/STABLE.md) · [Active stable configuration](config/truekeys-stable.ini)
+
+The download below remains the historical 1.1 release.
+
 # TrueKeYs Swingers Edition
 
 ![Approved neon logo](installer/res/logo/swinger-edition.png)

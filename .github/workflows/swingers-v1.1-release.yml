@@ -1,10 +1,10 @@
-name: TrueKeYs Swingers Edition 1.1 Windows (Baseline 17 production)
+name: TrueKeYs Swingers Edition Stable Windows (production)
 on:
   push:
-    branches: ['trukey-build-optimized']
+    branches: ['stable']
   workflow_dispatch:
 permissions:
-  contents: write
+  contents: read
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
@@ -136,8 +136,8 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          $env:TRUKEY_CANDIDATE = 'v1.1-release'
-          Copy-Item config/truekeys-swingers-1.1.ini config/truekeys.ini -Force
+          $env:TRUKEY_CANDIDATE = 'stable'
+          Copy-Item config/truekeys-stable.ini config/truekeys.ini -Force
           Push-Location installer
           try {
             $env:CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER = 'link.exe'
@@ -153,7 +153,7 @@ jobs:
       - name: Compile unified UI
         shell: pwsh
         env:
-          TRUKEY_CANDIDATE: v1.1-release
+          TRUKEY_CANDIDATE: stable
         run: |
           $ErrorActionPreference = 'Stop'
           Push-Location installer
@@ -165,7 +165,7 @@ jobs:
       - name: Package unified UI and frozen helper
         shell: pwsh
         env:
-          TRUKEY_CANDIDATE: v1.1-release
+          TRUKEY_CANDIDATE: stable
         run: |
           $ErrorActionPreference = 'Stop'
           New-Item -ItemType Directory unified-package -Force | Out-Null
@@ -176,8 +176,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Bundled LMB helper build failed' }
           Copy-Item LICENSE unified-package/LICENSE.txt
           Copy-Item THIRD-PARTY.md unified-package/THIRD-PARTY.txt
-          Copy-Item docs/V1.1-USER-GUIDE.md unified-package/USER-GUIDE.md
-          @("Commit: $env:GITHUB_SHA", "Run: $env:GITHUB_RUN_ID", "Gameplay: Baseline 16 and RC6 verified improvements inherited; production packaging not independently play-tested", "Edition: TrueKeYs Swingers Edition 1.1; Baseline 17; VODKA focus", "INI: exact Baseline 16 gameplay mappings; failed RC6 television experiment removed; production diagnostics disabled", "Dependency-cache-hit: ${{ steps.rust_cache.outputs.cache-hit }}") | Set-Content unified-package/BUILD-PROVENANCE.txt
+          Copy-Item docs/STABLE.md unified-package/USER-GUIDE.md
+          @("Commit: $env:GITHUB_SHA", "Run: $env:GITHUB_RUN_ID", "Gameplay: Baseline 16 and RC6 verified improvements inherited; production packaging not independently play-tested", "Edition: TrueKeYs Swingers Edition Stable; Baseline 17 + confirmed RC3 controls; VODKA focus", "INI: confirmed RC3 controls on Baseline 17; production diagnostics disabled", "Dependency-cache-hit: ${{ steps.rust_cache.outputs.cache-hit }}") | Set-Content unified-package/BUILD-PROVENANCE.txt
       - name: Verify shared package and frozen helper
         shell: pwsh
         run: |
@@ -222,7 +222,7 @@ jobs:
           if ($LASTEXITCODE -ne 0 -or (Test-Path fixture-lmb/mods/trukey_lmb_r37.dll) -or (Get-FileHash fixture-lmb/lmb.toml).Hash -ne $before) { throw 'Frozen helper uninstall failed' }
       - uses: actions/upload-artifact@v4
         with:
-          name: TrueKeYs-Swingers-Edition-1.1-Windows-x64
+          name: TrueKeYs-Swingers-Edition-Stable-Windows-x64
           path: unified-package/
           if-no-files-found: error
           retention-days: 30
@@ -230,7 +230,7 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          $zip = 'TrueKeYs-Swingers-Edition-1.1-Windows-x64.zip'
+          $zip = 'TrueKeYs-Swingers-Edition-Stable-Windows-x64.zip'
           Compress-Archive -Path unified-package/* -DestinationPath $zip -CompressionLevel Optimal
           $sha = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLowerInvariant()
           "$sha  $zip" | Set-Content "$zip.sha256" -Encoding ascii
@@ -241,20 +241,3 @@ jobs:
             if ((Get-FileHash $file.FullName).Hash -ne (Get-FileHash "verify-release/$($file.Name)").Hash) { throw "Release ZIP file mismatch: $($file.Name)" }
           }
           Write-Host "Release SHA256: $sha"
-      - name: Publish official 1.1 release
-        if: github.ref == 'refs/heads/trukey-build-optimized'
-        shell: pwsh
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $tag = 'swingers-edition-v1.1.0'
-          $zip = 'TrueKeYs-Swingers-Edition-1.1-Windows-x64.zip'
-          # Never replace a stable release or an existing tag.
-          $existing = git ls-remote --tags origin "refs/tags/$tag"
-          if ($LASTEXITCODE -ne 0) { throw 'Could not verify release tag uniqueness' }
-          if ($existing) { throw "Release tag $tag already exists; refusing overwrite" }
-          gh release create $tag $zip "$zip.sha256" --repo $env:GITHUB_REPOSITORY --target $env:GITHUB_SHA --title 'TrueKeYs Swingers Edition 1.1 — Baseline 17' --notes-file docs/V1.1-RELEASE-NOTES.md --latest
-          if ($LASTEXITCODE -ne 0) { throw 'Release publication failed' }
-          gh release view $tag --repo $env:GITHUB_REPOSITORY --json url,tagName,isDraft,isPrerelease,assets
-          if ($LASTEXITCODE -ne 0) { throw 'Release verification failed' }

@@ -1217,7 +1217,9 @@ mod game {
     ///   shows nearby locations), MAINTAIN_RADAR_MODE and REVEAL_HUD (a tap shows the minimap) in
     ///   other input contexts.
     /// * 0x2001D, 0x2005A: the scopes' zoom (the D-pad up / down): the wheel's, not the arrows'.
-    const HIDDEN_BY_BINDING: [(u32, &str); 8] = [
+    const HIDDEN_BY_BINDING: [(u32, &str); 10] = [
+        (0x20104, "VEH_HEADLIGHT"),
+        (0x20283, "VEH_TOGGLE_HOOK_ATTACH"),
         (0x20075, "PICKUP"),
         (0x20103, "PHONE"),
         (0x2021E, "PHONE"),
@@ -5421,3 +5423,19 @@ mod game {
 
 }
 
+
+#[test]
+fn stable_verified_controls() {
+    use config::{Config,What};
+    let (cfg,notes)=Config::parse(include_str!("../../../config/truekeys-stable.ini"));
+    assert!(notes.is_empty(),"{notes:?}");
+    assert!(!cfg.log && !cfg.log_reads && cfg.vodka);
+    for (state,code,key) in [("car",0x56,0x84),("car",0x59,0x74),("car",0x5a,0x75),("foot",0x5a,0x75)] {
+        let ts=cfg.lookup(&cfg.chain(state,false),code).unwrap();
+        assert!(ts.iter().any(|t|matches!(t.what,What::Key(k) if k==key)));
+    }
+    let hook=cfg.lookup(&cfg.chain("car",false),0x43).unwrap();
+    assert!(hook.iter().any(|t|t.hold && matches!(t.what,What::Key(0x6f))));
+    assert!(cfg.keybind.iter().any(|(a,k)|a=="VEH_HORN" && *k==0x47));
+    assert!(!cfg.keybind.iter().any(|(a,k)|a.starts_with("VEH_QUICK_ABILITY") && *k==0x47));
+}

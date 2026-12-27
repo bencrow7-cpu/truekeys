@@ -53,8 +53,6 @@ pub struct InstallTab {
     /// Set up for PengVIn too, once the user has picked (shown on Linux). Until then: as the folder
     /// has it.
     pengvin: Option<bool>,
-    /// The same for VODKA (shown everywhere).
-    vodka: Option<bool>,
     status: Option<Result<Status, String>>,
     disk: Option<DiskInstallState>,
     log: Vec<String>,
@@ -67,7 +65,7 @@ pub struct InstallTab {
 
 impl InstallTab {
     pub fn new() -> Self {
-        InstallTab { folder: String::new(), #[cfg(windows)] vodka_exe: String::new(), pengvin: None, vodka: None, status: None, disk: None, log: Vec::new(), operation_error: None, #[cfg(windows)] inspected_target: None, busy: None, started: false }
+        InstallTab { folder: String::new(), #[cfg(windows)] vodka_exe: String::new(), pengvin: None, status: None, disk: None, log: Vec::new(), operation_error: None, #[cfg(windows)] inspected_target: None, busy: None, started: false }
     }
 
     pub fn busy(&self) -> bool { self.busy.is_some() }
@@ -93,7 +91,7 @@ impl InstallTab {
         let (tx, rx) = mpsc::channel();
         let ctx = ctx.clone();
         let on_pengvin = self.pengvin;
-        let on_vodka = self.vodka;
+        let on_vodka = Some(true); // This tab always targets VODKA.
         #[cfg(windows)]
         let vodka_exe = target.vodka_exe().to_owned();
         std::thread::spawn(move || {
@@ -275,14 +273,6 @@ impl InstallTab {
                     });
                     theme::divider(ui);
                 }
-                let mut on = self.vodka.unwrap_or(st.is_some_and(|s| s.vodka));
-                theme::row(ui, "I use VODKA", Some("Switches VODKA's own keyboard and mouse mode off, so only the shared keyboard and mouse mappings are active."), |ui| {
-                    ui.add_enabled_ui(!busy, |ui| {
-                        if theme::toggle(ui, &mut on).changed() {
-                            self.vodka = Some(on);
-                        }
-                    });
-                });
             });
             #[cfg(windows)]
             {
