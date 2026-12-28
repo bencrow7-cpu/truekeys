@@ -2,7 +2,7 @@
 
 [Production profile and control changes](docs/STABLE.md) · [Active stable configuration](config/truekeys-stable.ini)
 
-The download below remains the historical 1.1 release. See the [post-RC4 roadmap](docs/FINAL-RELEASE-REQUIREMENTS.md) for remaining objectives and the scope of the stable source update.
+The 1.1 Windows download includes the confirmed RC3 and RC4 changes from [stable build f3c27d8](https://github.com/bencrow7-cpu/truekeys/actions/runs/52198548457). Production logging is off. The original Baseline 17 package remains available for rollback.
 
 # TrueKeYs Swingers Edition
 
@@ -13,12 +13,12 @@ Native keyboard/mouse control mapping for the supported game build. **Active dev
 > [!WARNING]
 > **LMB (Larp More Better) runner compatibility is currently broken following recent project changes.** A compatibility fix and in-game verification are required before LMB can be supported again. Use VODKA for the current release. The legacy LMB/Both installer paths remain for compatibility and restoration purposes; their presence does not mean LMB gameplay works.
 
-## Download — official 1.1 (Baseline 17)
+## Download — 1.1 Stable for VODKA
 
-**[Download precompiled Windows x64 ZIP](https://github.com/bencrow7-cpu/truekeys/releases/download/swingers-edition-v1.1.0/TrueKeYs-Swingers-Edition-1.1-Windows-x64.zip)** · [Windows guide](docs/WINDOWS-USER-GUIDE.md) · [1.1 mapping reference](docs/BINDINGS-1.1-REFERENCE.md)
+**[Download precompiled Windows x64 ZIP](https://github.com/bencrow7-cpu/truekeys/releases/download/swingers-edition-v1.1.0/TrueKeYs-Swingers-Edition-1.1-Windows-x64.zip)** · [Windows guide](docs/WINDOWS-USER-GUIDE.md) · [Current controls](docs/STABLE.md) · [SHA-256](https://github.com/bencrow7-cpu/truekeys/releases/download/swingers-edition-v1.1.0/TrueKeYs-Swingers-Edition-1.1-Windows-x64.zip.sha256)
 
 ## Official releases
-- **1.1 — Baseline 17:** [Windows x64 production release](https://github.com/bencrow7-cpu/truekeys/releases/tag/swingers-edition-v1.1.0), [user guide](docs/V1.1-USER-GUIDE.md), [acceptance and limitations](docs/BASELINE-17.md). Approved with standing-TV LMB entry limitation, ordinary diagnostics disabled.
+- **1.1 Stable** · [Release notes](https://github.com/bencrow7-cpu/truekeys/releases/tag/swingers-edition-v1.1.0) · [Original Baseline 17 rollback ZIP](https://github.com/bencrow7-cpu/truekeys/releases/download/swingers-edition-v1.1.0/TrueKeYs-Swingers-Edition-1.1-Original-Baseline17-Windows-x64.zip). Standing TV entry with the left mouse button remains unresolved.
 - **1.0 — Baseline 15:** [original verified Windows x64 package and mapping cheat sheet](https://github.com/bencrow7-cpu/truekeys/releases/tag/swingers-edition-v1.0.0), preserved unchanged.
 
 ## Current functionality
@@ -32,7 +32,7 @@ Standing TV LMB entry is unresolved; use a physical controller to enter the inte
 ## Development standard
 Consolidate material improvements, preserve existing bindings, run full automated regression gates, and perform only focused in-game tests for changes. No repeated speculative builds. Diagnostic builds are separate from production releases, and deferred issues are reopened only when actionable evidence appears.
 
-Read the [current development roadmap](docs/FINAL-RELEASE-REQUIREMENTS.md) and [fork changelog](docs/CHANGELOG.md). RC4 testing is closed.
+Read the [current development roadmap](docs/FINAL-RELEASE-REQUIREMENTS.md) and [fork changelog](docs/CHANGELOG.md). Release-candidate testing is closed.
 
 See [Baseline 16](docs/BASELINE-16.md), [control evidence](docs/V1.1-CONTROL-EVIDENCE.md), [action research](docs/RC13-ACTION-RESEARCH.md), [historical mapping cheat sheet](docs/BINDINGS-CHEAT-SHEET.md) and [optimized Windows Actions](https://github.com/bencrow7-cpu/truekeys/actions). The shipped 1.1 INI is the exact authoritative mapping. Extract all files together, independently back up custom bindings, close the game and avoid concurrent input mappers.
 
