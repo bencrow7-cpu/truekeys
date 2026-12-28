@@ -2,7 +2,7 @@
 
 [Production profile and control changes](docs/STABLE.md) · [Active stable configuration](config/truekeys-stable.ini)
 
-The download below remains the historical 1.1 release.
+The download below remains the historical 1.1 release. See the [post-RC4 roadmap](docs/FINAL-RELEASE-REQUIREMENTS.md) for remaining objectives and the scope of the stable source update.
 
 # TrueKeYs Swingers Edition
 
@@ -32,7 +32,7 @@ Standing TV LMB entry is unresolved; use a physical controller to enter the inte
 ## Development standard
 Consolidate material improvements, preserve existing bindings, run full automated regression gates, and perform only focused in-game tests for changes. No repeated speculative builds. Diagnostic builds are separate from production releases, and deferred issues are reopened only when actionable evidence appears.
 
-Read the [current development roadmap](docs/FINAL-RELEASE-REQUIREMENTS.md) and [fork changelog](docs/CHANGELOG.md). No next RC has been built.
+Read the [current development roadmap](docs/FINAL-RELEASE-REQUIREMENTS.md) and [fork changelog](docs/CHANGELOG.md). RC4 testing is closed.
 
 See [Baseline 16](docs/BASELINE-16.md), [control evidence](docs/V1.1-CONTROL-EVIDENCE.md), [action research](docs/RC13-ACTION-RESEARCH.md), [historical mapping cheat sheet](docs/BINDINGS-CHEAT-SHEET.md) and [optimized Windows Actions](https://github.com/bencrow7-cpu/truekeys/actions). The shipped 1.1 INI is the exact authoritative mapping. Extract all files together, independently back up custom bindings, close the game and avoid concurrent input mappers.
 

@@ -1,46 +1,30 @@
-# Swingers Edition — current objectives and development roadmap
+# TrueKeYs development roadmap after 1.2 RC4
 
-**Stable:** [1.1 / Baseline 17](https://github.com/bencrow7-cpu/truekeys/releases/tag/swingers-edition-v1.1.0). **Active runner:** VODKA. **Next development milestone (proposed):** 1.2 RC1, function-first Bindings and safe selective remapping. No candidate or build authorized by this roadmap alone.
+The published release is [1.1, Baseline 17](BASELINE-17.md). The [stable source profile](STABLE.md) carries accepted changes forward. RC4 testing is closed. No build is scheduled.
 
-## Completed or accepted
+## Recommended next milestone
 
-| Area | Status |
-|---|---|
-| Original release goals | 1.0 / Baseline 15 published; original 12 of 13 milestone count is historical, not a total completion metric for 1.1. |
-| Native gameplay, contextual household controls | Baseline 16 mappings retained; standing TV entry exception below. |
-| F4 VISE, Backspace recovery, installer recognition, profiles, safe restore | Prior owner acceptance retained; no recurring manual retest absent a relevant change. |
-| Bindings context labels, search, dependency previews, whole-key bundle moves | Implemented and inherited from RC13 onward; context, search and remapping owner-tested in 1.1 RC1. |
-| VODKA active binding lookup, native menu directional conversion, editor save and external-edit safety | Seven RC6 focused checks passed; upstream #299, #319, #322, #325 relevant improvements incorporated. |
-| Non-logging production release and optimized CI | Baseline 17 published with all CI gates passed. 7 pass / 2 fail / 4 skip on RC6; final production binary not separately gameplay-tested. |
+Finish the Bindings editor as a single milestone with no default gameplay changes.
 
-## Remaining objectives and disposition
+1. Let players find a function by name or context. Show its current key, tap or hold behavior, inherited overrides, native dependencies and evidence. Keep raw IDs and expert editing available.
+2. Extend existing contextual labels, search and family previews into one catalogue. Separate real overlaps from intentional context sharing. Keep hypotheses and unknown IDs distinct from observed gameplay. Reconcile the 38 external names, two hash candidates and six contextual identifications with the existing evidence before relabeling.
+3. Support moving one proven separable function while keeping unrelated actions on a shared key. Preview affected aliases, groups, layers and runtime ownership. Preserve coordinated whole-key moves. Reject reserved, occupied or ambiguous destinations. Preserve on-foot V, the Tab wheel E action, and R cover, conceal and weapon sub-actions.
+4. Check older saved layouts and aliases offline. Exercise stock and custom INIs, unknown actions and comments, undo and redo, cancellation, save and reload, pending edits on target changes, forward migration, external edits, failed writes and restoration.
+5. Review editor shortcut aliases (#306, #318), pending-edit isolation (#329) and the upstream #354 WEAPON_SUB_ACTION label. Reconcile candidate-only work on selected-page move and clear (#378), executable identification (#383) and safe uninstall (#375) against stable before adopting it. Preserve #314 safeguards. Avoid unrelated merges.
 
-| Priority | Objective | Evidence and success criteria |
-|---|---|---|
-| 1 | Function-first Bindings browser | Existing key-first screen and family previews are not a complete function catalogue. Group by gameplay context; expose actual configured key, activation/tap/hold and native dependencies, evidence level, blocked routes and clear labels. Preserve expert/raw view. |
-| 1 | Safe selective remapping | Existing `bundle_move::plan` moves entire physical-key bundles only and rejects runtime-owned shared routes. Build a dependency model of native inputs, aliases, groups, inheritance, overrides and runtime ownership; preview exactly what would change and keep unrelated functions unchanged. Support only proven separable functions; refuse ambiguous routes, occupied/reserved destinations and unsafe changes. One atomic undo/redo, cancel, reversible save/reload, custom INI round trip. Preserve default mapping bytes unless expressly approved. |
-| 1 | Consolidated action catalogue and conflict explanation | Use recorded evidence, 38 external name matches, two hash-derived candidates and six contextual identifications; distinguish observed gameplay, reported names, hypotheses and unknown raw IDs. Show legitimate mutually exclusive contexts separately from actual conflicts. Never invent labels or promote unknown behavior from key co-location alone. |
-| 2 | Upstream editor compatibility | Assess #306 and #318 shortcut aliases and #329 pending-edit isolation proposal against our current safeguards only as part of editor milestone. Integrate only exact, relevant source changes with stock/custom fixtures and tests. #314 invariant already retained; no gratuitous merges. |
-| Evidence blocked | Standing TV initial LMB entry | Failed RC3 through RC6 despite existing six-action ownership gate; RC5 other TV functions passed. No verified uniquely attributable entry action. Controller entry workaround where available. Reopen only with same-state, timestamp-aligned physical-controller versus KBM capture showing specific native action/read site and prompt; no speculative fallback, no controller emulation, no repeat of RC6 experiment. |
-| Closed / excluded | Aimed firearm strikes; melee-equipped V door kick | Aimed strikes failed even with controller; native availability unproven. Door-kick preference failed R49. Owner removed both from objectives. Retain current accepted behavior. |
-| Known regression / repair required | LMB (Larp More Better) runner compatibility | Recent changes have left the LMB side non-functional. VODKA remains the active runner. LMB/Both legacy installer and restore paths remain; diagnose the regression, apply a compatibility fix and verify LMB gameplay before marking it supported again. Root cause is not yet confirmed. |
-| Deferred | Additional runners, unsupported functions | No new runner work or unverified grapple-turn or other native behavior promoted. |
+## Separate work
+- Larp More Better runner compatibility is broken. Diagnose the regression separately, preserve rollback and verify affected runner behavior before claiming support. VODKA remains the supported runner. No additional runners are planned.
+- Keep an explicit decision list for the candidate-only pressure meter, vehicle replies, roof, surrender, pocket and photo shortcuts, motorcycle lean, radio and bicycle exceptions. Keep the earlier accepted H tap and hold behavior, talk and navigation as reference when reconciling differences from 1.1. Check aliases and hidden input dependencies before any transfer. These are not a new manual test list.
+- At the next authorized release, align the profile, embedded defaults, version, guide, change history and provenance. Run the full automated checks, including the new stable regression checks. Publish a single flat Windows x64 ZIP with checksums and a rollback path. Keep ordinary production diagnostics off.
 
-## Proposed consolidated next build
+## Closed or deferred
+- Standalone camera switching failed in RC4. The requested candidate layout reserves right bracket for cycling settings while Down is held and leaves both brackets and backslash unassigned otherwise. The revised shortcut is unverified. Ping remains unresolved and multiplayer dependence is unconfirmed. No further camera or Ping testing is planned.
+- Hook attachment is automatic and held C detachment is accepted. Further grapple, train and special vehicle testing is closed. Do not infer a pass from a skip.
+- Standing TV entry in the Chapter 2 motel remains blocked pending precise native input evidence. Seated and bed use are separate. Leave the failed entry experiment out. See [upstream discussion](https://github.com/FiveNine/truekeys/issues/333).
+- Aimed firearm strikes and melee-equipped V door kicks are excluded. Unverified grapple turning, experimental melee strafe, MMB reassignment and additional runners remain deferred.
 
-Start from Baseline 17. First implement and cheaply validate the function catalogue, contextual labels, dependency explanation and a selective move planner for demonstrably safe functions, with stock/custom fixtures. Include only upstream fixes demonstrably applicable to these mechanisms. Keep actual default gameplay mappings, native-only rules, F4/Backspace, profile/restore protection and production logging behavior intact. No generic remapping of uncertain runtime-owned combat functions. No TV work unless the evidence gate is satisfied before build.
+## Acceptance policy
 
-One optimized Windows candidate only after substantive implementation, preflight and approved public publication. Run all existing automated gates plus native/alias/group inheritance, shared-route preservation, unknown action round-trip, conflict rejection, undo, external edit/save failure and pending target regression tests. Focus manual verification on function search, contextual clarity, selective move and whole-key fallback, safe refusal, cancel/undo, reversible save/reload and affected function behavior; no routine combat, TV or legacy runner regression matrix if untouched. If LMB repair is undertaken, explicitly verify the affected runner and retained VODKA behavior before announcing restored compatibility. Stable 1.1 remains immutable until explicit promotion. Diagnostic builds only when a specific unresolved runtime question warrants capture.
+Carry forward confirmed results. Repeat manual checks only for changed behavior or credible regression evidence. Preserve F4, Backspace recovery, editor persistence, profiles and safe restore. Use automation for unchanged paths. Keep diagnostic logs private.
 
-## Reference and historical records
-
-- [Baseline 17](BASELINE-17.md), [Baseline 16](BASELINE-16.md), [Baseline 15](BASELINE-15.md), [changelog](CHANGELOG.md)
-- [1.1 mapping reference](BINDINGS-1.1-REFERENCE.md), [historical R53 cheat sheet](BINDINGS-CHEAT-SHEET.md), [R54 research](RC13-ACTION-RESEARCH.md), [1.1 control evidence](V1.1-CONTROL-EVIDENCE.md)
-- [Historical original release requirements and RC13 build record](https://github.com/bencrow7-cpu/truekeys/blob/57f28527c165e6cba4e43b0c55fd8f6c227cca0e/docs/FINAL-RELEASE-REQUIREMENTS.md)
-- [Released source](https://github.com/bencrow7-cpu/truekeys/tree/e87fa484054c50651e910f75de3585098d862758), [Actions](https://github.com/bencrow7-cpu/truekeys/actions/runs/52041103577), [development standard](../AGENTS.md).
-
-No percentage is assigned to whole-game control coverage or future development: the remaining scope is not a fixed count of known game functions.
-
-## Upstream handoff
-
-[FiveNine/truekeys #333](https://github.com/FiveNine/truekeys/issues/333) received the mapping-neutral native evidence, verified downstream upstream-fix results, and standing TV limitation. The [sanitized exact action hash table and handoff record](UPSTREAM-NATIVE-FINDINGS.md) excludes personal mapping preferences and private logs. Monitor substantive upstream responses before reopening any evidence-blocked item.
+[Historical 1.1 roadmap](https://github.com/bencrow7-cpu/truekeys/blob/9639b10b9ac24d611fc263213460cbfc1a4ff8e0/docs/FINAL-RELEASE-REQUIREMENTS.md) · [Control evidence](V1.1-CONTROL-EVIDENCE.md) · [Action research](RC13-ACTION-RESEARCH.md) · [Changelog](CHANGELOG.md)

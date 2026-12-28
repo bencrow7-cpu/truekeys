@@ -65,6 +65,7 @@ mod picker;
 mod weapons;
 #[cfg(not(test))]
 mod srclookup;
+mod vehicle_boost;
 mod worldmap;
 mod fishing;
 #[cfg_attr(test, allow(dead_code))]
@@ -599,6 +600,7 @@ mod game {
         log: Log,
         hashes: Vec<u32>,
         cfg: Config,
+        boost: crate::vehicle_boost::Route,
         cfg_stamp: Option<(u64, u64)>,
         /// truekeys-status.txt: its text, how many times the file was read, when it is next written.
         status: String,
@@ -1061,6 +1063,7 @@ mod game {
             self.atm_amount_keys = cfg.atm_amount_keys();
             PRESSURE_ALT.store(matches!(cfg.pressure_key, Some(0x12 | 0xA4 | 0xA5)), Ordering::Relaxed);
             crate::confine::CONFINE.store(cfg.mouse.confine_cursor, Ordering::Relaxed);
+            self.boost = crate::vehicle_boost::Route::new(&cfg);
             self.cfg = cfg;
         }
 
@@ -4517,6 +4520,7 @@ mod game {
                 }
             }
         }
+        hooks::set_keyboard_boost(k.installed.nitrous && k.boost.active(state, focus.is_some() && !pad_mode));
         hooks::publish(&drive);
         if k.installed.pad {
             hooks::set_pad(buttons, lt, rt, stick);
@@ -5009,6 +5013,7 @@ mod game {
                 log,
                 hashes,
                 cfg: Config::default(),
+                boost: Default::default(),
                 cfg_stamp: None,
                 status: String::new(),
                 status_loads: 0,
@@ -5438,4 +5443,35 @@ fn stable_verified_controls() {
     assert!(hook.iter().any(|t|t.hold && matches!(t.what,What::Key(0x6f))));
     assert!(cfg.keybind.iter().any(|(a,k)|a=="VEH_HORN" && *k==0x47));
     assert!(!cfg.keybind.iter().any(|(a,k)|a.starts_with("VEH_QUICK_ABILITY") && *k==0x47));
+}
+
+#[test]
+fn stable_rc4_lighting_and_indicator_routes() {
+    use config::{Config, What, key_code};
+    let (cfg, notes) = Config::parse(include_str!("../../../config/truekeys-stable.ini"));
+    assert!(notes.is_empty(), "{notes:?}");
+    for (action, key) in [
+        ("VEH_HEADLIGHT_NEXT", "F5"), ("VEH_HEADLIGHT", "NumAdd"),
+        ("VEH_INDICATOR_RIGHT", "Right"), ("VEH_INDICATOR_LEFT", "Left"),
+        ("SWITCH_SHOULDER", "F16"),
+    ] {
+        let mut owners = cfg.keybind.iter().filter(|(a, _)| a == action);
+        assert_eq!(owners.next().map(|(_, k)| *k), key_code(key), "{action}");
+        assert!(owners.next().is_none(), "duplicate binding for {action}");
+    }
+    for (state, aim, alias, pulse) in [
+        ("car", false, "F5", false), ("motorbike", false, "F5", false),
+        ("foot", true, "F16", true),
+    ] {
+        let chain = cfg.chain(state, aim);
+        let ts = cfg.lookup(&chain, key_code("Y").unwrap()).unwrap();
+        assert_eq!(ts.len(), 1);
+        assert_eq!(ts[0].what, What::Key(key_code(alias).unwrap()));
+        assert_eq!(ts[0].tap, pulse);
+        assert!(!ts[0].short && !ts[0].hold && !ts[0].toggle);
+    }
+    for state in ["wheel", "radio", "passenger"] {
+        let chain = cfg.chain(state, false);
+        assert!(cfg.lookup(&chain, key_code("Y").unwrap()).unwrap().is_empty());
+    }
 }
