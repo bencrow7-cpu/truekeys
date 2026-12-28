@@ -1,5 +1,10 @@
 # TrueKeYs Swingers Edition · Baseline 1.0
 
+> [!IMPORTANT]
+> **Development on hold**
+>
+> Development is paused until we select a runner that works better for TrueKeYs than VODKA. Baseline 1.0 remains available for VODKA.
+
 ![Approved neon logo](installer/res/logo/swinger-edition.png)
 
 **Windows x64 · VODKA only · Production logging off**

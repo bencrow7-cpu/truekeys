@@ -1,5 +1,10 @@
 # TrueKeYs Swingers Edition · Baseline 1.0
 
+> [!IMPORTANT]
+> **Development on hold**
+>
+> Development is paused until we select a runner that works better for TrueKeYs than VODKA. Baseline 1.0 remains available for VODKA.
+
 Use VODKA only. LMB is unsupported. The active profile is [truekeys-stable.ini](../config/truekeys-stable.ini).
 
 Extract the full package separately. Close the game and launcher, back up the active INI, select the correct folder and VODKA executable, run the read-only check, then install. VODKA control suppression is automatic. Restore the previous package and backed-up settings to roll back.
