@@ -177,7 +177,7 @@ jobs:
           Copy-Item LICENSE unified-package/LICENSE.txt
           Copy-Item THIRD-PARTY.md unified-package/THIRD-PARTY.txt
           Copy-Item docs/STABLE.md unified-package/USER-GUIDE.md
-          @("Commit: $env:GITHUB_SHA", "Run: $env:GITHUB_RUN_ID", "Gameplay: Baseline 16 and RC6 verified improvements inherited; production packaging not independently play-tested", "Edition: TrueKeYs Swingers Edition Stable; Baseline 17 + confirmed RC3 controls; VODKA focus", "INI: confirmed RC3 controls on Baseline 17; production diagnostics disabled", "Dependency-cache-hit: ${{ steps.rust_cache.outputs.cache-hit }}") | Set-Content unified-package/BUILD-PROVENANCE.txt
+          @("Commit: $env:GITHUB_SHA", "Run: $env:GITHUB_RUN_ID", "Gameplay: Baseline 16 and RC6 verified improvements inherited; production packaging not independently play-tested", "Edition: TrueKeYs Swingers Edition Stable; Baseline 17 + confirmed RC3 and RC4 controls; VODKA focus", "INI: confirmed RC3 and RC4 controls on Baseline 17; production diagnostics disabled", "Dependency-cache-hit: ${{ steps.rust_cache.outputs.cache-hit }}") | Set-Content unified-package/BUILD-PROVENANCE.txt
       - name: Verify shared package and frozen helper
         shell: pwsh
         run: |
