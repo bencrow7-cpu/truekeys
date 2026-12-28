@@ -10,6 +10,6 @@ Extract the full package separately. Close the game and launcher, back up the ac
 
 ## Scope
 
-The packaged stable build predates this source update. No replacement release or new manual test cycle is implied. The stable branch retains legacy camera, Ping and special vehicle mappings outside the accepted changes. The proposed Down-held camera shortcut, experimental Ping routing and tap-C special vehicle behavior are outside this promotion.
+This Windows x64 build includes the confirmed lighting and horn/boost changes. Tap H to detonate or ring the bicycle bell in context. Hold H for the character menu. The F20 tap alias is isolated from Right Bracket. The runtime fallback and installer use the same stable profile. The stable branch keeps Right Bracket assigned to next camera without claiming a camera fix. It retains legacy Ping and special vehicle mappings outside the accepted changes. The proposed Down-held camera shortcut, experimental Ping routing and tap-C special vehicle behavior are outside this promotion.
 
 See the [remaining objectives](FINAL-RELEASE-REQUIREMENTS.md).

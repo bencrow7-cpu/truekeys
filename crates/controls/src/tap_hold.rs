@@ -89,7 +89,7 @@ impl TapHold {
         // the key's active section no longer uses short:/hold:.
         let mut keep = Vec::with_capacity(self.entries.len());
         for mut e in self.entries.drain(..) {
-            let still_same_mode = lookup(e.code).is_some_and(uses_short_or_hold);
+            let still_same_mode = lookup(e.code).is_some_and(|targets| targets == e.targets.as_slice());
             if held.contains(&e.code) {
                 if !still_same_mode {
                     continue;
@@ -105,7 +105,7 @@ impl TapHold {
                     }
                 }
                 keep.push(e);
-            } else if !e.entered_hold && still_same_mode {
+            } else if !e.entered_hold && still_same_mode && now.saturating_sub(e.pressed_at) < hold_ms {
                 for t in &e.targets {
                     if t.short {
                         let (from, to) = match t.window {
@@ -216,5 +216,39 @@ mod tests {
         th.clear();
         let s3 = th.step(550, cfg.hold_ms, cfg.tap_ms, true, &[], |c| c == e, |c| cfg.lookup(&foot, c));
         assert!(s3.held.is_empty() && s3.fired.is_empty());
+    }
+    #[test]
+    fn short_only_h_never_fires_on_late_release_or_changed_binding() {
+        let (cfg, notes) = Config::parse("[common]\nH = short:key:F20\n[foot]\n[car : common]\nH = short:key:F21\n");
+        assert!(notes.is_empty(), "{notes:?}");
+        let foot = cfg.chain("foot", false);
+        let car = cfg.chain("car", false);
+        let h = key_code("H").unwrap();
+        let f20 = key_code("F20").unwrap();
+        let mut th = TapHold::default();
+        let press = |th: &mut TapHold, now| th.step(now, 220, 120, true, &[h], |_| false, |c| cfg.lookup(&foot, c));
+        assert!(press(&mut th, 100).fired.is_empty());
+        let tap = th.step(200, 220, 120, true, &[], |_| true, |c| cfg.lookup(&foot, c));
+        assert_eq!(tap.fired.len(), 1);
+        assert_eq!(tap.fired[0].0.what, What::Key(f20));
+        press(&mut th, 300);
+        // A frame stall can skip the held sample at 220 ms; release must still NOT detonate.
+        let late = th.step(520, 220, 120, true, &[], |_| true, |c| cfg.lookup(&foot, c));
+        assert!(late.fired.is_empty());
+        press(&mut th, 600);
+        let changed = th.step(650, 220, 120, true, &[], |_| true, |c| cfg.lookup(&car, c));
+        assert!(changed.fired.is_empty());
+    }
+    #[test]
+    fn stable_profile_short_h_and_ui_guards() {
+        let (cfg,notes)=Config::parse(include_str!("../../../config/truekeys-stable.ini"));
+        assert!(notes.is_empty(),"{notes:?}");
+        for state in ["foot","car","bicycle","wheel","menu","radio"] {
+            let chain=cfg.chain(state,false);
+            let h=key_code("H").unwrap();
+            let targets=cfg.lookup(&chain,h).unwrap_or_default();
+            let pulse=targets.iter().filter(|t| t.short && t.what==What::Key(0x83)).count();
+            assert_eq!(pulse, if matches!(state,"foot"|"car"|"bicycle"){1}else{0},"{state}");
+        }
     }
 }

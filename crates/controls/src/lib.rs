@@ -1220,9 +1220,11 @@ mod game {
     ///   shows nearby locations), MAINTAIN_RADAR_MODE and REVEAL_HUD (a tap shows the minimap) in
     ///   other input contexts.
     /// * 0x2001D, 0x2005A: the scopes' zoom (the D-pad up / down): the wheel's, not the arrows'.
-    const HIDDEN_BY_BINDING: [(u32, &str); 10] = [
+    const HIDDEN_BY_BINDING: [(u32, &str); 12] = [
         (0x20104, "VEH_HEADLIGHT"),
         (0x20283, "VEH_TOGGLE_HOOK_ATTACH"),
+        (0x201A0, "DETONATE"),
+        (0x201E8, "SHOW_SWITCH_CHARACTER"),
         (0x20075, "PICKUP"),
         (0x20103, "PHONE"),
         (0x2021E, "PHONE"),

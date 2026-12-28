@@ -98,6 +98,7 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
+          Copy-Item config/truekeys-stable.ini config/truekeys.ini -Force
           cargo build --locked --release -p truekeys-runtime --features standin,production --target-dir target/standin
           if ($LASTEXITCODE -ne 0) { throw 'VODKA build failed' }
           python tools/test_v11_release.py --runtime target/standin/x86_64-pc-windows-msvc/release/truekeys_runtime.dll
