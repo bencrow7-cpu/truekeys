@@ -105,6 +105,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Production runtime marker check failed' }
           python tools/build_icon_library.py
           if ($LASTEXITCODE -ne 0) { throw 'Icon build failed' }
+      - name: Restore stock editor fixture after embedding the stable runtime profile
+        run: git restore --source=HEAD -- config/truekeys.ini
       - name: Test layered editor against stock and custom fixtures
         shell: pwsh
         run: |
