@@ -4,9 +4,9 @@
 
 **Windows x64 · VODKA only · Production logging off**
 
-[Download Baseline 1.0](https://github.com/bencrow7-cpu/truekeys/releases/download/swingers-edition-v1.1.0/TrueKeYs-Swingers-Edition-1.1-Windows-x64.zip) · [Controls and installation](docs/STABLE.md) · [Active configuration](config/truekeys-stable.ini)
+[Download Baseline 1.0](https://github.com/bencrow7-cpu/truekeys/releases/download/baseline-1.0/TrueKeys-Baseline-1.0-Windows-x64.zip) · [Controls and installation](docs/STABLE.md) · [Active configuration](config/truekeys-stable.ini)
 
-Baseline 1.0 is the sole starting point for future changes. The download retains its original 1.1 filename and tag to preserve existing links. The binaries and mappings are unchanged.
+Baseline 1.0 is the sole starting point for future changes. The binaries and mappings are unchanged.
 
 > [!WARNING]
 > Larp More Better (LMB) is unsupported. Select VODKA only, even if the installer displays other options.
