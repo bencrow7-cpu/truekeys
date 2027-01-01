@@ -1,16 +1,33 @@
-# TrueKeYs Swingers Edition · Baseline 1.0
+# CNF stable baseline · RC4.3
 
-> [!IMPORTANT]
-> **Development on hold**
->
-> Development is paused until we select a runner that works better for TrueKeYs than VODKA. Baseline 1.0 remains available for VODKA.
+The stable build is the unchanged RC4.3 Windows x64 package for CNF 2.0 (`cnf-ee424ca0e9`) and game 1.0.2.1. It uses the [TrueKeys 0.7.1 CNF code](https://github.com/FiveNine/truekeys/tree/v0.7.1) with Swingers controls and RC4.2 prompt corrections.
 
-Use VODKA only. LMB is unsupported. The active profile is [truekeys-stable.ini](../config/truekeys-stable.ini).
+## Install or upgrade
 
-Extract the full package separately. Close the game and launcher, back up the active INI, select the correct folder and VODKA executable, run the read-only check, then install. VODKA control suppression is automatic. Restore the previous package and backed-up settings to roll back.
+1. Close the game, CNF and the previous editor. Keep the existing AVRT files and `TrueKeys-CNF2-backup` folder in place.
+2. Extract the entire Windows package to a writable folder outside the game and CNF. Keep `truekeys.exe` and `CNFSetup.exe` together.
+3. Run `truekeys.exe`. On **Install**, select the CNF folder containing `launch.cmd`, choose **Check files** and verify the game path.
+4. For RC2 through RC4.2, select **Update to RC4.3**. If you expected an upgrade and only see **Install**, recheck the selected folder and backup before continuing. If RC4.3 is already installed, no action is needed.
+5. Close the editor and start CNF with `launch.cmd`.
 
-## Accepted controls
+Upgrades save a copy of the current INI and previous starter, then replace only `bin\avrt_truekeys.dll`. The shared loader, existing AVRT add-on, game files and saved bindings stay in place. A fresh install requires the supported local AVRT add-on and disables VISE keyboard mapping. Keep only one keyboard mapper active.
 
-- Confirmed controls include one headlight step per Y press through a complete cycle, independent indicators, no seat change on Left Arrow, and shoulder switching with Y while aiming. Preserve the direct F5 alias and the separate F16 aim pulse. The hidden standard headlight mapping follows NumAdd to keep it off Right Arrow.
-- Other confirmed controls include G horn and V boost under throttle, Z look-behind, held C detachment after automatic attachment, and E item cycling inside the Tab wheel. The source now includes the vehicle input routing required for horn and boost separation.
-- Preserve automatic VODKA suppression, F4 persistence, Backspace recovery, safe profile handling and production logging off. Six-minute rotation belongs to diagnostic candidates only.
+## Controls
+
+Use **Pause → Key Bindings** or the **Settings** fallback. Use the desktop editor for advanced bindings with CNF closed. [Baseline controls](../config/truekeys-stable.ini) include right-click for NPC lock-on, middle-click for NPC interaction and P for the pressure meter. F11 opens the CNF overlay and F4 hands the mouse to a separate overlay. Scripted prompts may still show a different key.
+
+## Recovery
+
+With the game and CNF closed, **Roll back CNF update** restores the previous verified starter and retains the current INI. **Restore original files** removes TrueKeys and restores the pre-install files, including AVRT.
+
+## Verification
+
+The original RC4.3 package keeps its name and checksums. The build passed 656 controls, host and runtime tests, 65 editor tests and 25 setup and recovery tests. These checks do not verify live gameplay or third-party add-on behavior. Use the included `CNF-Tests.html` for in-game checks.
+
+| File | SHA-256 |
+| --- | --- |
+| `TrueKeys-CNF-RC4.3-Windows-x64.zip` | `add908d1b5cb25dd4a6c544694a591359b1c1aa2aaa2c13c1fc57c3473ca87b4` |
+| `truekeys.exe` | `ca14557687259d3517178b6ebeb56f498c2856933a29d3dc2e4b763953380c1e` |
+| `CNFSetup.exe` | `e155af09de1d086d39d8fea4fe59d7778de1433962f3c8847a2a961ecc6b3d65` |
+
+[Previous VODKA guide](https://github.com/bencrow7-cpu/truekeys/blob/9591e1ce8aa3989b661add8a8a10c7ad15de7ff4/docs/STABLE.md)
