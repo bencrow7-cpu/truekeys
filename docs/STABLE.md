@@ -1,6 +1,6 @@
 # CNF stable baseline · RC4.3
 
-The stable build is the unchanged RC4.3 Windows x64 package for CNF 2.0 (`cnf-ee424ca0e9`) and game 1.0.2.1. It uses the [TrueKeys 0.7.1 CNF code](https://github.com/FiveNine/truekeys/tree/v0.7.1) with Swingers controls and RC4.2 prompt corrections.
+CNF 2.0 is the priority runner for development and testing. The stable build is the unchanged RC4.3 Windows x64 package for CNF 2.0 (`cnf-ee424ca0e9`) and game 1.0.2.1. It uses the [TrueKeys 0.7.1 CNF code](https://github.com/FiveNine/truekeys/tree/v0.7.1) with Swingers controls and RC4.2 prompt corrections.
 
 [Download Windows x64](https://github.com/bencrow7-cpu/truekeys/releases/download/cnf-rc4.3/TrueKeys-CNF-RC4.3-Windows-x64.zip) · [RC4.3 source](https://github.com/bencrow7-cpu/truekeys/releases/download/cnf-rc4.3/TrueKeys-CNF-RC4.3-Source.zip) · [SHA-256](https://github.com/bencrow7-cpu/truekeys/releases/download/cnf-rc4.3/SHA256SUMS.txt)
 
@@ -26,7 +26,9 @@ With the game and CNF closed, **Roll back CNF update** restores the previous ver
 
 ## Verification
 
-The original RC4.3 package keeps its name and checksums. The build passed 656 controls, host and runtime tests, 65 editor tests and 25 setup and recovery tests. These checks do not verify live gameplay or third-party add-on behavior. Use the included `CNF-Tests.html` for in-game checks.
+**In-game testing · January 1, 2027** — All functions tested so far worked as expected on CNF 2.0 with RC4.3. Testing has been limited, and coverage of other configurations and third-party add-ons remains incomplete.
+
+The original RC4.3 package keeps its name and checksums. The build passed 656 controls, host and runtime tests, 65 editor tests and 25 setup and recovery tests. These automated checks are separate from the in-game results above. Use the included `CNF-Tests.html` for in-game checks.
 
 | File | SHA-256 |
 | --- | --- |

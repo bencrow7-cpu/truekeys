@@ -1,6 +1,8 @@
 # TrueKeYs Swingers Edition · CNF Stable
 
-**RC4.3 is the current stable baseline.** Development has resumed on CNF. Future changes start from this build. The package and installer retain the RC4.3 label.
+**CNF 2.0 is now the priority runner for development and testing.** RC4.3 remains the stable baseline for future changes.
+
+In-game testing has been limited so far. All functions tested on CNF 2.0 have worked as expected.
 
 ![Swingers Edition](installer/res/logo/swinger-edition.png)
 
