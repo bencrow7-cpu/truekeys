@@ -2,6 +2,10 @@
 
 The stable build is the unchanged RC4.3 Windows x64 package for CNF 2.0 (`cnf-ee424ca0e9`) and game 1.0.2.1. It uses the [TrueKeys 0.7.1 CNF code](https://github.com/FiveNine/truekeys/tree/v0.7.1) with Swingers controls and RC4.2 prompt corrections.
 
+[Download Windows x64](https://github.com/bencrow7-cpu/truekeys/releases/download/cnf-rc4.3/TrueKeys-CNF-RC4.3-Windows-x64.zip) · [RC4.3 source](https://github.com/bencrow7-cpu/truekeys/releases/download/cnf-rc4.3/TrueKeys-CNF-RC4.3-Source.zip) · [SHA-256](https://github.com/bencrow7-cpu/truekeys/releases/download/cnf-rc4.3/SHA256SUMS.txt)
+
+Use `TrueKeys-CNF-RC4.3-Source.zip` for the CNF code and build notes. GitHub’s automatic source archives contain the historical VODKA tree.
+
 ## Install or upgrade
 
 1. Close the game, CNF and the previous editor. Keep the existing AVRT files and `TrueKeys-CNF2-backup` folder in place.
@@ -27,6 +31,7 @@ The original RC4.3 package keeps its name and checksums. The build passed 656 co
 | File | SHA-256 |
 | --- | --- |
 | `TrueKeys-CNF-RC4.3-Windows-x64.zip` | `add908d1b5cb25dd4a6c544694a591359b1c1aa2aaa2c13c1fc57c3473ca87b4` |
+| `TrueKeys-CNF-RC4.3-Source.zip` | `d6d92b53b3bf56765029d4c4ac7b5cbee0f679b465a72f46b36aff742d1ec622` |
 | `truekeys.exe` | `ca14557687259d3517178b6ebeb56f498c2856933a29d3dc2e4b763953380c1e` |
 | `CNFSetup.exe` | `e155af09de1d086d39d8fea4fe59d7778de1433962f3c8847a2a961ecc6b3d65` |
 

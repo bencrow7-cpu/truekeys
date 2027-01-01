@@ -6,12 +6,14 @@
 
 **Windows x64 · CNF 2.0 (`ee424ca0e9`) · Game 1.0.2.1 · TrueKeys 0.7.1**
 
+[Download Windows x64](https://github.com/bencrow7-cpu/truekeys/releases/download/cnf-rc4.3/TrueKeys-CNF-RC4.3-Windows-x64.zip) · [RC4.3 source](https://github.com/bencrow7-cpu/truekeys/releases/download/cnf-rc4.3/TrueKeys-CNF-RC4.3-Source.zip) · [SHA-256](https://github.com/bencrow7-cpu/truekeys/releases/download/cnf-rc4.3/SHA256SUMS.txt)
+
 [Installation and recovery](docs/STABLE.md) · [Baseline bindings](config/truekeys-stable.ini) · [Checksums](docs/STABLE.md#verification)
 
 The CNF build keeps the Swingers controls, native mouse look, in-game rebinding and RC4.2 prompt corrections. TrueKeys startup logs, runtime logs and diagnostics are disabled.
 
 > [!IMPORTANT]
-> The CNF package is privately distributed. The public code and [Baseline 1.0 release](https://github.com/bencrow7-cpu/truekeys/releases/tag/baseline-1.0) are for the previous VODKA version. Do not use the VODKA installer on CNF or overwrite the shared `bin\avrt.dll` with a standalone DLL.
+> Use the **RC4.3 source** link above for CNF. The repository’s older build files, GitHub’s automatically generated source archives and [Baseline 1.0 release](https://github.com/bencrow7-cpu/truekeys/releases/tag/baseline-1.0) are for the previous VODKA version. Do not use the VODKA installer on CNF or overwrite the shared `bin\avrt.dll` with a standalone DLL.
 
 ## Credits and license
 
