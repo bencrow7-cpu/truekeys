@@ -34,7 +34,7 @@ pub fn researched_label(name: &str) -> Option<ResearchedLabel> {
         "ID_2D2" => ("Unidentified left-direction context action", Unresolved, "Shares the native left-direction source on foot; exact prompt unknown."),
         "ID_2D3" => ("Unidentified right-direction context action", Unresolved, "Shares the native right-direction source on foot; exact prompt unknown."),
         "ID_34B" => ("Weapon wheel companion (unidentified)", Unresolved, "Accepted configuration pairs it with OPEN_WHEEL_MENU. Exact independent purpose remains unverified; preserve the pair."),
-        "WEAPON_SUB_ACTION" => ("Weapon secondary action (unverified)", Unresolved, "Native name indicates a weapon sub-action, not a verified submarine action. Exact weapon/prompt behavior is unknown."),
+        "WEAPON_SUB_ACTION" => ("Weapon secondary action (possible quick throw)", Unresolved, "Default controller guides document cover on a shoulder-button tap and quick throw while aiming on a hold. A related native INI groups this action with COVER_AIM and CONCEAL_WEAPON. Exact action identity and timing are not independently verified; retain the native route."),
         "CONTEXT_RT" => ("Context-sensitive right-trigger action", Unresolved, "Native contextual input used by scripted activities/pressure controls. Not an independent confirmed action for any one gameplay function."),
         "ID_16B" => ("Alternate next camera (hash-derived)", HashDerived, "Candidate name INPUT_NEXT_CAMERA_ALT matches both script and enum hashes at this index. Actual function is untested."),
         "ID_2B" => ("Alternate character switch (hash-derived)", HashDerived, "Candidate name INPUT_SWITCH_CHARACTER_ALT matches both script and enum hashes at this index. Actual function is untested."),
@@ -95,8 +95,37 @@ pub fn action_note(name: &str) -> Option<&'static str> {
     if let Some(info) = researched_label(name) { return Some(info.note); }
     let name = name.trim().to_ascii_uppercase();
     Some(match name.strip_prefix("INPUT_").unwrap_or(&name) {
-        "CONCEAL_WEAPON" => "Conceal or holster weapon in its applicable context; not identical to cover.",
-        "COVER_AIM" => "Aiming while using cover; not independently verified as a required companion of COVER.",
+        "CONCEAL_WEAPON" => "Contextual weapon concealment. Gameplay guides document automatic vehicle holstering and concealed holstered sidearms, but not a separate conceal button. Longarms can remain visible. Exact native action behavior unverified; retain its existing assignment.",
+        "COVER_AIM" => "Contextual cover aiming. Default controls separate cover entry from aiming in cover. Likely related to the cover family, but independent native behavior is unverified; retain its existing assignment.",
+        "COVER" => "Default controller shoulder-button tap enters or leaves cover. While aiming a sustained press may perform quick throw; exact native companion action remains unverified.",
+        "VEH_GRAPPLING_HOOK" | "VEH_TOGGLE_HOOK_ATTACH" => "Tow/hook equipment context. External guides document hook release with the right direction even while driving; automatic attachment on contact is also reported. Which individual native ID owns release is unverified. Keep the related pair until isolated.",
+        "VEH_TRAIN_DECOUPLE" => "Train coupling context; normally mutually exclusive with driving an ordinary road vehicle. Native availability unverified.",
+        "VEH_SHUFFLE" => "Potential vehicle seat shuffle; exact trigger and eligibility unverified. Character switching and passenger commands have separate documented controller combinations; do not equate them with this native ID.",
+        "VEH_TOGGLE_EXTERIOR" => "Contextual vehicle exterior action; exact equipment and prompt unverified. Vehicle menu lights/windows/roof actions are documented; this ID is not uniquely identified.",
+        "VEH_DRIVE_ASSIST" => "Potential vehicle driving assistance; do not equate this ID with VEH_AUTODRIVE_TOGGLE. Documented Auto Drive uses a cinematic view and dedicated prompt. Exact native behavior unverified.",
+        "VEH_AUTODRIVE_TOGGLE" => "Documented Auto Drive uses the cinematic camera and an enable/disable prompt, usually hold Circle/B. Exact native mapping unverified; ordinary duck and Auto Drive may be context separated.",
+        "VEH_JUMP" | "VEH_TRAVERSAL" | "VEH_DROP_PROJECTILE" => "Specialized vehicle action; not ordinary handbrake or bicycle jump. Exact eligible vehicles and simultaneous handbrake availability unverified.",
+        "VEH_HANDBRAKE" | "VEH_HANDBRAKE_ALT" => "Land vehicle handbrake family. Do not classify bicycle jump, helicopter strafe or boat sprint as ordinary road-car conflicts; specialized vehicle co-availability remains unverified.",
+        "VEHICLE_MELEE" => "External in-game Help describes vehicle door strikes in cars and kicks on bikes/scooters. Separate vehicle classes; exact eligibility for callout, transition and window prompts remains unverified.",
+        "VEHICLE_CALLOUT" | "VEH_TRANSITION" | "VEH_SMASH_WINDOW" => "Distinct vehicle interaction prompts; precise activation conditions unverified. Do not group solely because they share a native key with vehicle melee.",
+        "VEH_QUICK_ABILITY_TAP" | "VEH_QUICK_ABILITY_HOLD" | "VEH_QUICK_ABILITY_HOLD_DELAYED" | "VEH_QUICK_ABILITY_HOLD_TRIGGER" => "Vehicle quick-ability timing family. Controller guides document horn and nitrous sharing a stick button; nitrous has press/hold modes on equipped vehicles. Exact native member or duplication with CAR_BOOST remains unverified.",
+        "VEH_CAR_BOOST" => "Dedicated native car boost; distinct from horn assignment. Nitrous is documented for equipped cars and motorcycles; relationship to the native quick-ability family remains unverified.",
+        "PHONE" | "PHONE_RESPOND" | "PHONE_CAMERA_TAP" => "Phone context. Default direction tap opens phone and hold opens WAiNK; scope directions apply while aiming. An open phone or incoming notification can coexist with a gameplay state; preserve phone input ownership.",
+        "TOGGLE_WEAPON_SCOPE" => "Weapon-specific scope/view action; default aiming controls include scope directions and right-stick-click view/throw-path. Exact native toggle semantics unverified.",
+        "SELECT_RADAR_MODE" | "MAINTAIN_RADAR_MODE" | "REVEAL_HUD" => "Radar/quick-navigation family; default direction tap shows HUD or minimap, hold opens quick navigation. Preserve timing; investigate drop/other prompt only if it is simultaneously available.",
+        "QUICK_SWAP_WEAPON" => "Default controller quick swap while aiming, on the same button as ordinary vehicle interaction. A nearby entry prompt while aiming is a conditional edge case; not a general remap requirement.",
+        "ENTER" => "Default controller interact/vehicle entry, generally outside firearm aim; quick swap uses the same original button in the aiming context.",
+        "PICKUP" => "Ground weapon pickup uses a nearby prompt according to control guides; distinguish from NPC reply, loot and carrying. Concurrent reachable prompts remain possible but unverified.",
+        "LOOT" | "LOOT2" | "LOOT3" | "PICKUP_CARRIABLE" | "PICKUP_CARRIABLE2" | "REVIVE" => "Prompt-driven interaction family, not equivalent to all NPC greetings. Preserve contextual guards and unrelated native members.",
+        "OPEN_VEHICLE_TRUNK_MENU" => "Trunk storage/loadout requires nearby vehicle interaction according to guides; normal holster tap and loadout hold are separate. Exact native ownership unverified.",
+        "DROP_AMMO" => "Contextual ammunition drop; not ordinary crouch, and exact availability/gesture is unverified. Preserve until reproduced.",
+        "ITEM_HAND_SWAP" | "QUICK_USE_ITEM" | "QUICK_USE_ITEM_ALT" => "Item-specific native actions. Exact item/prompt and timing unverified; not ordinary radio or indicator actions.",
+        "SHOW_SWITCH_CHARACTER" => "Hold the native right-direction input to open the partner/character menu; the separate SWITCH_CHARACTER action selects/switches character where available. User reports this hold menu also on the direction used for the right vehicle indicator. Preserve menu access and native timing independently of towing equipment.",
+        "SWITCH_CHARACTER" => "Character switching action distinct from opening the partner/character menu. Default controller uses held right direction plus the right shoulder button; the custom physical selection key can differ. Character and partner menus may remain available in vehicles, so do not assume an on-foot-only context.",
+        "TAG_TARGET" => "External in-game Help reports tagging a focused target when its prompt appears. Not a normal character-switch action; context can require aim/focus.",
+        "STUNT_JUMP_RETRY" | "STUNT_JUMP_AUTO_START" => "Stunt-jump activity inputs. Exact eligibility and timing unverified; potential conflict with boost only if stunt action is available while accelerating.",
+        "VEHICLE_RESET" => "Likely scenario-specific vehicle reset. Native availability not established during ordinary driving or map opening.",
+        "AMBIENT_INSPECT" | "PING_SP" | "CONSUMABLE_INFO_CARD" => "Separate native inspection, ping and consumable-information contexts; exact simultaneous availability unverified. Preserve current assignments pending concrete conflict.",
         "OPEN_EMOTE_WHEEL" => "Open the emote wheel in the applicable social context.",
         "INTERACT_LOCKON_TARGET_INFO" => "Show information about a focused target; distinct from starting lock-on.",
         "INTERACT_LOCKON_STUDY_BINOCULARS" => "Study or scan a target through binoculars; separate from normal cover.",
@@ -126,10 +155,10 @@ pub fn action_note(name: &str) -> Option<&'static str> {
         "SWITCH_SHOULDER" => "Shoulder switch while aiming; the same physical key can operate vehicle lights in a different state.",
         "THROW_CANCEL" => "Native throw cancellation/drop when the item and aim context permit it. For the precision-throw route, release aim before cancellation as described in the configured layer.",
         "THROWABLE_INCREASE_THROW_SPEED" | "THROWABLE_DECREASE_THROW_SPEED" => "Native throwable speed/aim controls; not the ordinary melee timing family.",
-        "DROP_WEAPON" => "Weapon drop prompt, distinct from putting down a food/drink or miscellaneous carried object.",
+        "DROP_WEAPON" => "Weapon drop prompt, distinct from put-down for a carried food/drink/object. Documented loadout drop actions do not establish this native ID is active in ordinary armed walking; verify only with an actual drop prompt.",
         "RELOAD" => "Firearm reload; the native key can also carry the contextual throw-cancel function.",
         "VEH_HEADLIGHT_NEXT" => "Vehicle headlight mode cycle, independent of the aiming shoulder-switch context.",
-        "VEH_INDICATOR_LEFT" | "VEH_INDICATOR_RIGHT" => "Left/right vehicle indicators; separate from the on-foot/radio controls on those keys.",
+        "VEH_INDICATOR_LEFT" | "VEH_INDICATOR_RIGHT" => "Left/right vehicle indicators; documented controller direction taps. Separate from on-foot controls. A road towing vehicle can also use the right direction to release a tow hook while moving; a genuine potential shared-state conflict if both actions are active.",
         "FRONTEND_CANCEL" | "GAME_MENU_CANCEL" => "Back/cancel in the game's menus. The VISE overlay separately uses its configured toggle and Backspace navigation/recovery.",
         "SURRENDER" => "Surrender in an applicable social or law interaction; no claim that the key starts surrender in ordinary gameplay.",
         "INTERACT_MIDDLE_FINGER" => "Contextual rude gesture when offered; separate from normal armed attack.",
@@ -137,14 +166,14 @@ pub fn action_note(name: &str) -> Option<&'static str> {
         "SCRIPTED_FLY_ZDOWN" => "Scripted vertical descent in a flying activity; not ordinary aircraft throttle.",
         "DANCE" => "Dance when an activity prompt owns the input; avoid carrying this press into combat. RC2 observed extensive DANCE reads during a native Mouse1 activity. RC3 tests only a single exact prompt; no confirmed television identity.",
         "DANCE_MOVE_B" => "Dance move B in a prompted dance activity; not the firearm trigger outside that activity.",
-        "TOGGLE_HOLSTER" => "Draw or holster on the native prompt; PR #283 reports a camera flash conflict when this action shares a key. Test photo mode separately.",
+        "TOGGLE_HOLSTER" => "Default controller tap draws/holsters; holding opens the loadout. Vehicle holster behavior can be automatic or manual. PR #283 reports camera flash interference; retain prompt and timing boundaries.",
         "SNIPER_ZOOM" => "Scope or binocular zoom; other native zoom actions may depend on the equipped sight. JF v1.5.0 reports removing competing movement inputs.",
         "SNIPER_ZOOM_IN_ONLY" => "Scope zoom in when native zoom is available; keep normal walking and mouse aiming independent.",
         "SNIPER_ZOOM_OUT_ONLY" => "Scope zoom out when native zoom is available; preserve ordinary movement outside scope view.",
         "CONTEXT_LT" => "Scripted left-trigger prompt, e.g. activity interaction or held contextual viewing. Not proof of a unique television control.",
         "SCRIPT_LT" => "Scripted left-trigger action. RC4 mapper snapshots confirm Mouse2 and controller LT in the exclusive script context; RC5 tests the native route.",
         "SCRIPT_RT" => "Scripted right-trigger action. RC4 native mapper snapshots confirm Mouse1 and controller RT in the exclusive script context; RC5 tests the native route. Not ordinary firearm fire or a uniquely identified TV action.",
-        "WEAPON_SPECIAL" => "Weapon-specific special interaction; do not assume it is the same on all weapons.",
+        "WEAPON_SPECIAL" | "WEAPON_SPECIAL_TWO" | "WEAPON_SPECIAL_THREE" => "Weapon-specific contextual interaction; do not assume identical behavior across weapons or that a phone or menu direction consumes it. Exact weapon and prompt requirements are unverified.",
         _ => return None,
     })
 }
@@ -348,6 +377,18 @@ pub fn family_previews(model: &Model, key: &str) -> Vec<FamilyPreview> {
 mod tests {
     use super::*;
     use crate::editor::{actions, doc::Doc};
+
+    #[test]
+    fn contextual_overlap_research_keeps_uncertain_native_identity() {
+        let secondary = researched_label("INPUT_WEAPON_SUB_ACTION").unwrap();
+        assert_eq!(secondary.evidence, Evidence::Unresolved);
+        assert!(secondary.note.contains("not independently verified"));
+        assert!(action_note("CONCEAL_WEAPON").unwrap().contains("unverified"));
+        assert!(action_note("COVER_AIM").unwrap().contains("unverified"));
+        assert!(action_note("VEH_GRAPPLING_HOOK").unwrap().contains("while driving"));
+        assert!(action_note("VEH_DRIVE_ASSIST").unwrap().contains("do not equate"));
+        assert!(action_note("VEH_QUICK_ABILITY_HOLD").unwrap().contains("unverified"));
+    }
 
     #[test]
     fn r50_context_notes_separate_verified_and_deferred_actions() {

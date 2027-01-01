@@ -1,336 +1,124 @@
-//! The Install tab: pick the game folder, install, update or uninstall truekeys.
-
-use std::path::PathBuf;
-use std::sync::mpsc;
-
-use eframe::egui::{self, RichText};
-
-use super::{theme, Shared};
-use crate::core::{self, DiskInstallState, Loader, Status};
-use crate::pengvin;
-#[cfg(windows)]
-use crate::app::runner_targets::RunnerTarget;
-use crate::app::runner_adapters::{self, VodkaOperation as Job};
-
-/// A status in words, and whether it is good news.
-pub fn describe(s: &Status) -> (String, bool) {
-    let Some(game) = &s.game else {
-        return ("No supported game exe in this folder. Pick the folder that has the game's .exe.".into(), false);
-    };
-    let game = core::file_name(game);
-    let pengvin = match (s.pengvin(), s.vodka) {
-        (true, true) => " It is set up for PengVIn and VODKA too.",
-        (true, false) => " It is set up for PengVIn too.",
-        (false, true) => " It is set up for VODKA too.",
-        (false, false) => "",
-    };
-    match s.loader {
-        Loader::Truekeys { current: true } => (format!("{} is installed and up to date ({game}).{pengvin}", crate::PRODUCT_NAME), true),
-        Loader::Truekeys { current: false } => (format!("An older {} installation is present ({game}). Update to this version.{pengvin}", crate::PRODUCT_NAME), true),
-        Loader::Original => (format!("Supported game found ({game}). Ready to install."), true),
-        Loader::Missing if s.original_kept => (format!("Supported game found ({game}). Ready to install."), true),
-        Loader::Missing => (format!("The game's {} is missing: restore the game's files first.", core::LOADER), false),
-        Loader::Unknown => (format!("{} here isn't the game's own (another mod?). Put the game's file back first.", core::LOADER), false),
-    }
+use super::{theme,logo,Shared};
+use eframe::egui::{self,RichText};
+use std::sync::mpsc::{self,Receiver,TryRecvError};
+type Reply=Result<String,String>;
+fn worker(op:&str,root:&str,game:&str,token:&str)->Reply{
+ let path=std::env::current_exe().map_err(|e|e.to_string())?.with_file_name("CNFSetup.exe");
+ if crate::hash::file(&path).map_err(|e|format!("Check CNFSetup.exe ({e})"))?!="e155af09de1d086d39d8fea4fe59d7778de1433962f3c8847a2a961ecc6b3d65"{return Err("Extract both programs from the same RC4.3 archive.".into())}
+ let mut cmd=std::process::Command::new(path);
+ #[cfg(windows)] std::os::windows::process::CommandExt::creation_flags(&mut cmd,0x08000000);
+ let out=cmd.args([op,root.trim(),if game.trim().is_empty(){"-"}else{game.trim()},token]).output().map_err(|e|e.to_string())?;
+ let text=String::from_utf8_lossy(&out.stdout).trim().to_string();
+ if out.status.success(){Ok(text)}else if text.is_empty(){Err(format!("Setup stopped ({})",out.status))}else{Err(text)}
 }
-
-
-/// A finished job: the folder's status after it, and its log.
-struct Done {
-    status: Result<Status, String>,
-    disk: Option<DiskInstallState>,
-    log: Vec<String>,
-    error: Option<String>,
-    operation: Job,
-    #[cfg(windows)]
-    target: RunnerTarget,
+#[derive(Default)]
+pub struct InstallTab{
+ readback:Option<(String,String,Option<String>)>,root:String,game:String,started:bool,state:String,token:String,msg:String,
+ job:Option<Receiver<Reply>>,action:&'static str,confirm:&'static str,
 }
-
-pub struct InstallTab {
-    folder: String,
-    #[cfg(windows)]
-    vodka_exe: String,
-    /// Set up for PengVIn too, once the user has picked (shown on Linux). Until then: as the folder
-    /// has it.
-    pengvin: Option<bool>,
-    status: Option<Result<Status, String>>,
-    disk: Option<DiskInstallState>,
-    log: Vec<String>,
-    operation_error: Option<String>,
-    #[cfg(windows)]
-    inspected_target: Option<RunnerTarget>,
-    busy: Option<mpsc::Receiver<Done>>,
-    started: bool,
+fn field(ui:&mut egui::Ui,title:&str,hint:&str,path:&mut String){
+ theme::title(ui,title,None);
+ ui.horizontal(|ui|{
+ ui.add(egui::TextEdit::singleline(path).desired_width(ui.available_width()-116.).hint_text(hint).margin(egui::vec2(8.,6.)));
+ if ui.button("Browse…").clicked(){if let Some(p)=rfd::FileDialog::new().pick_folder(){*path=p.display().to_string()}}
+ });ui.add_space(10.);
 }
-
-impl InstallTab {
-    pub fn new() -> Self {
-        InstallTab { folder: String::new(), #[cfg(windows)] vodka_exe: String::new(), pengvin: None, status: None, disk: None, log: Vec::new(), operation_error: None, #[cfg(windows)] inspected_target: None, busy: None, started: false }
-    }
-
-    pub fn busy(&self) -> bool { self.busy.is_some() }
-
-    #[cfg(windows)]
-    pub fn refresh_from_shared(&mut self) {
-        self.started = false;
-        self.status = None;
-        self.disk = None;
-        self.log.clear();
-        self.operation_error = None;
-        self.inspected_target = None;
-    }
-
-    fn run(&mut self, job: Job, ctx: &egui::Context) {
-        if self.busy() { return; }
-        #[cfg(windows)]
-        let target = RunnerTarget::vodka(&self.folder, &self.vodka_exe);
-        #[cfg(windows)]
-        let dir = target.game_path().to_path_buf();
-        #[cfg(not(windows))]
-        let dir = PathBuf::from(self.folder.trim());
-        let (tx, rx) = mpsc::channel();
-        let ctx = ctx.clone();
-        let on_pengvin = self.pengvin;
-        let on_vodka = Some(true); // This tab always targets VODKA.
-        #[cfg(windows)]
-        let vodka_exe = target.vodka_exe().to_owned();
-        std::thread::spawn(move || {
-            let mut log = Vec::new();
-            let config = pengvin::config();
-            let config = config.as_deref();
-            let installing = job == Job::Install;
-            let mut error = runner_adapters::run_vodka_with(job, &mut log,
-                |_log| {
-                    #[cfg(windows)]
-                    { runner_adapters::vodka_preflight(&dir, &vodka_exe, _log) }
-                    #[cfg(not(windows))]
-                    { Ok(()) }
-                },
-                |operation, log| match operation {
-                    Job::Inspect => Ok(()),
-                    Job::Install => core::install(&dir, on_pengvin, on_vodka, config, log),
-                    Job::Uninstall => core::uninstall(&dir, config, log),
-                }).err();
-            let status = core::inspect(&dir).map_err(|e| format!("Can't read {}: {e}", dir.display()));
-            let disk = status.as_ref().ok().map(|s| s.disk_installation(&dir));
-            if installing && error.is_none() && !disk.is_some_and(DiskInstallState::current) {
-                error = Some("Installation completed but the on-disk verification did not confirm the current package.".into());
-            }
-            let _ = tx.send(Done { status, disk, log, error, operation: job, #[cfg(windows)] target });
-            ctx.request_repaint();
-        });
-        self.busy = Some(rx);
-    }
-
-    pub fn ui(&mut self, ui: &mut egui::Ui, shared: &mut Shared) {
-        let ctx = ui.ctx().clone();
-        if !self.started {
-            self.started = true;
-            self.folder = shared.settings.game_folder.clone();
-            #[cfg(windows)]
-            { self.vodka_exe = shared.settings.vodka_exe.clone(); }
-            if !self.folder.trim().is_empty() {
-                self.run(Job::Inspect, &ctx);
-            }
-        }
-        if let Some(rx) = &self.busy {
-            match rx.try_recv() {
-            Ok(mut done) => {
-                self.busy = None;
-                // A folder with the game in it becomes the app's game folder (the Bindings tab's too).
-                let supported = done.status.as_ref().is_ok_and(|s| s.game.is_some());
-                #[cfg(windows)]
-                {
-                    if runner_adapters::vodka_register(done.operation, done.error.is_none(), supported, done.disk.is_some_and(DiskInstallState::current)) {
-                        if !shared.register_runner_target(&done.target) {
-                            done.error = Some("Editor registration stopped: resolve pending binding changes first, then check again.".into());
-                        }
-                    }
-                    self.inspected_target = Some(done.target);
-                }
-                #[cfg(not(windows))]
-                if supported && done.error.is_none() {
-                    shared.register_game_folder(&self.folder);
-                }
-                self.operation_error = done.error.clone();
-                self.status = Some(done.status);
-                self.disk = done.disk;
-                if !done.log.is_empty() || done.error.is_some() {
-                    self.log = done.log;
-                    if let Some(e) = done.error {
-                        shared.toast(format!("Stopped: {e}"), false);
-                        self.log.push(format!("Stopped: {e}"));
-                    }
-                }
-            }
-            Err(mpsc::TryRecvError::Disconnected) => {
-                self.busy = None;
-                self.status = Some(Err("Installer worker did not return a result. Check again.".into()));
-                self.disk = None;
-                self.operation_error = Some("Installer worker did not return a result.".into());
-                shared.toast("Installer worker did not return a result. Check again.", false);
-                #[cfg(windows)]
-                { self.inspected_target = None; }
-            }
-            Err(mpsc::TryRecvError::Empty) => {}
-            }
-        }
-        let busy = self.busy.is_some();
-
-        super::page(ui, 720.0, |ui| {
-            super::logo::show(ui, super::logo::Kind::Install);
-            ui.label(RichText::new(format!("Install {}", crate::PRODUCT_NAME)).size(22.0).strong());
-            ui.label(theme::muted("Native keyboard and mouse controls. Pick the game folder (the one with the game's .exe), then install. Start the game the way you always do."));
-            ui.add_space(12.0);
-
-            theme::card().show(ui, |ui| {
-                ui.set_width(ui.available_width());
-                theme::title(ui, "Game folder", None);
-                ui.horizontal(|ui| {
-                    let w = ui.available_width() - 100.0;
-                    let edit = ui.add_enabled(!busy, egui::TextEdit::singleline(&mut self.folder).hint_text("The folder with the game's .exe").desired_width(w).margin(egui::vec2(8.0, 6.0)));
-                    if edit.lost_focus() && !self.folder.trim().is_empty() {
-                        self.run(Job::Inspect, &ctx);
-                    }
-                    if ui.add_enabled(!busy, egui::Button::new("Browse…").min_size(egui::vec2(92.0, 30.0))).clicked() {
-                        if let Some(p) = rfd::FileDialog::new().set_title("The game folder").pick_folder() {
-                            self.folder = p.display().to_string();
-                            self.log.clear();
-                            self.run(Job::Inspect, &ctx);
-                        }
-                    }
-                });
-                ui.add_space(6.0);
-                #[cfg(windows)]
-                let status = if RunnerTarget::matches_vodka(self.inspected_target.as_ref(), &self.folder, &self.vodka_exe) { self.status.as_ref() } else { None };
-                #[cfg(not(windows))]
-                let status = self.status.as_ref();
-                if busy {
-                    ui.horizontal(|ui| {
-                        ui.spinner();
-                        ui.label(theme::muted("Working…"));
-                    });
-                } else if let Some(s) = status {
-                    match s {
-                        Ok(s) => {
-                            if let Some(error) = &self.operation_error {
-                                status_line(ui, &format!("Stopped: {error}"), theme::BAD);
-                            } else if let Some(disk) = self.disk {
-                                status_line(ui, disk.message(), if disk.current() || disk == DiskInstallState::NotInstalled { theme::GOOD } else { theme::WARN });
-                            } else {
-                                let (text, good) = describe(s);
-                                status_line(ui, &text, if good { theme::GOOD } else { theme::WARN });
-                            }
-                            if !s.patched_copies.is_empty() {
-                                status_line(ui, "A legacy TrueKeys installation (a patched copy of the game) is here; it isn't needed any more. Uninstall removes it.", theme::WARN);
-                            }
-                        }
-                        Err(e) => status_line(ui, e, theme::BAD),
-                    }
-                }
-            });
-            ui.add_space(12.0);
-
-            let st = self.status.as_ref().and_then(|s| s.as_ref().ok());
-            #[cfg(windows)]
-            let pending_ok = shared.settings.pending_target_compatible(&self.folder);
-            #[cfg(not(windows))]
-            let pending_ok = true;
-            if !pending_ok {
-                ui.label(RichText::new("Resolve pending native binding changes before selecting another game folder.").color(theme::WARN));
-            }
-            #[cfg(windows)]
-            let current_target = RunnerTarget::matches_vodka(self.inspected_target.as_ref(), &self.folder, &self.vodka_exe);
-            #[cfg(not(windows))]
-            let current_target = true;
-            #[cfg(windows)]
-            if !current_target && !busy { ui.label(theme::muted("Check the current game and executable paths before installing or uninstalling.")); }
-            #[cfg(windows)]
-            let operation_ready = self.operation_error.is_none();
-            #[cfg(not(windows))]
-            let operation_ready = true;
-            let can_install = pending_ok && current_target && operation_ready && st.is_some_and(|s| s.game.is_some() && describe(s).1);
-            // Uninstall stays available for a checked target even after ownership preflight stops.
-            let installed = pending_ok && current_target && st.is_some_and(Status::anything);
-            let label = match st {
-                Some(s) if s.up_to_date() => "Reinstall",
-                Some(s) if s.installed() => "Update",
-                _ => "Install",
-            };
-
-            theme::card().show(ui, |ui| {
-                ui.set_width(ui.available_width());
-                theme::title(ui, "Your host", Some("Only if it applies to you: other hosts need nothing."));
-                #[cfg(not(windows))]
-                {
-                    let mut on = self.pengvin.unwrap_or(st.is_some_and(|s| s.pengvin()));
-                    theme::row(ui, "I use PengVIn (native Linux)", Some("Adds a second file and switches PengVIn's own keyboard and mouse mode off in its config.toml."), |ui| {
-                        ui.add_enabled_ui(!busy, |ui| {
-                            if theme::toggle(ui, &mut on).changed() {
-                                self.pengvin = Some(on);
-                            }
-                        });
-                    });
-                    theme::divider(ui);
-                }
-            });
-            #[cfg(windows)]
-            {
-                ui.add_space(8.0);
-                theme::card().show(ui, |ui| {
-                    theme::title(ui, "VODKA executable (optional)", Some("Inspect the actual executable's adjacent bindings.ini and mod folders. External files remain read-only."));
-                    ui.horizontal(|ui| {
-                        let w = ui.available_width() - 100.0;
-                        ui.add_enabled(!busy, egui::TextEdit::singleline(&mut self.vodka_exe).hint_text("Optional VODKA executable").desired_width(w));
-                        if ui.add_enabled(!busy, egui::Button::new("Browse…")).clicked() {
-                            if let Some(p) = rfd::FileDialog::new().set_title("VODKA executable").add_filter("Executable", &["exe"]).pick_file() {
-                                self.vodka_exe = p.display().to_string();
-                            }
-                        }
-                    });
-                    if ui.add_enabled(!busy && !self.folder.trim().is_empty(), egui::Button::new("Check (read-only)")).clicked() {
-                        self.run(Job::Inspect, &ctx);
-                    }
-                });
-            }
-            ui.add_space(16.0);
-
-            #[cfg(windows)]
-            let can_act_on_target = RunnerTarget::matches_vodka(self.inspected_target.as_ref(), &self.folder, &self.vodka_exe);
-            #[cfg(not(windows))]
-            let can_act_on_target = true;
-            ui.horizontal(|ui| {
-                if ui.add_enabled(!busy && can_install && can_act_on_target, theme::primary(label).min_size(egui::vec2(140.0, 36.0))).clicked() {
-                    self.run(Job::Install, &ctx);
-                }
-                if ui.add_enabled(!busy && installed && can_act_on_target, egui::Button::new("Uninstall").min_size(egui::vec2(110.0, 36.0))).clicked() {
-                    self.run(Job::Uninstall, &ctx);
-                }
-            });
-
-            if !self.log.is_empty() && can_act_on_target {
-                ui.add_space(16.0);
-                egui::CollapsingHeader::new(theme::muted("What it did")).default_open(true).show(ui, |ui| {
-                    egui::Frame::new().fill(theme::CAP_OFF).corner_radius(8).inner_margin(12).show(ui, |ui| {
-                        ui.set_width(ui.available_width());
-                        egui::ScrollArea::vertical().max_height(200.0).stick_to_bottom(true).show(ui, |ui| {
-                            for line in &self.log {
-                                ui.label(RichText::new(line).monospace().color(theme::MUTED));
-                            }
-                        });
-                    });
-                });
-            }
-        });
-    }
+impl InstallTab{
+ pub fn new()->Self{Self::default()}
+ pub fn busy(&self)->bool{self.job.is_some()}
+ fn start(&mut self,op:&'static str,ctx:egui::Context){
+ let (tx,rx)=mpsc::channel();self.job=Some(rx);self.action=op;self.confirm="";self.msg.clear();self.state.clear();
+ let (root,game,t)=(self.root.clone(),self.game.clone(),std::mem::take(&mut self.token));
+ std::thread::spawn(move||{
+ let res=worker(op,&root,&game,if op=="check"{"-"}else{&t});
+ let _=tx.send(res);ctx.request_repaint();
+ });
+ }
+ fn poll(&mut self,shared:&mut Shared,ctx:egui::Context){
+ let Some(rx)=&self.job else{return};
+ let reply=match rx.try_recv(){Err(TryRecvError::Empty)=>{ctx.request_repaint_after(std::time::Duration::from_millis(200));return},Err(_)=>Err("Setup interrupted. Check files again.".into()),Ok(r)=>r};
+ self.job=None;
+ match reply{
+ Err(e)=>self.msg=e,
+ Ok(s) if self.action=="check"=>{
+ let parts:Vec<_>=s.lines().collect();
+ if let [state,root,game,token]=parts.as_slice(){
+ self.state=state.to_string();self.root=root.to_string();self.game=game.to_string();self.token=token.to_string();
+ if matches!(self.state.as_str(),"installed"|"update"|"recoverable"){
+ shared.settings.cnf_root=self.root.clone();shared.register_game_folder(&self.game);
+ }
+ }else{self.msg="Setup returned an incomplete result. Check files again.".into()}
+ }
+ Ok(_) if self.action=="restore"=>{
+ shared.settings.game_folder.clear();shared.refresh_registered_game();shared.toast("Original files restored. Edited bindings were archived.",true);
+ }
+ Ok(_)=>{shared.toast("CNF files updated. Checking installation…",true);self.start("check",ctx)}
+ }
+ }
+ pub fn ui(&mut self,ui:&mut egui::Ui,shared:&mut Shared,dirty:bool){
+ if !self.started{self.started=true;self.root=shared.settings.cnf_root.clone();self.game=shared.settings.game_folder.clone()}
+ self.poll(shared,ui.ctx().clone());
+ let lock=dirty||shared.busy()||shared.pending().is_some();
+ super::page(ui,720.,|ui|{
+ logo::show(ui,logo::Kind::Install);
+ ui.label(RichText::new("CNF   /   Installation").size(22.).strong());
+ ui.label(theme::muted("Close CNF and the game before changing files. Keep your existing AVRT add-on in place."));
+ ui.add_space(12.);
+ theme::card().show(ui,|ui|{
+ ui.set_width(ui.available_width());
+ let before=(self.root.clone(),self.game.clone());
+ ui.add_enabled_ui(!self.busy(),|ui|{
+ if let Some(p)=ui.ctx().input(|i|i.raw.dropped_files.first().and_then(|f|f.path.clone())){self.root=p.display().to_string()}
+ field(ui,"CNF folder","Choose the folder containing launch.cmd or drop launch.cmd here",&mut self.root);
+ field(ui,"Game folder","Leave empty for automatic detection",&mut self.game);
+ });
+ if before!=(self.root.clone(),self.game.clone()){self.state.clear();self.confirm="";self.msg.clear();self.token.clear()}
+ if lock{ui.colored_label(theme::WARN,"Finish or discard pending binding changes before managing files.");}
+ if ui.add_enabled(!lock&&!self.busy()&&!self.root.trim().is_empty(),theme::primary("Check files")).clicked(){self.start("check",ui.ctx().clone())}
+ });
+ ui.add_space(10.);
+ if self.busy(){ui.horizontal(|ui|{ui.spinner();ui.label("Working… Keep this window open.");});return}
+ if !self.msg.is_empty(){ui.colored_label(theme::BAD,&self.msg);return}
+ let (label,note,op)=match self.state.as_str(){
+ "ready"=>("Ready to install","Back up game files and AVRT, install the shared loader and Baseline 1.0 bindings, and disable VISE keyboard input.","install"),
+ "recoverable"=>("CNF RC4.3 installed","Open Pause → Key Bindings in game. A verified rollback is available if needed.","recover"),
+ "update"=>("Earlier CNF runtime detected","Back up the starter and INI, then install the customized 0.7.1 CNF runtime. Keep your bindings, shared loader and AVRT add-on.","update"),
+ "installed"=>("CNF RC4.3 installed","Open Pause → Key Bindings in game. Use the Bindings tab here for advanced edits.",""),
+ "incomplete"=>("Incomplete installation","Restore the saved files before reinstalling.",""),
+ _=>return};
+ theme::card().show(ui,|ui|{
+ ui.set_width(ui.available_width());
+ theme::pill(ui,label,if self.state=="incomplete"{theme::WARN}else{theme::GOOD});
+ ui.label(note);ui.add_space(10.);
+ if matches!(self.state.as_str(),"installed"|"recoverable"|"update"){
+ ui.label(theme::muted(format!("Bindings file   {}\\truekeys.ini",self.game)));
+ if let Some(text)=crate::app::files::read_text(&std::path::Path::new(&self.game).join("truekeys.ini")){
+ if !self.readback.as_ref().is_some_and(|r|r.0==text){
+ let (cfg,notes)=crate::runtime_config::Config::parse(&text);
+ let key=cfg.pressure_key.map(crate::runtime_config::key_name).unwrap_or("Off".into());
+ self.readback=Some((text,format!("Saved on disk    •    Pressure meter   {key}    •    Mouse look   {}",cfg.mouse.camera.name()),notes.into_iter().next()));
+ }
+ if let Some((_,summary,note))=&self.readback{ui.label(summary);
+ if let Some(line)=note{ui.colored_label(theme::WARN,line);}}
+ }
+ }
+ ui.add_enabled_ui(!lock,|ui|{
+ if self.confirm.is_empty(){
+ ui.horizontal(|ui|{
+ if op!=""&&ui.add(theme::primary(if op=="install"{"Install"}else if op=="update"{"Update to RC4.3"}else{"Roll back CNF update"})).clicked(){self.confirm=op}
+ if self.state!="ready"&&ui.add(theme::danger("Restore original files")).clicked(){self.confirm="restore"}
+ });
+ }else{
+ let restore=self.confirm=="restore";
+ if self.confirm=="recover"{ui.colored_label(theme::WARN,"Restore the previous CNF starter and runtime. Keep your current bindings.");}
+ if restore{ui.colored_label(theme::WARN,"Remove TrueKeys and restore the pre-install files, including AVRT. Your current INI will be archived.");}
+ ui.horizontal(|ui|{
+ if ui.add(if restore{theme::danger("Confirm restore")}else{theme::primary("Confirm changes")}).clicked(){self.start(self.confirm,ui.ctx().clone())}
+ if ui.button("Cancel").clicked(){self.confirm=""}
+ });
+ }
+ });
+ });
+ });
+ }
 }
-
-/// A coloured dot and a line of text.
-fn status_line(ui: &mut egui::Ui, text: &str, color: egui::Color32) {
-    ui.horizontal_top(|ui| {
-        let (r, p) = ui.allocate_painter(egui::vec2(10.0, 18.0), egui::Sense::hover());
-        p.circle_filled(egui::pos2(r.rect.center().x, r.rect.top() + 9.0), 4.0, color);
-        ui.add(egui::Label::new(RichText::new(text).color(theme::TEXT)).wrap());
-    });
-}
-

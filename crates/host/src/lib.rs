@@ -18,6 +18,7 @@ pub mod fs;
 pub mod heap;
 pub mod hook;
 pub mod lock;
+pub mod live;
 #[cfg(not(feature = "production"))]
 pub mod log;
 #[cfg(feature = "production")]

@@ -2,14 +2,10 @@
 //! except its [native] lines, which are set up when the game starts (changing them mid-game can
 //! crash it). So while the game runs a save writes the new file with the old [native] section and
 //! holds the new one back until the game has closed. Every write is preceded by a backup and is
-//! atomic; after a live write the app waits for truekeys to say how it read the file, and puts the
-//! old one back if truekeys reports problem lines (when that option is on).
-
+//! atomic, with a read-back check.
 use std::path::{Path, PathBuf};
-use std::time::Duration;
 
 use super::files::{atomic_write, read_text};
-use super::game::{self, Verdict};
 use super::backups;
 use crate::editor::swap;
 
@@ -21,7 +17,6 @@ pub struct Request {
     /// What the change is ("Bindings", a profile's name, "Backup"): in backups' names and notes.
     pub label: String,
     pub running: bool,
-    pub rollback: bool,
     pub backups_dir: PathBuf,
     pub backups_keep: usize,
 }
@@ -38,8 +33,6 @@ pub struct Outcome {
     /// [native] key = action pairs added / removed by the waiting part.
     pub native_added: Vec<String>,
     pub native_removed: Vec<String>,
-    pub verdict: Option<Verdict>,
-    pub rolled_back: bool,
     pub error: Option<String>,
 }
 
@@ -53,28 +46,10 @@ impl Outcome {
         if !self.changed && self.staged.is_none() {
             return (format!("{n}: already in place."), true);
         }
-        if self.rolled_back {
-            let first = match &self.verdict {
-                Some(Verdict::Problems(notes)) => notes.first().map(|s| format!(" ({s})")).unwrap_or_default(),
-                _ => String::new(),
-            };
-            return (format!("{n}: truekeys found problems in the new file, so the old one was put back{first}."), false);
-        }
         let waiting = self.native_added.len() + self.native_removed.len();
-        let mut t = match (&self.staged, self.verdict.is_some()) {
-            (Some(_), _) => format!("{n}: saved. {waiting} native key change{} wait{} until the game closes.", plural(waiting), if waiting == 1 { "s" } else { "" }),
-            (None, true) => format!("{n}: saved and live in the game."),
-            (None, false) => format!("{n}: saved."),
-        };
-        match &self.verdict {
-            Some(Verdict::Clean) => t.push_str(" truekeys read it with no problems."),
-            Some(Verdict::Problems(notes)) => {
-                t.push_str(&format!(" truekeys reported {} problem line{}.", notes.len(), plural(notes.len())));
-                return (t, false);
-            }
-            Some(Verdict::NoAnswer) => t.push_str(" truekeys didn't confirm it yet."),
-            None => {}
-        }
+        let t = if self.staged.is_some(){
+            format!("{n}: saved. {waiting} native key change{} pending until CNF closes.",plural(waiting))
+        } else {format!("{n}: saved and verified on disk.")};
         (t, true)
     }
 }
@@ -83,12 +58,30 @@ fn plural(n: usize) -> &'static str {
     if n == 1 { "" } else { "s" }
 }
 
-/// Writes `req.text` to the game folder's truekeys.ini (see the module notes). Blocks while
-/// waiting for truekeys' answer (up to 8 s): run it off the window's thread.
+/// Writes `req.text` to the game folder's truekeys.ini (see the module notes).
 pub fn apply(req: &Request) -> Outcome {
     let mut out = Outcome { label: req.label.clone(), ..Default::default() };
     let ini = req.folder.join(crate::core::INI);
+    #[cfg(windows)]
+    if let Some(local)=std::env::var_os("LOCALAPPDATA"){
+        if let Ok(path)=std::fs::read_to_string(PathBuf::from(local).join("cnf/game.txt")){
+            let selected=std::path::Path::new(path.trim_start_matches('\u{feff}').trim().trim_matches('"'));
+            if selected.is_file() && selected.file_name().is_some_and(|x|x.eq_ignore_ascii_case("game_scarlett_master.exe")) &&
+              selected.parent().and_then(|d| d.canonicalize().ok())!=req.folder.canonicalize().ok(){
+                out.error=Some("CNF selected a different game folder. Check files on Install before saving.".into());return out
+            }
+        }
+    }
+    if req.text.len() > 1<<20 {out.error=Some("The runtime cannot load an INI over 1 MiB.".into());return out}
     let current = read_text(&ini);
+    if current.is_none() && ini.exists() {out.error=Some("Cannot read the current INI. Save cancelled.".into());return out}
+    let (_,notes)=crate::runtime_config::Config::parse(&req.text);
+    if !notes.is_empty(){
+        let (_,previous)=crate::runtime_config::Config::parse(current.as_deref().unwrap_or(""));
+        if let Some(problem)=notes.iter().find(|n|!previous.contains(n)){
+            out.error=Some(format!("Runtime parser rejected the edit. {problem}"));return out
+        }
+    }
     let plan = swap::plan_swap(current.as_deref(), &req.text, req.running);
     out.staged = plan.staged.clone();
     (out.native_added, out.native_removed) = plan.diff.clone();
@@ -104,7 +97,6 @@ pub fn apply(req: &Request) -> Outcome {
         }
         backups::prune(&req.backups_dir, req.backups_keep);
     }
-    let loads_before = game::read(&req.folder).map_or(0, |(s, _)| s.loads);
     if let Err(e) = atomic_write(&ini, plan.write.as_bytes()) {
         out.error = Some(if e.kind() == std::io::ErrorKind::PermissionDenied {
             "Windows wouldn't let the app write truekeys.ini (a game in Program Files may need the app run as administrator)".into()
@@ -113,20 +105,10 @@ pub fn apply(req: &Request) -> Outcome {
         });
         return out;
     }
-    if req.running {
-        let verdict = game::wait_for_reload(&req.folder, loads_before, Duration::from_secs(8));
-        if matches!(verdict, Verdict::Problems(_)) && req.rollback {
-            if let Some(old) = &current {
-                // The live write kept [native] as it was, so putting the old text back is safe too.
-                out.rolled_back = atomic_write(&ini, old.as_bytes()).is_ok();
-                if out.rolled_back {
-                    out.staged = None;
-                }
-            }
-        }
-        out.verdict = Some(verdict);
+    match std::fs::read(&ini) {
+        Ok(bytes) if bytes==plan.write.as_bytes()=>out.written=Some((ini,plan.write)),
+        _=>out.error=Some("Could not verify truekeys.ini. Check the file before continuing.".into()),
     }
-    if !out.rolled_back { out.written = Some((ini, plan.write)); }
     out
 }
 
@@ -148,7 +130,6 @@ mod tests {
             text: String::new(),
             label: "Bindings".into(),
             running: false,
-            rollback: true,
             backups_dir: d.join("backups"),
             backups_keep: 10,
         };
@@ -181,41 +162,34 @@ mod tests {
         std::fs::write(req.folder.join("truekeys.ini"), OLD).unwrap();
         req.text = NEW.into();
         req.running = true;
-        // A truekeys that reads the file and reports 0 problems, as the runtime would.
-        let folder = req.folder.clone();
-        let fake = std::thread::spawn(move || {
-            std::thread::sleep(Duration::from_millis(400));
-            std::fs::write(folder.join(game::STATUS_FILE), "loads 2\nproblems 0\n").unwrap();
-        });
-        std::fs::write(req.folder.join(game::STATUS_FILE), "loads 1\nproblems 0\n").unwrap();
         let out = apply(&req);
-        fake.join().unwrap();
         let written = std::fs::read_to_string(req.folder.join("truekeys.ini")).unwrap();
         assert!(written.contains("Space = JUMP") && written.contains("S = MOVE_UD"), "{written}");
         assert_eq!(out.staged.as_deref(), Some(NEW));
-        assert_eq!(out.verdict, Some(Verdict::Clean));
-        assert!(out.describe().0.contains("wait"));
+        assert!(out.describe().0.contains("pending"));
         let _ = std::fs::remove_dir_all(&d);
     }
 
     #[test]
-    fn problems_put_the_old_file_back() {
-        let (d, mut req) = setup("rollback");
-        std::fs::write(req.folder.join("truekeys.ini"), OLD).unwrap();
-        req.text = "[native]\nSpace = JUMP\n\n[foot]\nNope = MOVE_UD\n".into();
-        req.running = true;
-        let folder = req.folder.clone();
-        std::fs::write(req.folder.join(game::STATUS_FILE), "loads 4\nproblems 0\n").unwrap();
-        let fake = std::thread::spawn(move || {
-            std::thread::sleep(Duration::from_millis(400));
-            std::fs::write(folder.join(game::STATUS_FILE), "loads 5\nproblems 1\nnote line 5: unknown key Nope\n").unwrap();
-        });
-        let out = apply(&req);
-        fake.join().unwrap();
-        assert!(out.rolled_back);
-        assert_eq!(std::fs::read_to_string(req.folder.join("truekeys.ini")).unwrap(), OLD);
-        let (text, ok) = out.describe();
-        assert!(!ok && text.contains("put back") && text.contains("Nope"), "{text}");
-        let _ = std::fs::remove_dir_all(&d);
+    fn pressure_save_live_and_cold() {
+        let (d,mut req)=setup("pressure");
+        let p=req.folder.join("truekeys.ini");
+        let orig=crate::editor::default_ini();
+        std::fs::write(&p,orig).unwrap();
+        for (live,k) in [(true,"0"),(false,"P")]{
+            req.running=live;
+            req.text=orig.replace("pressure_key = P",&format!("pressure_key = {k}"));
+            let out=apply(&req);
+            assert!(out.error.is_none() && out.staged.is_none(),"{out:?}");
+            let text=std::fs::read_to_string(&p).unwrap();
+            assert_eq!(text,req.text);
+            let (cfg,notes)=crate::runtime_config::Config::parse(&text);
+            assert!(notes.is_empty());
+            assert_eq!(cfg.pressure_key,crate::runtime_config::key_code(k));
+        }
+        req.text=orig.replace("pressure_key = P","pressure_key = BogusKey");
+        assert!(apply(&req).error.is_some());
+        assert_eq!(std::fs::read_to_string(&p).unwrap(),orig);
+        std::fs::remove_dir_all(d).unwrap();
     }
 }

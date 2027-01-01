@@ -4,7 +4,7 @@ CNF 2.0 is the priority runner for development and testing. The stable build is 
 
 [Download Windows x64](https://github.com/bencrow7-cpu/truekeys/releases/download/cnf-rc4.3/TrueKeys-CNF-RC4.3-Windows-x64.zip) · [RC4.3 source](https://github.com/bencrow7-cpu/truekeys/releases/download/cnf-rc4.3/TrueKeys-CNF-RC4.3-Source.zip) · [SHA-256](https://github.com/bencrow7-cpu/truekeys/releases/download/cnf-rc4.3/SHA256SUMS.txt)
 
-Use `TrueKeys-CNF-RC4.3-Source.zip` for the CNF code and build notes. GitHub’s automatic source archives contain the historical VODKA tree.
+The [stable branch](../README.md#build) contains the RC4.3 source and [build instructions](../BUILD-NOTES.txt). The attached `TrueKeys-CNF-RC4.3-Source.zip` has the same runtime and installer. GitHub’s automatic archives for the original `cnf-rc4.3` tag predate the source import.
 
 ## Install or upgrade
 

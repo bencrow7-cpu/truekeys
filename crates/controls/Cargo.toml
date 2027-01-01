@@ -11,7 +11,7 @@ name = "truekeys_controls"
 
 [features]
 production = ["truekeys-host/production"]
-lmb = []
+live = []
 
 [dependencies]
 truekeys-host = { path = "../host" }

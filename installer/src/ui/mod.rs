@@ -3,8 +3,6 @@
 
 pub mod bindings;
 pub mod install;
-#[cfg(windows)]
-mod lmb;
 pub mod logo;
 pub mod settings;
 pub mod theme;
@@ -92,8 +90,7 @@ impl Shared {
             folder: PathBuf::from(folder),
             text,
             label: label.to_string(),
-            running: self.running,
-            rollback: self.settings.auto_rollback,
+            running: game::running(std::path::Path::new(folder)),
             backups_dir: self.backups_dir(),
             backups_keep: self.settings.backups_keep,
         };
@@ -108,11 +105,11 @@ impl Shared {
 
     fn finish_job(&mut self) {
         let Some((rx, _)) = &self.job else { return };
-        let Ok(out) = rx.try_recv() else { return };
+        let Ok(mut out) = rx.try_recv() else { return };
         let profile = self.job.take().and_then(|j| j.1);
         let (text, ok) = out.describe();
         self.toast(text, ok);
-        if out.error.is_none() && !out.rolled_back {
+        if out.error.is_none() {
             if let Some(id) = profile {
                 self.settings.active_profile = id;
             }
@@ -120,7 +117,14 @@ impl Shared {
             let pending = engine::pending_path(&self.data_dir);
             match &out.staged {
                 Some(text) => {
-                    let _ = files::atomic_write(&pending, text.as_bytes());
+                    if let Err(e)=files::atomic_write(&pending,text.as_bytes()){
+                        let msg=format!("Native changes could not be queued ({e}). Close CNF and save again.");
+                        self.toast(msg.clone(),false);
+                        out.error=Some(msg);
+                        self.last_outcome=Some(out);
+                        self.ini_generation+=1;
+                        return;
+                    }
                     self.settings.pending_label = out.label.clone();
                     self.settings.pending_since = data::unix_now();
                 }
@@ -248,16 +252,6 @@ impl Shared {
         true
     }
 
-    #[cfg(windows)]
-    pub fn register_runner_target(&mut self, target: &crate::app::runner_targets::RunnerTarget) -> bool {
-        if let Err(e) = target.apply_registration(&mut self.settings) {
-            self.toast(e, false);
-            return false;
-        }
-        self.refresh_registered_game();
-        true
-    }
-
     fn refresh_registered_game(&mut self) {
         self.ini_generation += 1;
         self.last_poll = None;
@@ -365,10 +359,6 @@ pub struct App {
     tab: Tab,
     shared: Shared,
     install: install::InstallTab,
-    #[cfg(windows)]
-    runner: u8,
-    #[cfg(windows)]
-    lmb: lmb::LmbTab,
     bindings: bindings::BindingsTab,
     settings: settings::SettingsTab,
     /// Closing with unsaved bindings: asked first.
@@ -387,19 +377,11 @@ impl App {
         let shared = Shared::new(&cc.egui_ctx);
         // First start: install first. Afterwards the bindings are what people come back for.
         let tab = if cfg!(windows) || shared.settings.game_folder.is_empty() { Tab::Install } else { Tab::Bindings };
-        #[cfg(windows)]
-        let runner = shared.settings.runner_mode;
-        #[cfg(windows)]
-        let lmb = lmb::LmbTab::from_settings(&shared.settings);
         #[allow(unused_mut)]
         let mut app = App {
             tab,
             shared,
             install: install::InstallTab::new(),
-            #[cfg(windows)]
-            runner,
-            #[cfg(windows)]
-            lmb,
             bindings: bindings::BindingsTab::new(),
             settings: settings::SettingsTab::default(),
             confirm_close: false,
@@ -438,27 +420,6 @@ impl App {
     }
 
     fn top_bar(&mut self, ui: &mut egui::Ui) {
-        #[cfg(windows)]
-        ui.horizontal_wrapped(|ui| {
-            let can_switch = !self.shared.busy() && !self.bindings.dirty() && !self.lmb.busy() && !self.install.busy();
-            let was = self.runner;
-            ui.add_enabled_ui(can_switch, |ui| {
-                for mode in crate::app::runner_modes::MODES {
-                    let label = if mode.id == 0 { mode.label.to_owned() }
-                        else { format!("{} (legacy)", mode.label) };
-                    ui.selectable_value(&mut self.runner, mode.id, label).on_hover_text(
-                        if mode.id == 0 { "VODKA: active development and gameplay testing." }
-                        else { "Legacy installation/restore route retained; not a 1.1 gameplay test target." });
-                }
-            });
-            if was != self.runner {
-                self.shared.settings.runner_mode = self.runner;
-                self.shared.save_settings();
-                self.install.refresh_from_shared();
-                self.lmb.sync_from_settings(&self.shared.settings);
-                self.tab = Tab::Install;
-            }
-        });
         ui.horizontal(|ui| {
             ui.add_space(4.0);
             ui.label(RichText::new(crate::PRODUCT_NAME).strong()).on_hover_text(crate::PRODUCT_NAME);
@@ -467,8 +428,6 @@ impl App {
             }
             ui.add_space(16.0);
             let installing = self.install.busy();
-            #[cfg(windows)]
-            let installing = installing || self.lmb.busy();
             ui.add_enabled_ui(!installing, |ui| {
                 for (tab, name) in [(Tab::Install, "Install"), (Tab::Bindings, "Bindings"), (Tab::Settings, "Settings")] {
                     if tab_button(ui, name, self.tab == tab).clicked() {
@@ -484,7 +443,7 @@ impl App {
                 }
                 let folder = !self.shared.settings.game_folder.trim().is_empty();
                 if self.shared.running {
-                    theme::pill(ui, "Game running", theme::GOOD).on_hover_text("Saved changes go live in the game within a second.");
+                    theme::pill(ui, "Game running", theme::GOOD).on_hover_text("Native key changes wait until CNF exits.");
                 } else if folder {
                     theme::pill(ui, "Game closed", theme::FAINT);
                 } else {
@@ -604,8 +563,6 @@ impl eframe::App for App {
         #[cfg(debug_assertions)]
         self.snapshot(ctx);
         let installing = self.install.busy();
-        #[cfg(windows)]
-        let installing = installing || self.lmb.busy();
         if !installing { self.shared.tick(ctx); }
         if installing && ctx.input(|i| i.viewport().close_requested()) {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
@@ -621,12 +578,7 @@ impl eframe::App for App {
             Tab::Bindings => self.bindings.ui(ctx, &mut self.shared),
             Tab::Install => {
                 egui::CentralPanel::default().frame(egui::Frame::new().fill(theme::BG)).show(ctx, |ui| {
-                    #[cfg(windows)]
-                    if let Some(both) = crate::app::runner_modes::lmb_route(self.runner) {
-                        self.lmb.ui(ui, both, &mut self.shared);
-                        return;
-                    }
-                    self.install.ui(ui, &mut self.shared);
+                    self.install.ui(ui, &mut self.shared,self.bindings.dirty());
                 });
             }
             Tab::Settings => {

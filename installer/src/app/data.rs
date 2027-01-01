@@ -24,10 +24,7 @@ pub fn data_dir() -> PathBuf {
 pub struct Settings {
     /// The game folder (the one with the game's exe and truekeys.ini). Shared by every tab.
     pub game_folder: String,
-    /// Installer UI preference (0 VODKA, 1 LMB, 2 both); not a runner setting.
-    pub runner_mode: u8,
-    pub lmb_folder: String,
-    pub vodka_exe: String,
+    pub cnf_root: String,
     /// After a save while the game runs, wait for truekeys to read the file and report.
     pub verify_swap: bool,
     /// Put the old file back when truekeys reports problem lines in the new one.
@@ -49,9 +46,7 @@ impl Default for Settings {
     fn default() -> Self {
         Settings {
             game_folder: String::new(),
-            runner_mode: 0,
-            lmb_folder: String::new(),
-            vodka_exe: String::new(),
+            cnf_root: String::new(),
             verify_swap: true,
             auto_rollback: true,
             backups_keep: 60,
@@ -85,9 +80,7 @@ impl Settings {
             let (k, v) = (k.trim(), v.trim());
             match k {
                 "game_folder" => s.game_folder = v.to_string(),
-                "runner_mode" => s.runner_mode = v.parse::<u8>().ok().filter(|n| super::runner_modes::valid(*n)).unwrap_or(0),
-                "lmb_folder" => s.lmb_folder = v.to_string(),
-                "vodka_exe" => s.vodka_exe = v.to_string(),
+                "cnf_root" => s.cnf_root = v.to_string(),
                 "verify_swap" => s.verify_swap = on(v).unwrap_or(s.verify_swap),
                 "auto_rollback" => s.auto_rollback = on(v).unwrap_or(s.auto_rollback),
                 "backups_keep" => s.backups_keep = v.parse::<usize>().map(|n| n.clamp(5, 500)).unwrap_or(s.backups_keep),
@@ -106,12 +99,10 @@ impl Settings {
         let b = |v: bool| if v { "on" } else { "off" };
         format!(
             "# truekeys app settings (the app rewrites this file)\n\
-             game_folder = {}\nrunner_mode = {}\nlmb_folder = {}\nvodka_exe = {}\nverify_swap = {}\nauto_rollback = {}\nbackups_keep = {}\n\
+             game_folder = {}\ncnf_root = {}\nverify_swap = {}\nauto_rollback = {}\nbackups_keep = {}\n\
              cycle_hotkey = {}\npanic_hotkey = {}\nactive_profile = {}\npending_label = {}\npending_since = {}\n",
             self.game_folder,
-            self.runner_mode,
-            self.lmb_folder.replace(['\r', '\n'], " "),
-            self.vodka_exe.replace(['\r', '\n'], " "),
+            self.cnf_root.replace(['\r', '\n'], " "),
             b(self.verify_swap),
             b(self.auto_rollback),
             self.backups_keep,
@@ -176,15 +167,11 @@ mod tests {
     #[test]
     fn r42_settings_runner_and_shared_path_round_trip() {
         let mut s = Settings::default();
-        s.runner_mode = 2;
-        s.lmb_folder = r"I:\LMB".into();
-        s.vodka_exe = r"I:\VODKA\launcher.exe".into();
+        s.cnf_root = r"I:\CNF".into();
         s.register_game_folder(r"I:\Shared game").unwrap();
         let back = Settings::parse(&s.text());
         assert_eq!(back, s);
         assert_eq!(back.ini_path(), Some(Path::new(r"I:\Shared game").join(crate::core::INI)));
-        assert_eq!(Settings::parse("runner_mode = 7").runner_mode, 0);
-        assert_eq!(Settings::parse("game_folder = old").runner_mode, 0);
     }
 
     #[test]
@@ -192,8 +179,6 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("trukey-r42-settings-{}-{}", std::process::id(),
             std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
         let mut s = Settings::default();
-        s.runner_mode = 2;
-        s.lmb_folder = "runner".into();
         s.register_game_folder("shared").unwrap();
         s.save(&dir).unwrap();
         let loaded = Settings::load(&dir);

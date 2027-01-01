@@ -14,8 +14,8 @@ static FIND_CLOSE: Lazy = Lazy::new("kernel32.dll", "FindClose");
 
 const GENERIC_WRITE: u32 = 0x4000_0000;
 const FILE_SHARE_READ: u32 = 1;
-const CREATE_ALWAYS: u32 = 2;
 const CREATE_NEW: u32 = 1;
+const CREATE_ALWAYS: u32 = 2;
 const FILE_ATTRIBUTE_NORMAL: u32 = 0x80;
 const INVALID: usize = usize::MAX;
 
@@ -97,12 +97,6 @@ pub fn exe_dir() -> Vec<u16> {
     d
 }
 
-/// Explicit data directory for an independently installed native mod. The caller
-/// must supply a verified absolute directory with a trailing separator.
-pub fn set_data_dir(dir: &[u16]) {
-    *EXE_DIR.lock() = Some(dir.to_vec());
-}
-
 static EXE_DIR: crate::lock::Lock<Option<Vec<u16>>> = crate::lock::Lock::new(None);
 static SYS_GET_LAST_ERROR: Lazy = Lazy::new("kernel32.dll", "GetLastError");
 static SYS_GET_MODULE_FILE_NAME_W: Lazy = Lazy::new("kernel32.dll", "GetModuleFileNameW");
@@ -119,6 +113,15 @@ fn find_game_dir() -> Vec<u16> {
             cands.push(d);
         }
     };
+    if let Some(mut d) = env_var("LARP_GAME_DIR") {
+        if (d.len() >= 3 && d[1] == 58 && matches!(d[2], 47 | 92)) || d.starts_with(&[92,92]) {
+            if !matches!(d.last(), Some(47 | 92)) { d.push(92); }
+            let attr = win::GET_FILE_ATTRIBUTES_EX_W.get();
+            if attr != 0 && MARKERS.iter().all(|name| exists(attr, &d, name)) {
+                return d;
+            }
+        }
+    }
     let own = own_base();
     for f in [win::GET_MODULE_FILE_NAME_W.get(), SYS_GET_MODULE_FILE_NAME_W.get()] {
         for m in [crate::hooks::game_base(), 0, own] {
@@ -163,6 +166,52 @@ fn find_game_dir() -> Vec<u16> {
     }
     crate::log::line(format_args!("game folder: none of {} candidates holds truekeys.ini or its icons", cands.len()));
     cands.into_iter().next().unwrap_or_default()
+}
+
+/// LMB 0.9.0 direct launch uses the explicit folder, then a UTF-8
+/// record beside the executable. Leave ambiguous paths to ordinary discovery.
+#[cfg(feature = "larp-game-dir")]
+fn larp_game_dir() -> Option<Vec<u16>> {
+    let exe = module_dir(SYS_GET_MODULE_FILE_NAME_W.get(), 0);
+    larp_folder(env_var("LARP_GAME_DIR"), |name| {
+        if exe.is_empty() || !exists(win::GET_FILE_ATTRIBUTES_EX_W.get(), &exe, name) {
+            return None;
+        }
+        Some(read_file(&WidePath::join(&[&exe], name), 128 * 1024).unwrap_or_default())
+    })
+}
+
+#[cfg(any(feature = "larp-game-dir", test))]
+fn larp_folder(env: Option<Vec<u16>>, mut record: impl FnMut(&str) -> Option<Vec<u8>>) -> Option<Vec<u16>> {
+    let mut dir = match env.filter(|s| !s.is_empty()) {
+        Some(dir) => dir,
+        None => {
+            let bytes = record("larp-game-dir.txt").or_else(|| record("native-vi-game-dir.txt"))?;
+            core::str::from_utf8(&bytes).ok()?.trim_end_matches(['\r', '\n']).encode_utf16().collect()
+        }
+    };
+    let sep = |u| u == b'\\' as u16 || u == b'/' as u16;
+    if dir.len() < 3 || !u8::try_from(dir[0]).ok()?.is_ascii_alphabetic()
+        || dir[1] != b':' as u16 || !sep(dir[2]) || dir.contains(&0) {
+        return None;
+    }
+    if !sep(*dir.last()?) { dir.push(b'\\' as u16); }
+    Some(dir)
+}
+
+#[cfg(test)]
+#[test]
+fn lmb_paths_require_an_absolute_drive_and_follow_host_precedence() {
+    let wide = |s: &str| s.encode_utf16().collect::<Vec<_>>();
+    assert_eq!(larp_folder(Some(wide(r"D:\Games")), |_| panic!()), Some(wide("D:\\Games\\")));
+    assert_eq!(larp_folder(None, |name| {
+        assert_eq!(name, "larp-game-dir.txt");
+        Some("E:\\游戏\r\n".as_bytes().to_vec())
+    }), Some(wide("E:\\游戏\\")));
+    assert_eq!(larp_folder(None, |name| (name == "native-vi-game-dir.txt").then(|| b"E:/Data/".to_vec())), Some(wide("E:/Data/")));
+    for bad in [b"".as_slice(), b"relative", b"C:relative", b"C:/game\0wrong", b"C:/game\xff"] {
+        assert!(larp_folder(None, |_| Some(bad.to_vec())).is_none());
+    }
 }
 
 trait WideEq {
@@ -298,17 +347,13 @@ fn exists(f: usize, dir: &[u16], name: &str) -> bool {
 pub struct File(usize);
 
 impl File {
+    pub fn create_new(path:&WidePath)->Option<File>{Self::open_for_write(path,CREATE_NEW)}
     /// Creates (or truncates) the file.
     pub fn create(path: &WidePath) -> Option<File> {
-        Self::open_write(path, CREATE_ALWAYS)
+        Self::open_for_write(path, CREATE_ALWAYS)
     }
 
-    /// Reserve a new path without truncating an existing capture.
-    pub fn create_new(path: &WidePath) -> Option<File> {
-        Self::open_write(path, CREATE_NEW)
-    }
-
-    fn open_write(path: &WidePath, disposition: u32) -> Option<File> {
+    fn open_for_write(path: &WidePath, disposition: u32) -> Option<File> {
         let f = win::CREATE_FILE_W.get();
         if f == 0 {
             return None;
@@ -325,7 +370,7 @@ impl File {
                 0,
             )
         };
-        (h != INVALID && h != 0).then_some(File(h))
+        (h != INVALID && h != 0).then(|| File(h))
     }
 
     /// Writes all of `data`.
@@ -369,7 +414,7 @@ impl Drop for File {
 }
 
 /// The process's environment variable `name` (UTF-16, no terminating null); `None` when unset or
-/// empty.
+/// unavailable. An explicitly empty value is present, as for `std::env::var_os`.
 pub fn env_var(name: &str) -> Option<Vec<u16>> {
     let f = GET_ENVIRONMENT_VARIABLE_W.get();
     if f == 0 {
@@ -383,7 +428,9 @@ pub fn env_var(name: &str) -> Option<Vec<u16>> {
     loop {
         let n = get(name.as_ptr(), buf.as_mut_ptr(), buf.len() as u32) as usize;
         if n == 0 {
-            return None;
+            // A size query includes the terminator even for an empty value. VODKA
+            // falls back to LOCALAPPDATA only when LARP_DATA_DIR is absent.
+            return (get(name.as_ptr(), buf.as_mut_ptr(), 0) == 1).then(Vec::new);
         }
         if n < buf.len() {
             buf.truncate(n);
@@ -396,9 +443,52 @@ pub fn env_var(name: &str) -> Option<Vec<u16>> {
     }
 }
 
+#[cfg(all(windows, test))]
+#[test]
+fn empty_environment_values_are_distinct_from_missing_ones() {
+    extern crate std;
+    let key = alloc::format!("TRUEKEYS_TEST_EMPTY_{}", std::process::id());
+    assert_eq!(env_var(&key), None);
+    std::env::set_var(&key, "");
+    let empty = env_var(&key);
+    std::env::remove_var(&key);
+    assert_eq!(empty, Some(Vec::new()));
+    assert_eq!(env_var(&key), None);
+}
+
 /// The whole file, up to `max` bytes.
 pub fn read_file(path: &WidePath, max: usize) -> Option<Vec<u8>> {
     crate::fs::read_path(path.as_ptr(), max)
+}
+
+/// For user-owned settings. Never truncate the target on a failed rename.
+/// None means create only, including when the first read could not establish
+/// whether a file exists. The comparison narrows races but is not a lock.
+pub fn write_file_checked(path: &WidePath, previous: Option<&[u8]>, data: &[u8]) -> bool {
+    let mv = MOVE_FILE_EX_W.get();
+    if mv == 0 {
+        return false;
+    }
+    let tmp = path.with_suffix(".truekeys-runtime-tmp");
+    let Some(mut file) = File::open_for_write(&tmp, CREATE_NEW) else {
+        return false;
+    };
+    let written = file.write(data);
+    file.flush();
+    drop(file);
+    let matches = written && read_file(&tmp, data.len()).as_deref() == Some(data)
+        && previous.is_none_or(|old| read_file(path, old.len()).as_deref() == Some(old));
+    // MOVEFILE_WRITE_THROUGH, plus MOVEFILE_REPLACE_EXISTING only for a file
+    // that we successfully read and rechecked.
+    let flags = if previous.is_some() { 8 | 1 } else { 8 };
+    // SAFETY: MoveFileExW's documented signature. Both paths are NUL terminated.
+    if matches && unsafe {
+        core::mem::transmute::<usize, extern "system" fn(*const u16, *const u16, u32) -> i32>(mv)(tmp.as_ptr(), path.as_ptr(), flags)
+    } != 0 {
+        return true;
+    }
+    delete_file(&tmp);
+    false
 }
 
 /// Writes `data` to a temporary file and moves it over `path` (else writes `path` directly).
@@ -425,25 +515,6 @@ pub fn write_file_atomic(path: &WidePath, data: &[u8]) -> bool {
         f.flush();
         ok
     })
-}
-
-/// Replace an existing, unchanged host profile only. Never fall back to truncating it.
-pub fn write_existing_checked(path: &WidePath, old: &[u8], data: &[u8]) -> bool {
-    let unchanged = || regular_file(path) == Some(true)
-        && file_stamp(path).is_some_and(|(_, size)| size == old.len() as u64)
-        && read_file(path, old.len().saturating_add(1)).as_deref() == Some(old);
-    if !unchanged() { return false; }
-    let tmp = path.with_suffix(".truekeys-tmp");
-    let Some(mut file) = File::create_new(&tmp) else { return false; };
-    let written = file.write(data);
-    file.flush();
-    drop(file);
-    let mv = MOVE_FILE_EX_W.get();
-    if written && unchanged() && mv != 0 && unsafe {
-        core::mem::transmute::<usize, extern "system" fn(*const u16, *const u16, u32) -> i32>(mv)(tmp.as_ptr(), path.as_ptr(), 1 | 8)
-    } != 0 { return true; }
-    delete_file(&tmp);
-    false
 }
 
 /// Deletes the file; false when it couldn't.
@@ -534,6 +605,8 @@ pub fn file_stamp(path: &WidePath) -> Option<(u64, u64)> {
 #[derive(Clone, Copy, Debug)]
 pub struct Region {
     pub base: usize,
+    /// AllocationBase: for a MEM_IMAGE region, the owning module.
+    pub allocation_base: usize,
     pub size: usize,
     pub committed: bool,
     pub protect: u32,
@@ -566,7 +639,7 @@ pub fn query(addr: usize) -> Option<Region> {
     }
     let u64_at = |o: usize| u64::from_le_bytes(m[o..o + 8].try_into().unwrap()) as usize;
     let u32_at = |o: usize| u32::from_le_bytes(m[o..o + 4].try_into().unwrap());
-    Some(Region { base: u64_at(0), size: u64_at(24), committed: u32_at(32) == 0x1000, protect: u32_at(36), kind: u32_at(40) })
+    Some(Region { base: u64_at(0), allocation_base: u64_at(8), size: u64_at(24), committed: u32_at(32) == 0x1000, protect: u32_at(36), kind: u32_at(40) })
 }
 
 /// Whether the memory at `addr` can be read.

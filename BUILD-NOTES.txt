@@ -1,0 +1,28 @@
+TrueKeYs Swingers Edition · CNF RC4.3 stable
+See BUILD.txt for provenance and the original payload digests.
+
+Use Rust 1.98.1 with x86_64-pc-windows-msvc and x86_64-pc-windows-gnu targets, MinGW-w64, Go 1.27.5.
+From the repository root, with the MinGW kernel32 import library path adjusted for your system
+x86_64-w64-mingw32-gcc -O2 -Wall -mno-stack-arg-probe -fno-stack-protector -fno-tree-loop-distribute-patterns -c crates/runtime/src/cnf_menu.c -o /tmp/menu43.o
+cargo rustc --locked --release -p truekeys-runtime --features cnf,production -- -C link-arg=/tmp/menu43.o -C link-arg=/usr/x86_64-w64-mingw32/lib/libkernel32.a
+Copy target/x86_64-pc-windows-msvc/release/truekeys_runtime.dll to setup/payload/avrt_truekeys.dll.
+Update starterHash in setup/main.go to the new SHA-256. Preserve the other payload files.
+From setup
+GOOS=windows GOARCH=amd64 go build -buildvcs=false -trimpath -ldflags="-s -w" -o CNFSetup.exe .
+Update the SHA-256 constant for CNFSetup.exe in installer/src/ui/install.rs (relative to the repository root).
+From installer
+TRUEKEYS_EDITION_VERSION="CNF RC4.3   ·   0.7.1   /   Baseline 1.0" CARGO_PROFILE_RELEASE_LTO=false CARGO_PROFILE_RELEASE_OPT_LEVEL=1 CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16 cargo build --locked --release --target x86_64-pc-windows-gnu
+Place truekeys.exe and CNFSetup.exe together.
+Use the specified feature flags. Optional alternative host backends are outside this CNF package.
+
+Run go test ./... in setup with the following external fixtures beside the repository directory. Tests require rc4/setup/payload (RC4.2), upload/AVRT.dll, cnf2/payload/amd_fidelityfx_loader_xbox.dll and rc3/setup/payload/amd_fidelityfx_loader_xbox.dll , rc41fixture/payload/amd_fidelityfx_loader_xbox.dll and rc4fixture/payload/amd_fidelityfx_loader_xbox.dll. These fixtures are excluded. Never commit a user AVRT add-on.
+From the repository root run CARGO_PROFILE_TEST_OPT_LEVEL=2 cargo test --locked --target x86_64-unknown-linux-gnu --features production
+
+The release archive's rc43/ directory maps to the root of this branch.
+The integrated CNF runtime links crates/runtime/src/cnf_menu.c and runs
+as setup/payload/avrt_truekeys.dll. cnf-bridge/ preserves the older
+starter for reference. Do not install it over the shared loader.
+
+The scripts and workflows for previous runners are historical. Build
+CNF with the commands above. SHA256SUMS.txt describes the original
+Windows package, including its two executables, rather than this checkout.

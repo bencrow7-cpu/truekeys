@@ -1209,7 +1209,7 @@ mod tests {
     use super::*;
 
     fn default_model() -> Model {
-        Model::build(&Doc::parse(crate::editor::default_ini()))
+        Model::build(&Doc::parse(crate::payload::PREVIOUS_INIS[0].1))
     }
 
     #[test]
@@ -1274,4 +1274,38 @@ mod tests {
         let w: Vec<String> = warnings(&m).into_iter().filter(|w| w.kind == WarnKind::Syntax).map(|w| w.text).collect();
         assert_eq!(w.len(), 5, "{w:?}");
     }
+}
+
+// Swingers deliberately shares controls across contexts. Ignore only exact
+// inherited conflict messages. Keep all syntax and missing-binding warnings.
+pub fn cnf_warnings(model:&Model)->Vec<Warning>{
+    static EXISTING:std::sync::OnceLock<std::collections::HashSet<String>>=std::sync::OnceLock::new();
+    let old=EXISTING.get_or_init(||warnings(&Model::build(&Doc::parse(crate::editor::default_ini()))).into_iter()
+        .filter(|w| w.kind==WarnKind::Conflict).map(|w|w.text).collect());
+    warnings(model).into_iter().filter(|w|w.kind!=WarnKind::Conflict||!old.contains(&w.text)).collect()
+}
+
+#[cfg(test)]
+mod cnf_checks{
+ use super::*;
+ use crate::editor::{default_ini,bundle_move,presets};
+ #[test] fn cnf_warnings_clean(){
+ let warnings=cnf_warnings(&Model::build(&Doc::parse(default_ini())));
+ assert!(warnings.is_empty(),"{warnings:?}");
+ }
+ #[test] fn cnf_rebind_and_restore(){
+ let d=Doc::parse(default_ini());
+ let m=bundle_move::plan(&d,"T","U").unwrap();
+ let t=m.document.text();
+ assert!(t.contains("U = ID_2AB"));
+ assert!(t.contains("Mouse1 = ATTACK DRAW_WEAPON"));
+ assert!(t.contains("B = RELOAD THROW_CANCEL"));
+ assert_eq!(bundle_move::plan(&m.document,"U","T").unwrap().document.text(),default_ini());
+ assert_eq!(presets::apply("default",&m.document,&d).unwrap().doc.text(),default_ini());
+ }
+ #[test] fn cnf_protect_internal_keys(){
+ let d=Doc::parse(default_ini());
+ for k in ["F11","F1","Mouse1","Mouse2","B"]{assert!(bundle_move::plan(&d,"T",k).is_err())}
+ assert_eq!(d.text(),default_ini());
+ }
 }

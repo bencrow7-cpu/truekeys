@@ -1,0 +1,40 @@
+TrueKeys Swingers Edition   /   CNF RC4.3   /   Windows x64
+0.7.1 upstream base
+https://github.com/FiveNine/truekeys/commit/1e63b7aaea2daaa38a8ff7ddd46f3de1ba6a3ef3
+Swingers Baseline 1.0 source 9591e1ce8aa3989b661add8a8a10c7ad15de7ff4
+Desktop menus adapted from e755af3. CNF-only setup service.
+
+The official v0.7.1 CNF source is built with the Swingers controls,
+RC4.2 prompt fixes and CNF F11 handling. TrueKeys startup logging,
+runtime logs and diagnostic output are disabled in this build.
+The shared AVRT wrapper loads the customized CNF runtime from
+avrt_truekeys.dll alongside the user's existing avrt_owned.dll.
+The game-side DLL is unused by CNF. On fresh installs the RC4.2
+game-side DLL is retained for layout compatibility.
+Upgrades leave all game files untouched.
+
+Automated checks
+656 Rust controls, host and runtime tests
+65 desktop editor and save tests
+25 setup and recovery tests
+Real-time gameplay, UI and third-party add-on behavior need Windows testing.
+
+CNF compatibility starter by nevardasilva, GPL-3.0-or-later
+https://github.com/nevardasilva/cnf-truekeys/releases/tag/v1.0
+F11 menu support from the proposed change by DemNgheTiengMua
+https://github.com/nevardasilva/cnf-truekeys/pull/5
+e2f23208dbb497cfe0581f3724bfa4d5a87e5d14
+Shared loader taken unchanged from the CNF compatibility release v1.0
+https://github.com/nevardasilva/cnf-truekeys-dlcs/releases/tag/v1.0
+Published archive SHA-256 verified before extracting the shared loader.
+No live Windows tests were performed.
+
+Required local AVRT.dll SHA-256
+ead5a195386c632174239b5aa4c0d55b811b4cb611f870ad614b7e8e60a2d7bc
+
+Embedded SHA-256 values
+6c20b191f0677e010140dbfd5bd2b8ace3da1d16a45e067088ac2ff10c8d5fff  amd_fidelityfx_loader_xbox.dll
+7dbe3951cf474161779364820c7139185eaa86e5bade3499f80211cf99d097f9  avrt.dll
+4a2541d4880502fe7158203e13926575beeff100d716e13351c2877c17715096  avrt_truekeys.dll
+8fd8e6cad027601cecc071fe74316ec555707fa398a717ae36fc4516f5391f88  input_icons_truekeys.gfx
+3596801599454d4f16ae8f4f06a9e0550a2e67aa1b5e8edb5e6429ed419b182a  truekeys.ini

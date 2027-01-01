@@ -6,6 +6,8 @@ In-game testing has been limited so far. All functions tested on CNF 2.0 have wo
 
 ![Swingers Edition](installer/res/logo/swinger-edition.png)
 
+## Supported build
+
 **Windows x64 · CNF 2.0 (`ee424ca0e9`) · Game 1.0.2.1 · TrueKeys 0.7.1**
 
 [Download Windows x64](https://github.com/bencrow7-cpu/truekeys/releases/download/cnf-rc4.3/TrueKeys-CNF-RC4.3-Windows-x64.zip) · [RC4.3 source](https://github.com/bencrow7-cpu/truekeys/releases/download/cnf-rc4.3/TrueKeys-CNF-RC4.3-Source.zip) · [SHA-256](https://github.com/bencrow7-cpu/truekeys/releases/download/cnf-rc4.3/SHA256SUMS.txt)
@@ -14,8 +16,14 @@ In-game testing has been limited so far. All functions tested on CNF 2.0 have wo
 
 The CNF build keeps the Swingers controls, native mouse look, in-game rebinding and RC4.2 prompt corrections. TrueKeys startup logs, runtime logs and diagnostics are disabled.
 
+## Build
+
+The `stable` branch contains the RC4.3 [runtime](crates/runtime/src/cnf.rs), [controls](crates/controls), [desktop editor](installer) and [CNF setup](setup). Start with the [build instructions](BUILD-NOTES.txt). The active [Swingers profile](config/truekeys-stable.ini) matches the installer payload.
+
+The [RC4.3 release](https://github.com/bencrow7-cpu/truekeys/releases/tag/cnf-rc4.3) predates this source import. For the released code, use this branch or the attached **TrueKeys-CNF-RC4.3-Source.zip**. GitHub’s automatic archives for that original tag still point to the earlier VODKA tree.
+
 > [!IMPORTANT]
-> Use the **RC4.3 source** link above for CNF. The repository’s older build files, GitHub’s automatically generated source archives and [Baseline 1.0 release](https://github.com/bencrow7-cpu/truekeys/releases/tag/baseline-1.0) are for the previous VODKA version. Do not use the VODKA installer on CNF or overwrite the shared `bin\avrt.dll` with a standalone DLL.
+> [Baseline 1.0](https://github.com/bencrow7-cpu/truekeys/releases/tag/baseline-1.0) is for VODKA only. Keep the shared `bin\avrt.dll` in place when upgrading CNF.
 
 ## Credits and license
 

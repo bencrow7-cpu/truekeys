@@ -267,15 +267,12 @@ pub fn clear_native_words(doc: &Doc, key: &str, words: &[String]) -> OpResult {
     Ok((d, Vec::new()))
 }
 
-/// Every action a control stands for: a named control's words everywhere, otherwise the words seen.
+/// Move or clear only the native actions visible on the selected page.
 pub fn words_of_control(c: &Control) -> Vec<String> {
     if c.src != Src::Native {
         return Vec::new();
     }
-    match c.id.strip_prefix("n:").and_then(control_by_id) {
-        Some(def) => def.words.iter().map(|w| w.to_string()).collect(),
-        None => c.words.iter().filter_map(|w| norm(w)).collect(),
-    }
+    c.words.iter().filter_map(|w| norm(w)).collect()
 }
 
 // ---------- controls ----------
@@ -813,7 +810,7 @@ mod tests {
     use super::*;
 
     fn def() -> Doc {
-        Doc::parse(crate::editor::default_ini())
+        Doc::parse(crate::payload::PREVIOUS_INIS[0].1)
     }
 
     fn native_line(d: &Doc, key: &str, word: &str) -> Option<String> {
@@ -1007,6 +1004,23 @@ mod tests {
     }
 
     #[test]
+    fn cnf_pressure_roundtrip() {
+        use super::super::model::{key_rows,RowSrc};
+        let text=crate::editor::default_ini();
+        let doc=Doc::parse(text);
+        let model=Model::build(&doc);
+        let view=state_view(&model,state("foot").unwrap());
+        let meter=key_rows(&model,view.keys.get("P").unwrap()).into_iter().find(|r|r.src==RowSrc::Option{name:"pressure_key".into()}).unwrap();
+        let (changed,_)=move_row(&doc,"foot","P",&meter,"0").unwrap();
+        assert_eq!(changed.text(),text.replace("pressure_key = P","pressure_key = 0"));
+        let (cfg,notes)=crate::runtime_config::Config::parse(&changed.text());
+        assert!(notes.is_empty(),"{notes:?}");
+        assert_eq!(cfg.pressure_key,Some(0x30));assert!(cfg.keys().contains(&0x30));
+        assert_eq!(cfg.mouse.camera.name(),"native");
+        let (back,_)=move_row(&changed,"foot","0",&meter,"P").unwrap();
+        assert_eq!(back.text(),text);
+    }
+    #[test]
     fn truekeys_own_keys_are_rows_that_move() {
         use super::super::model::{key_rows, RowSrc};
         let d = def();
@@ -1138,7 +1152,7 @@ mod add_action_tests {
     use super::*;
 
     fn def() -> Doc {
-        Doc::parse(crate::editor::default_ini())
+        Doc::parse(crate::payload::PREVIOUS_INIS[0].1)
     }
 
     #[test]

@@ -24,23 +24,36 @@ const STICK_ICONS: [u32; 18] = [12, 13, 14, 15, 17, 18, 19, 20, 58, 21, 22, 23, 
 /// The library's left-stick pictures with Z Q S D on them (tools/build_icon_library.py ZQSD_BASE):
 /// the game's numbers hold W A S D ones.
 pub const ZQSD_BASE: u32 = 5000;
+/// Multi-direction left-stick pictures for the US Dvorak walk keys (comma, A, O, E).
+pub const DVORAK_BASE: u32 = 6000;
 /// The left-stick icons with walk keys on them: one way (up, down, left, right), then several.
 const WALK_STICKS: [u32; 9] = [12, 13, 14, 15, 17, 18, 19, 20, 58];
 /// The walk keys (up, down, left, right) the library has stick pictures for: the game's numbers
 /// show W A S D, ZQSD_BASE + the number Z Q S D (AZERTY: keys follow the label).
 const WASD: [Option<u16>; 4] = [Some(0x57), Some(0x53), Some(0x41), Some(0x44)];
+const DVORAK: [Option<u16>; 4] = [Some(0xBC), Some(0x4F), Some(0x41), Some(0x45)];
 const ZQSD: [Option<u16>; 4] = [Some(0x5A), Some(0x53), Some(0x51), Some(0x44)];
+
+/// Older libraries have no Dvorak symbols. Require each full exported class name.
+pub fn has_dvorak_sticks(lib: &[u8]) -> bool {
+    WALK_STICKS[4..].iter().all(|n| {
+        let class = alloc::format!("platform_xbsx.input_icons.Main_Button_{}\0", DVORAK_BASE + n);
+        lib.windows(class.len()).any(|w| w == class.as_bytes())
+    })
+}
 
 /// The picture for a left-stick icon while the keyboard is in use, from the player's walk keys
 /// (`Config::walk_keys`): W A S D keep the game's number, Z Q S D get the library's Z Q S D
 /// pictures (when it has them). Any other walk keys: a one-way icon gets that key's keycap; the
-/// icons for several ways keep W A S D (no picture for those keys).
-pub fn walk_stick_icon(icon: u32, walk: [Option<u16>; 4], keycaps: &[u16], zqsd_pictures: bool) -> u32 {
+/// icons for several ways use the Dvorak art for comma A O E, otherwise keep W A S D.
+pub fn walk_stick_icon(icon: u32, walk: [Option<u16>; 4], keycaps: &[u16], zqsd_pictures: bool, dvorak_pictures: bool) -> u32 {
     let Some(at) = WALK_STICKS.iter().position(|&n| n == icon) else { return icon };
     if walk == WASD {
         icon
     } else if walk == ZQSD && zqsd_pictures {
         ZQSD_BASE + icon
+    } else if at >= 4 && walk == DVORAK && dvorak_pictures {
+        DVORAK_BASE + icon
     } else if at < 4 {
         walk[at].and_then(|key| keycaps.iter().position(|&c| c == key)).map_or(icon, |i| KEYCAP_BASE + i as u32)
     } else {
@@ -138,7 +151,7 @@ pub fn primary(state: &str, button: &str) -> &'static [&'static str] {
         ("vehicle", "LS_DOWN") => &["VEH_MOVE_DOWN_ONLY"],
         ("vehicle", "LS_LEFT") => &["VEH_MOVE_LEFT_ONLY", "VEH_CAR_TURN_LEFT_ONLY"],
         ("vehicle", "LS_RIGHT") => &["VEH_MOVE_RIGHT_ONLY", "VEH_CAR_TURN_RIGHT_ONLY"],
-        ("bicycle", "A") => &["VEH_PUSHBIKE_SPRINT"],
+        ("bicycle", "A") => &["VEH_PUSHBIKE_SPRINT", "VEH_PUSHBIKE_SPRINT_ALT"],
         ("bicycle", "B") => &["VEH_PUSHBIKE_JUMP"],
         ("bicycle", "Y") => &["VEH_EXIT"],
         ("bicycle", "LT") => &["VEH_PUSHBIKE_FRONT_BRAKE", "VEH_PUSHBIKE_REAR_BRAKE"],
@@ -208,39 +221,25 @@ pub fn key_for(cfg: &Config, state: &str, pad: Pad, name: &str) -> Option<u16> {
     primary(state, name).iter().find_map(|action| key_for_action(cfg, state, action))
 }
 
-/// F13-F24 are reserved go-betweens. F1-F12 are also aliases when a different configured
-/// physical key sends them: e.g. [native] F5 = VEH_HEADLIGHT_NEXT, [vehicle] Y = key:F5.
-/// Do not show those aliases as physical F-keys, but keep a genuinely direct F-key binding.
-fn function_alias(cfg: &Config, code: u16) -> bool {
-    (cfg.has_section("r27_drop") && cfg.keybind.iter().any(|(a,k)| a == "DROP_WEAPON" && *k == code))
-        || cfg.isolated_throw_cancel().is_some_and(|(_, alias)| alias == code)
-        || (cfg.has_section("unarmed_native_defense") && cfg.keybind.iter().any(|(a, k)| a == "MELEE_STRAFE" && *k == code))
-        || (cfg.has_section("grapple_timing") && cfg.keybind.iter().any(|(a, k)| a == "MELEE_GRAPPLE_ATTACK" && *k == code))
-        || (0x7C..=0x87).contains(&code)
-        || ((0x70..=0x7B).contains(&code) && cfg.sections.iter().any(|s| {
-            s.binds.iter().any(|(physical, targets)| *physical != code
-                && targets.iter().any(|t| matches!(&t.what, What::Key(k) if *k == code)))
-        }))
+/// Keys no keyboard has (F13-F24): the ini uses them as go-betweens (`F13 = FRONTEND_LB` in
+/// [native], `Q = key:F13` in [menu]).
+fn spare(code: u16) -> bool {
+    (0x7C..=0x87).contains(&code)
+}
+
+fn melee_prompt(cfg:&Config,layer:&str,action:&str)->Option<u16>{
+    let bindings=&cfg.sections.iter().find(|s|s.name==layer)?.binds;
+    let routes=bindings.iter().filter_map(|(key,ts)|{
+        ts.iter().find(|t|matches!(t.what,What::Key(0x86))).map(|t|(t.window.1,*key))
+    });
+    if action.ends_with("_HEAVY"){routes.max()}else{routes.min()}.map(|(_,key)|key)
 }
 
 /// The key the player presses for `action` (no `INPUT_`) in `state`: a key a section binds to it
 /// (the state's own sections, then its aim and wheel layers), else the action's [native] key, or
-/// the key that presses that one when it is a function-key alias. None for an axis (a key pushes it the
+/// the key that presses that one when it is a spare key. None for an axis (a key pushes it the
 /// other way too): those keep the stick picture.
 pub fn key_for_action(cfg: &Config, state: &str, action: &str) -> Option<u16> {
-    if action == "DROP_WEAPON" && state == "foot" && cfg.has_section("r27_drop") {
-        let layer = cfg.with_layer(Vec::new(), "r27_drop");
-        if let Some(alias) = cfg.keybind.iter().find(|(a, _)| a == "DROP_WEAPON").map(|(_, c)| *c) {
-            if let Some(section) = layer.first().and_then(|i| cfg.sections.get(*i)) {
-                if let Some((key, _)) = section.binds.iter().find(|(_, targets)| targets.iter().any(|t| matches!(t.what, What::Key(c) if c == alias))) {
-                    return Some(*key);
-                }
-            }
-        }
-    }
-    if action == "THROW_CANCEL" && state == "foot" {
-        if let Some((key, _)) = cfg.isolated_throw_cancel() { return Some(key); }
-    }
     let plain = cfg.chain(state, false);
     let hit = |keys: &[(u16, usize, usize)], want: &dyn Fn(&What) -> bool| -> Option<u16> {
         let mut best: Option<(bool, usize, usize, u16)> = None;
@@ -265,6 +264,25 @@ pub fn key_for_action(cfg: &Config, state: &str, action: &str) -> Option<u16> {
         }
     }
     let native = cfg.keybind.iter().find(|(n, _)| n == action).map(|&(_, k)| k)?;
+    // The tractor tutorial labels the action COVER, but the car reads
+    // VEH_CAR_ATTACK. Never advertise the radio key as the attack key.
+    // Leave explicit COVER bindings and other states alone.
+    if state == "car" && action == "COVER" {
+        let chain = cfg.chain(state, false);
+        let radio = cfg.lookup(&chain, native).is_some_and(|targets| {
+            targets.iter().any(|t| matches!(&t.what, What::Layer(layer) if layer == "radio"))
+        });
+        if radio {
+            if let Some(key) = key_for_action(cfg, state, "VEH_CAR_ATTACK") {
+                // A custom layer may have replaced the native attack key too.
+                if key != native && cfg.lookup(&chain, key).is_none_or(|targets| {
+                    targets.iter().any(|t| matches!(&t.what, What::Action(n, _, v) if n == "VEH_CAR_ATTACK" && *v > 0.0))
+                }) {
+                    return Some(key);
+                }
+            }
+        }
+    }
     // The observation sequence keeps the passenger state. Mirror the
     // conditional wheel route for its zoom prompts, without relabelling
     // regular passenger controls or the player's custom wheel bindings.
@@ -278,7 +296,26 @@ pub fn key_for_action(cfg: &Config, state: &str, action: &str) -> Option<u16> {
             }
         }
     }
-    if !function_alias(cfg, native) {
+    // Swingers routes physical inputs through extra native slots. Resolve
+    // the caller in this state before falling back to a generic keycap.
+    if cfg.has_section("r58_script_activity") {
+        if native == 0x6B && action == "VEH_HEADLIGHT" {
+            return key_for_action(cfg,state,"VEH_HEADLIGHT_NEXT");
+        }
+        if native == 0x86 && state == "foot" && action.starts_with("MELEE_") {
+            // F23 is shared by the short and sustained melee routes.
+            let layer=if action.starts_with("MELEE_GRAPPLE_ATTACK") && !action.ends_with("_HEAVY") {"grapple_native"} else {"melee_timing"};
+            if let Some(key)=melee_prompt(cfg,layer,action){return Some(key)}
+        }
+        if matches!(native,0x70|0x74|0x75|0x77..=0x7B|0x6A|0x6D..=0x6F) {
+            let linked=chains.iter().find_map(|keys|hit(keys,&|w|matches!(w,What::Key(k) if *k==native)));
+            if linked.is_some(){return linked}
+            // Some aliases have no physical binding outside their own state.
+            // Let the prompt caller try another state instead of printing the alias.
+            if cfg.sections.iter().any(|s|s.binds.iter().any(|(c,ts)|*c!=native&&ts.iter().any(|t|matches!(t.what,What::Key(k) if k==native)))){return None}
+        }
+    }
+    if !spare(native) {
         return Some(native);
     }
     chains.iter().find_map(|keys| hit(keys, &|w| matches!(w, What::Key(k) if *k == native)))
@@ -323,75 +360,20 @@ pub fn shop_hint_key(action: &str, tabs: bool, tab_keys: [u16; 2]) -> Option<u16
 
 /// The key a `layer:` section that is on binds to `action` (the first of `layers` that does).
 pub fn layer_key_for_action(cfg: &Config, layers: &[&str], action: &str) -> Option<u16> {
-    if cfg.has_section("combat_intent") && layers.contains(&"context_attack")
-        && matches!(action, "ATTACK" | "SHOVE" | "CONTEXT_X" | "MELEE_ATTACK") {
-        if let Some((_, alias)) = cfg.keybind.iter().find(|(a, _)| a == "MELEE_ATTACK") {
-            if let Some((key, _)) = cfg.sections.iter().find(|s| s.name == "context_attack")
-                .and_then(|s| s.binds.iter().find(|(_, ts)| ts.iter().any(|t|
-                    matches!(t.what, What::Key(k) if k == *alias)))) {
-                return Some(*key);
+    if action.starts_with("MELEE_") && cfg.has_section("r58_script_activity")
+        && cfg.keybind.iter().any(|(a,k)|a==action && *k==0x86) {
+        for name in layers {
+            if matches!(*name,"r57_firearm_strike_aim"|"r56_firearm_strike_aim"|"firearm_strike"|"r27_weapon_attack"|"unarmed_timing"|"melee_timing"|"dual_melee"|"unarmed_adaptive") {
+                if let Some(k)=melee_prompt(cfg,name,action){return Some(k)}
             }
         }
     }
-    if (layers.contains(&"unarmed_timing") || layers.contains(&"unarmed_adaptive")) && action == "MELEE_ATTACK_HEAVY" {
-        let name = if layers.contains(&"unarmed_adaptive") { "unarmed_adaptive" } else { "unarmed_timing" };
-        if let Some(section) = cfg.sections.iter().find(|s| s.name == name) {
-            if let Some((key, _)) = section.binds.iter().flat_map(|(key, ts)|
-                ts.iter().filter(|t| t.tap).map(move |t| (*key, t.window.1))).max_by_key(|(_, ms)| *ms) {
-                return Some(key);
-            }
-        }
-    }
-    // R20 has a single physical native grapple attack key for both tap and hold.
-    // Resolve it before inherited timed melee can incorrectly advertise N.
-    if layers.contains(&"grapple_native") && action.starts_with("MELEE_GRAPPLE_ATTACK") {
-        if let Some((_, alias)) = cfg.keybind.iter().find(|(a, _)| a == "MELEE_GRAPPLE_ATTACK") {
-            return cfg.sections.iter().find(|s| s.name == "grapple_native")
-                .and_then(|s| s.binds.iter().find(|(_, ts)| ts.iter()
-                    .any(|t| matches!(t.what, What::Key(k) if k == *alias))))
-                .map(|(key, _)| *key);
-        }
-    }
-    if cfg.has_section("grapple_timing") && layers.contains(&"grapple_timing")
-        && action == "MELEE_GRAPPLE_ATTACK_HEAVY" {
-        if let Some(section) = cfg.sections.iter().find(|s| s.name == "grapple_timing") {
-            if let Some((key, _)) = section.binds.iter().find(|(_, ts)| ts.iter().any(|t| t.tap && t.window.1 >= 450)) {
-                return Some(*key);
-            }
-        }
-    }
-    if cfg.has_section("melee_timing") {
-        // R12 uses the same native X action for the two attack durations; show N
-        // for explicitly heavy labels, and the V alias for the native throw/context action.
-        if layers.contains(&"melee_timing") && matches!(action, "MELEE_ATTACK_HEAVY" | "MELEE_GRAPPLE_ATTACK_HEAVY") {
-            if let Some(section) = cfg.sections.iter().find(|s| s.name == "melee_timing") {
-                if let Some((key, _)) = section.binds.iter().find(|(_, ts)| ts.iter().any(|t| t.tap && t.window.1 >= 900)) {
-                    return Some(*key);
-                }
-            }
-        }
-        if matches!(action, "ATTACK" | "CONTEXT_RT") {
-            if let Some((_, alias)) = cfg.keybind.iter().find(|(a, _)| a == "ATTACK") {
-                for n in ["context_attack", "carried_throw", "carried_aim", "throw_target"] {
-                    if layers.contains(&n) {
-                        if let Some(key) = cfg.sections.iter().find(|s| s.name == n)
-                            .and_then(|s| s.binds.iter().find(|(_, ts)| ts.iter().any(|t| matches!(t.what, What::Key(k) if k == *alias))))
-                            .map(|(k, _)| *k) { return Some(key); }
-                    }
-                }
-            }
-        }
-    }
-    let native_alias = cfg.keybind.iter().find(|(n, _)| n == action)
-        .map(|&(_, k)| k).filter(|&k| function_alias(cfg, k));
     layers.iter().find_map(|name| {
         let i = cfg.sections.iter().position(|s| s.name == *name)?;
         cfg.sections[i]
             .binds
             .iter()
-            .find(|(_, ts)| ts.iter().any(|t|
-                matches!(&t.what, What::Action(n, _, v) if n == action && *v > 0.0)
-                    || matches!(&t.what, What::Key(k) if Some(*k) == native_alias)))
+            .find(|(_, ts)| ts.iter().any(|t| matches!(&t.what, What::Action(n, _, v) if n == action && *v > 0.0)))
             .map(|&(c, _)| c)
     })
 }
@@ -438,12 +420,10 @@ pub fn key_for_action_anywhere(cfg: &Config, action: &str) -> Option<u16> {
         .find_map(|state| key_for_action(cfg, state, action))
 }
 
-/// Some contextual prompts use the button builder instead of an action token.
-pub fn context_button_key(cfg: &Config, state: &str, door: bool, icon: u32) -> Option<u16> {
-    if cfg.has_section("grapple_timing") && state == "foot" && door && matches!(icon, 32 | 37) {
-        return layer_key_for_action(cfg, &["context_attack"], "SHOVE");
-    }
-    None
+/// Look up a resolved host key in the library's fixed order.
+pub fn keycap(cfg: &Config, keycaps: &[u16], key: u16) -> Option<u32> {
+    let label = cfg.prompt_key(key);
+    keycaps.iter().position(|&c| c == label).map(|i| KEYCAP_BASE + i as u32)
 }
 
 /// (Xbox icon number, keycap icon number) for every button with a key in `state`.
@@ -452,8 +432,8 @@ pub fn icon_map(cfg: &Config, state: &str, keycaps: &[u16]) -> Vec<(u32, u32)> {
     let mut out = Vec::new();
     for &(n, pad, name) in BUTTONS {
         if let Some(k) = key_for(cfg, state, pad, name) {
-            if let Some(i) = keycaps.iter().position(|&c| c == k) {
-                out.push((n, KEYCAP_BASE + i as u32));
+            if let Some(icon) = keycap(cfg, keycaps, k) {
+                out.push((n, icon));
             }
         }
     }
@@ -496,17 +476,6 @@ pub fn fishing_reel_hint(token: &str) -> bool {
 #[cfg(test)]
 mod tests {
     #[test]
-    fn r26_cancel_prompt_shows_physical_c_not_internal_alias() {
-        use super::{key_for_action, layer_key_for_action, Config};
-        let (cfg, notes) = Config::parse(include_str!("../../../config/truekeys-custom-v1.5-candidate-r26.ini"));
-        assert!(notes.is_empty(), "{notes:?}");
-        let c = crate::config::key_code("C").unwrap();
-        assert_eq!(key_for_action(&cfg, "foot", "THROW_CANCEL"), Some(c));
-        assert_eq!(layer_key_for_action(&cfg, &["r26_throw_cancel"], "THROW_CANCEL"), Some(c));
-        assert_eq!(key_for_action(&cfg, "foot", "DUCK"), Some(c));
-    }
-
-    #[test]
     fn a_controller_in_use_gets_its_own_pictures() {
         use super::{pad_icon, PAD_STICK_BASE, PLAYSTATION_BASE};
         // A (30) and the left stick up (12): an Xbox pad keeps the game's button, a PlayStation
@@ -522,124 +491,95 @@ mod tests {
     use super::*;
 
     #[test]
-    fn r22_shared_x_uses_the_configured_grapple_prompt() {
-        use crate::config::key_code;
-        let ini = include_str!("../../../config/truekeys-custom-v1.5-candidate-r22.ini");
-        let (cfg, notes) = Config::parse(ini);
-        assert!(notes.is_empty(), "{notes:?}");
-        let layers = ["melee_timing", "grapple_active", "grapple_timing", "grapple_native"];
-        let remap = Config::parse(&ini.replace("\r\n", "\n").replace("Mouse1 = key:F23\nN =", "J = key:F23\nN =")).0;
-        for a in ["MELEE_GRAPPLE_ATTACK", "MELEE_GRAPPLE_ATTACK_LIGHT", "MELEE_GRAPPLE_ATTACK_HEAVY", "MELEE_GRAPPLE_ATTACK_HOLD_ON"] {
-            assert_eq!(layer_key_for_action(&cfg, &layers, a), key_code("Mouse1"));
-            assert_eq!(layer_key_for_action(&remap, &layers, a), key_code("J"));
-        }
-    }
-
-    #[test]
-    fn r20_grapple_prompt_uses_native_physical_attack_not_inherited_heavy() {
-        use crate::config::key_code;
-        let ini = include_str!("../../../config/truekeys-custom-v1.5-candidate-r20.ini");
-        let (cfg, notes) = Config::parse(ini);
-        assert!(notes.is_empty(), "{notes:?}");
-        let layers = ["melee_timing", "grapple_active", "grapple_timing", "grapple_native"];
-        let remap = Config::parse(&ini.replace("Mouse1 = key:NumDiv", "J = key:NumDiv")).0;
-        for a in ["MELEE_GRAPPLE_ATTACK", "MELEE_GRAPPLE_ATTACK_LIGHT", "MELEE_GRAPPLE_ATTACK_HEAVY", "MELEE_GRAPPLE_ATTACK_HOLD_ON"] {
-            assert_eq!(layer_key_for_action(&cfg, &layers, a), key_code("Mouse1"));
-            assert_eq!(layer_key_for_action(&remap, &layers, a), key_code("J"));
-        }
-    }
-
-    #[test]
-    fn r19_native_strafe_prompt_follows_physical_aim_key() {
-        use crate::config::key_code;
-        let ini = include_str!("../../../config/truekeys-custom-v1.5-candidate-r19.ini");
-        let (cfg, notes) = Config::parse(ini);
-        assert!(notes.is_empty(), "{notes:?}");
-        assert_eq!(layer_key_for_action(&cfg, &["unarmed_native_defense"], "MELEE_STRAFE"), key_code("Mouse2"));
-        let remap = Config::parse(&ini.replace("Mouse2 = key:Mouse2 key:F4 key:F11 key:NumMul", "J = key:Mouse2 key:F4 key:F11 key:NumMul")).0;
-        assert_eq!(layer_key_for_action(&remap, &["unarmed_native_defense"], "MELEE_STRAFE"), key_code("J"));
-        assert_eq!(layer_key_for_action(&cfg, &["unarmed_adaptive"], "MELEE_ATTACK_HEAVY"), key_code("N"));
-    }
-
-    #[test]
-    fn r18_adaptive_heavy_prompt_follows_configured_key() {
-        use crate::config::key_code;
-        let ini = include_str!("../../../config/truekeys-custom-v1.5-candidate-r18.ini");
-        let (cfg, notes) = Config::parse(ini);
-        assert!(notes.is_empty(), "{notes:?}");
-        assert_eq!(layer_key_for_action(&cfg, &["unarmed_adaptive"], "MELEE_ATTACK_HEAVY"), key_code("N"));
-        let remap = Config::parse(&ini.replace("N = tap(0-500):key:F23", "J = tap(0-500):key:F23")).0;
-        assert_eq!(layer_key_for_action(&remap, &["unarmed_adaptive"], "MELEE_ATTACK_HEAVY"), key_code("J"));
-    }
-
-    #[test]
-    fn r16_unarmed_heavy_prompt_follows_configured_key() {
-        use crate::config::key_code;
-        let ini = include_str!("../../../config/truekeys-custom-v1.5-candidate-r16.ini");
-        let (cfg, notes) = Config::parse(ini);
-        assert!(notes.is_empty(), "{notes:?}");
-        assert_eq!(layer_key_for_action(&cfg, &["unarmed_timing"], "MELEE_ATTACK_HEAVY"), key_code("N"));
-        let remap = Config::parse(&ini.replace("N = tap(0-500):key:F23", "J = tap(0-500):key:F23")).0;
-        assert_eq!(layer_key_for_action(&remap, &["unarmed_timing"], "MELEE_ATTACK_HEAVY"), key_code("J"));
-    }
-
-    #[test]
-    fn r15_contextual_button_builder_uses_door_key_only_in_context() {
-        use crate::config::key_code;
-        let ini = include_str!("../../../config/truekeys-custom-v1.5-candidate-r15.ini");
-        let (cfg, notes) = Config::parse(ini);
-        assert!(notes.is_empty(), "{notes:?}");
-        assert_eq!(context_button_key(&cfg, "foot", true, 32), key_code("N"));
-        assert_eq!(context_button_key(&cfg, "foot", true, 37), key_code("N"));
-        assert_eq!(context_button_key(&cfg, "foot", false, 32), None);
-        assert_eq!(context_button_key(&cfg, "car", true, 32), None);
-        assert_eq!(context_button_key(&cfg, "foot", true, 30), None);
-        let remap = Config::parse(&ini.replace("N = key:N tap(0-1000)", "J = key:N tap(0-1000)")).0;
-        assert_eq!(context_button_key(&remap, "foot", true, 32), key_code("J"));
-        assert_eq!(layer_key_for_action(&cfg, &["grapple_timing"], "MELEE_GRAPPLE_ATTACK_HEAVY"), key_code("N"));
-    }
-
-    #[test]
-    fn r14_context_door_prompt_follows_heavy_key() {
-        use crate::config::key_code;
-        let ini = include_str!("../../../config/truekeys-custom-v1.5-candidate-r14.ini");
-        for (text, key) in [(alloc::string::String::from(ini), "N"),
-            (ini.replace("N = key:N tap(0-1000)", "J = key:N tap(0-1000)"), "J")] {
-            let (cfg, notes) = Config::parse(&text);
-            assert!(notes.is_empty(), "{notes:?}");
-            for action in ["ATTACK", "SHOVE", "CONTEXT_X", "MELEE_ATTACK"] {
-                assert_eq!(layer_key_for_action(&cfg, &["context_attack"], action), key_code(key));
-            }
-        }
-    }
-
-    #[test]
     fn walk_stick_pictures_follow_the_layout() {
         let keycaps: Vec<u16> = (0x41..=0x5A).collect(); // A..Z: keycap i is 'A' + i
         let cap = |key: u16| KEYCAP_BASE + u32::from(key - 0x41);
         let qwerty = Config::parse(include_str!("../../../config/truekeys.ini")).0;
         let wasd = qwerty.walk_keys();
         for n in WALK_STICKS {
-            assert_eq!(walk_stick_icon(n, wasd, &keycaps, true), n, "{n}");
+            assert_eq!(walk_stick_icon(n, wasd, &keycaps, true, true), n, "{n}");
         }
         // AZERTY: walking on Z Q S D.
         let azerty = Config::parse("[foot]\nZ = MOVE_UP_ONLY\nQ = MOVE_LR*-1\nS = MOVE_DOWN_ONLY\nD = MOVE_LR\n").0;
         let zqsd = azerty.walk_keys();
         assert_eq!(zqsd, ZQSD);
         for n in WALK_STICKS {
-            assert_eq!(walk_stick_icon(n, zqsd, &keycaps, true), ZQSD_BASE + n, "{n}");
+            assert_eq!(walk_stick_icon(n, zqsd, &keycaps, true, true), ZQSD_BASE + n, "{n}");
         }
         // An older library without the Z Q S D pictures: the one-way icons get the keycaps.
-        assert_eq!(walk_stick_icon(12, zqsd, &keycaps, false), cap(0x5A));
-        assert_eq!(walk_stick_icon(14, zqsd, &keycaps, false), cap(0x51));
+        assert_eq!(walk_stick_icon(12, zqsd, &keycaps, false, false), cap(0x5A));
+        assert_eq!(walk_stick_icon(14, zqsd, &keycaps, false, false), cap(0x51));
         // Other walk keys (E S D F): one-way icons get those keycaps, the rest stay.
         let esdf = [Some(0x45), Some(0x44), Some(0x53), Some(0x46)];
-        assert_eq!([12, 13, 14, 15].map(|n| walk_stick_icon(n, esdf, &keycaps, true)), [cap(0x45), cap(0x44), cap(0x53), cap(0x46)]);
-        assert_eq!(walk_stick_icon(17, esdf, &keycaps, true), 17);
+        assert_eq!([12, 13, 14, 15].map(|n| walk_stick_icon(n, esdf, &keycaps, true, true)), [cap(0x45), cap(0x44), cap(0x53), cap(0x46)]);
+        assert_eq!(walk_stick_icon(17, esdf, &keycaps, true, true), 17);
         // Not a left-stick icon with keys on it: unchanged.
         for icon in [26, 30, 1004, 2000] {
-            assert_eq!(walk_stick_icon(icon, zqsd, &keycaps, true), icon);
+            assert_eq!(walk_stick_icon(icon, zqsd, &keycaps, true, true), icon);
         }
+    }
+
+    #[test]
+    fn dvorak_sticks_require_all_five_export_names() {
+        let mut exports = Vec::new();
+        for n in [6017, 6018, 6019, 6020, 60580, 6058] {
+            assert!(!has_dvorak_sticks(&exports));
+            exports.extend_from_slice(alloc::format!("platform_xbsx.input_icons.Main_Button_{n}\0").as_bytes());
+        }
+        assert!(has_dvorak_sticks(&exports));
+    }
+
+    #[test]
+    fn dvorak_multi_direction_prompts_follow_the_actual_walk_keys() {
+        let (cfg, notes) = Config::parse("[foot]\nComma = MOVE_UP_ONLY\nO = MOVE_DOWN_ONLY\nA = MOVE_LR*-1\nE = MOVE_LR\n");
+        assert!(notes.is_empty(), "{notes:?}");
+        let walk = cfg.walk_keys();
+        let caps = [0xBC, 0x4F, 0x41, 0x45];
+        assert_eq!(walk, caps.map(Some));
+        for icon in [17, 18, 19, 20, 58] {
+            assert_eq!(walk_stick_icon(icon, walk, &caps, false, true), DVORAK_BASE + icon);
+            assert_eq!(walk_stick_icon(icon, walk, &caps, true, false), icon);
+        }
+        for (i, icon) in [12, 13, 14, 15].into_iter().enumerate() {
+            assert_eq!(walk_stick_icon(icon, walk, &caps, true, true), KEYCAP_BASE + i as u32);
+        }
+        for icon in [21, 30, 1004, 2000] {
+            assert_eq!(walk_stick_icon(icon, walk, &caps, true, true), icon);
+        }
+    }
+
+    #[test]
+    fn car_cover_hint_follows_the_attack_key_when_radio_owns_the_foot_key() {
+        let ini = include_str!("../../../config/truekeys.ini");
+        let (cfg, notes) = Config::parse(ini);
+        assert!(notes.is_empty());
+        let hint = |c: &Config, state: &str| key_for_action(c, state, "COVER");
+        assert_eq!(hint(&cfg, "car"), key_code("Mouse1"));
+        for other in ["foot", "passenger", "heli", "plane", "motorbike", "menu"] {
+            assert_eq!(hint(&cfg, other), key_code("Q"), "{other}");
+        }
+        let alternate = ini.replacen("Mouse1 = VEH_ATTACK VEH_CAR_ATTACK", "Mouse4 = VEH_ATTACK VEH_CAR_ATTACK", 1);
+        assert_eq!(hint(&Config::parse(&alternate).0, "car"), key_code("Mouse4"));
+        let car = |action: &str| {
+            let ini = ini.replacen("[car : vehicle]", &alloc::format!("[car : vehicle]\n{action}"), 1);
+            let (cfg, notes) = Config::parse(&ini);
+            assert!(notes.is_empty(), "{notes:?}");
+            hint(&cfg, "car")
+        };
+        assert_eq!(car("P = VEH_CAR_ATTACK"), key_code("P"));
+        assert_eq!(car("T = COVER"), key_code("T"));
+        assert_eq!(car("Q ="), key_code("Q"));
+        assert_eq!(car("Q = VEH_HORN"), key_code("Q"));
+        assert_eq!(car("Mouse1 = VEH_HORN"), key_code("Q"));
+    }
+
+    #[test]
+    fn grate_prompt_follows_remapped_foot_groups() {
+        let ini = include_str!("../../../config/truekeys.ini");
+        let stock = Config::parse(ini).0;
+        assert_eq!(axis_keys(&stock, "foot", "MOVE_LR"), Some([0x41, 0x44]));
+        let custom = ini.replacen("A = @LS_LEFT ", "J = @LS_LEFT ", 1).replacen("D = @LS_RIGHT ", "L = @LS_RIGHT ", 1);
+        assert_eq!(axis_keys(&Config::parse(&custom).0, "foot", "MOVE_LR"), Some([0x4A, 0x4C]));
     }
 
     #[test]
@@ -688,6 +628,22 @@ mod tests {
 
     use crate::config::key_code;
 
+
+    #[test]
+    fn bicycle_sprint_prompt_follows_its_own_key() {
+        let caps = ["LShift", "I", "Num8", "K"].map(|name| key_code(name).unwrap());
+        let sprint = |text: &str| {
+            let (cfg, notes) = Config::parse(text);
+            assert!(notes.is_empty(), "{notes:?}");
+            icon_map(&cfg, "bicycle", &caps).into_iter().find(|&(id, _)| id == 30).map(|(_, key)| key)
+        };
+        assert_eq!(sprint(include_str!("../../../config/truekeys.ini")), Some(KEYCAP_BASE));
+        let split = "[native]\nLShift = SPRINT\nI = VEH_PUSHBIKE_SPRINT_ALT\n";
+        assert_eq!(sprint(split), Some(KEYCAP_BASE + 1));
+        assert_eq!(sprint(&split.replace("I =", "Num8 =")), Some(KEYCAP_BASE + 2));
+        assert_eq!(sprint(&format!("{split}K = VEH_PUSHBIKE_SPRINT\n")), Some(KEYCAP_BASE + 3));
+        assert_eq!(sprint("[native]\nLShift = SPRINT\n"), None);
+    }
 
     #[test]
     fn default_bindings_give_pc_keys_per_state() {
@@ -752,63 +708,6 @@ mod tests {
     }
 
     #[test]
-    fn low_function_aliases_display_regular_keys() {
-        // A real, unaliased F7 remains F7; the headlight uses a short aliased F5.
-        // Remapped bindings must follow the physical key, not a hardcoded key name.
-        let (c, notes) = Config::parse("[native]\nF5 = VEH_HEADLIGHT_NEXT\nF7 = OPEN_PHOTO_MODE\nF6 = LOOK_BEHIND\nF9 = EMOTE_GREET\n[common]\nLCtrl = key:F6\n[foot]\nI = key:F9\n[vehicle]\nK = tap:key:F5\n[car : vehicle]\nLCtrl =\n");
-        assert!(notes.is_empty(), "{notes:?}");
-        assert_eq!(key_for_action(&c, "car", "VEH_HEADLIGHT_NEXT"), key_code("K"));
-        assert_eq!(key_for_action(&c, "foot", "OPEN_PHOTO_MODE"), key_code("F7"));
-        assert_eq!(key_for_action(&c, "foot", "EMOTE_GREET"), key_code("I"));
-        assert_eq!(key_for_action(&c, "foot", "LOOK_BEHIND"), key_code("LCtrl"));
-        assert_eq!(key_for_action(&c, "car", "LOOK_BEHIND"), None);
-        assert_eq!(key_for_action(&c, "foot", "VEH_HEADLIGHT_NEXT"), None);
-    }
-
-    #[test]
-    fn custom_v1_prompts_follow_user_confirmed_layout() {
-        let (c, notes) = Config::parse(include_str!("../../../config/truekeys-custom-baseline-v1.ini"));
-        assert!(notes.is_empty(), "{notes:?}");
-        for (state, action, key) in [
-            ("foot", "ID_2A5", "E"), ("foot", "ID_2B6", "E"),
-            ("car", "ID_2A5", "E"), ("car", "ID_2B6", "E"), ("car", "VEH_HEADLIGHT_NEXT", "Y"),
-            ("foot", "EMOTE_GREET", "E"), ("foot", "REVIVE", "E"),
-            ("foot", "EMOTE_TAUNT", "Q"), ("foot", "MELEE_GRAPPLE", "V"),
-            ("foot", "INTERACT_LOCKON_Y", "Mouse3"), ("foot", "LOOK_BEHIND", "LCtrl"),
-            ("car", "VEH_CAR_BOOST", "LCtrl"), ("foot", "NEXT_CAMERA", "RBracket"),
-            ("foot", "ACCURATE_AIM", "N"), ("foot", "SWITCH_SHOULDER", "Y"),
-            ("foot", "SNIPER_ZOOM_IN_SECONDARY", "WheelUp"), ("menu", "GAME_MENU_TAB_LEFT", "Q"),
-        ] {
-            assert_eq!(key_for_action(&c, state, action), key_code(key), "{state}: {action}");
-        }
-        assert_eq!(layer_key_for_action(&c, &["melee"], "MELEE_ATTACK"), key_code("Mouse1"));
-        assert_eq!(c.diagnostic_dump_key, key_code("End"));
-        assert_eq!(c.diagnostic_record_key, key_code("Home"));
-    }
-
-    #[test]
-    fn r7_new_aliases_keep_player_facing_prompts() {
-        let (c, notes) = Config::parse(include_str!("../../../config/truekeys-custom-v1.5-candidate-r7.ini"));
-        assert!(notes.is_empty(), "{notes:?}");
-        for (action, key) in [("AIM", "Mouse2"), ("INTERACT_LOCKON", "Mouse2"),
-            ("MELEE_STRAFE", "Mouse2"), ("ACCURATE_AIM", "N"), ("SWITCH_SHOULDER", "Y")] {
-            assert_eq!(key_for_action(&c, "foot", action), key_code(key), "{action}");
-        }
-        assert_eq!(layer_key_for_action(&c, &["throw_target"], "AIM"), key_code("Mouse2"));
-        assert_eq!(key_for_action(&c, "car", "VEH_HEADLIGHT_NEXT"), key_code("Y"));
-    }
-
-    #[test]
-    fn r6_lockon_prompts_show_the_mouse_not_the_internal_alias() {
-        let (c, notes) = Config::parse(include_str!("../../../config/truekeys-custom-v1.5-candidate-r6.ini"));
-        assert!(notes.is_empty(), "{notes:?}");
-        for a in ["AIM", "INTERACT_LOCKON", "MELEE_STRAFE"] {
-            assert_eq!(key_for_action(&c, "foot", a), key_code("Mouse2"), "{a}");
-        }
-        assert_eq!(key_for_action(&c, "foot", "INTERACT_LOCKON_VEH"), Some(key_code("Up").unwrap()));
-    }
-
-    #[test]
     fn a_vehicle_action_has_its_key_from_another_state() {
         let (c, _) = Config::parse(include_str!("../../../config/truekeys.ini"));
         assert_eq!(key_for_action(&c, "foot", "VEH_ACCELERATE"), None);
@@ -832,5 +731,42 @@ mod tests {
         assert_eq!(shop_hint_key("GAME_MENU_ACCEPT", true, [0x51, 0x45]), None);
         assert_eq!(shop_hint_key("GAME_MENU_TAB_LEFT", false, [0x51, 0x45]), None);
         assert_eq!(shop_hint_key("SHOP_BUY", true, [0x51, 0x45]), None);
+    }
+}
+
+#[cfg(test)]
+mod cnf_prompts {
+    use super::*;
+    use crate::config::key_code;
+    const BASE:&str=include_str!("../../../config/truekeys-stable.ini");
+    #[test]
+    fn shown_buttons_follow_swingers() {
+        let (c,n)=Config::parse(BASE);assert!(n.is_empty());
+        for (state,action,key) in [
+          ("foot","JUMP","Space"),("foot","MELEE_BLOCK","Space"),("foot","MELEE_COUNTER","Space"),
+          ("foot","LOOK_BEHIND","Z"),("foot","AIM","Mouse2"),("foot","INTERACT_LOCKON","Mouse2"),
+          ("foot","MELEE_GRAPPLE","V"),("foot","MELEE_ATTACK_LIGHT","Mouse1"),("foot","MELEE_ATTACK_HEAVY","N"),
+          ("foot","MELEE_GRAPPLE_ATTACK_LIGHT","Mouse1"),("foot","MELEE_GRAPPLE_ATTACK_HEAVY","N"),
+          ("foot","EMOTE_GREET","E"),("foot","EMOTE_TAUNT","Q"),("foot","REVIVE","E"),
+          ("foot","PICKUP_CARRIABLE","E"),("foot","ACCURATE_AIM","N"),("foot","SWITCH_SHOULDER","Y"),
+          ("car","VEH_CAR_BOOST","V"),("car","VEH_HEADLIGHT","Y"),("car","VEH_HEADLIGHT_NEXT","Y"),
+          ("car","VEH_TOGGLE_HOOK_ATTACH","C"),("motorbike","VEH_HEADLIGHT_NEXT","Y"),
+          ("foot","RELOAD","B"),("foot","ATTACK","Mouse1")]{
+           assert_eq!(key_for_action(&c,state,action),key_code(key),"{state} {action}");
+        }
+    }
+    #[test]
+    fn active_melee_labels(){
+        let (c,_)=Config::parse(BASE);
+        assert_eq!(layer_key_for_action(&c,&["firearm_strike"],"MELEE_ATTACK"),key_code("V"));
+        assert_eq!(layer_key_for_action(&c,&["unarmed_timing"],"MELEE_ATTACK_LIGHT"),key_code("Mouse1"));
+        assert_eq!(layer_key_for_action(&c,&["unarmed_timing"],"MELEE_ATTACK_HEAVY"),key_code("N"));
+    }
+    #[test]
+    fn remapped_and_stock() {
+        let (c,_)=Config::parse(&BASE.replace("Y = key:F5","U = key:F5"));
+        assert_eq!(key_for_action(&c,"car","VEH_HEADLIGHT_NEXT"),key_code("U"));
+        let (c,_)=Config::parse("[native]\nF1 = JUMP\n");
+        assert_eq!(key_for_action(&c,"foot","JUMP"),key_code("F1"));
     }
 }

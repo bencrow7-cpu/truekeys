@@ -59,6 +59,8 @@ const _: () = assert!(core::mem::size_of::<Msg>() == 48);
 static GET_ASYNC_KEY_STATE: Lazy = Lazy::new("user32.dll", "GetAsyncKeyState");
 static GET_FOREGROUND_WINDOW: Lazy = Lazy::new("user32.dll", "GetForegroundWindow");
 static GET_WINDOW_THREAD_PROCESS_ID: Lazy = Lazy::new("user32.dll", "GetWindowThreadProcessId");
+static GET_KEYBOARD_LAYOUT: Lazy = Lazy::new("user32.dll", "GetKeyboardLayout");
+static MAP_VIRTUAL_KEY_EX_W: Lazy = Lazy::new("user32.dll", "MapVirtualKeyExW");
 static GET_WINDOW_LONG_PTR_W: Lazy = Lazy::new("user32.dll", "GetWindowLongPtrW");
 static SET_WINDOW_LONG_PTR_W: Lazy = Lazy::new("user32.dll", "SetWindowLongPtrW");
 static CALL_WINDOW_PROC_W: Lazy = Lazy::new("user32.dll", "CallWindowProcW");
@@ -69,18 +71,17 @@ static REGISTER_RAW_INPUT_DEVICES: Lazy = Lazy::new("user32.dll", "RegisterRawIn
 static GET_MESSAGE_W: Lazy = Lazy::new("user32.dll", "GetMessageW");
 static GET_RAW_INPUT_DEVICE_LIST: Lazy = Lazy::new("user32.dll", "GetRawInputDeviceList");
 static GET_RAW_INPUT_DEVICE_INFO_W: Lazy = Lazy::new("user32.dll", "GetRawInputDeviceInfoW");
-static WINE_GET_VERSION: Lazy = Lazy::new("ntdll.dll", "wine_get_version");
 
-/// Whether a PlayStation controller is connected: a gamepad of Sony's among Windows' raw input
-/// devices, or on Linux (PengVIn, Wine) among the kernel's HID devices. False where the host
-/// hides the controller.
+/// Select the PlayStation prompt pictures when Raw Input shows a Sony pad,
+/// or when the native Linux host finds one in its HID list.
 pub fn sony_pad_connected() -> bool {
-    if sony_pad_in_windows_list() {
-        return true;
-    }
-    // PengVIn has no Windows device list; Wine's may show a mapped controller under another maker.
-    // Both run on Linux, where the kernel's own list has it (system calls: never on Windows).
-    (crate::native::on() || WINE_GET_VERSION.get() != 0) && crate::native::os::sony_pad_in_sysfs()
+    sony_pad_detected(sony_pad_in_windows_list(), crate::native::on(), crate::native::os::sony_pad_in_sysfs)
+}
+
+fn sony_pad_detected(raw_input: bool, native: bool, sysfs: impl FnOnce() -> bool) -> bool {
+    // Even on Linux, Wine/Proton can dispatch PE system calls as NT calls.
+    // Only the native PengVIn host can use the Linux syscall path here.
+    raw_input || (native && sysfs())
 }
 
 fn sony_pad_in_windows_list() -> bool {
@@ -235,6 +236,19 @@ pub fn cursor_pos() -> Option<[i32; 2]> {
     (ok != 0).then_some(p)
 }
 
+/// The client size in the window procedure's own units, for coordinates in a mouse
+/// message. Switching to physical pixels here would mix units on a scaled monitor.
+pub fn message_client_size(hwnd: Hwnd) -> Option<[i32; 2]> {
+    let f = GET_CLIENT_RECT.get();
+    if f == 0 || hwnd.is_null() {
+        return None;
+    }
+    let mut r = [0i32; 4];
+    // SAFETY: GetClientRect's documented signature, into our own structure.
+    let ok = unsafe { core::mem::transmute::<usize, extern "system" fn(Hwnd, *mut i32) -> i32>(f)(hwnd, r.as_mut_ptr()) };
+    (ok != 0 && r[2] > 0 && r[3] > 0).then_some([r[2], r[3]])
+}
+
 /// `hwnd`'s client area on the screen: left, top, right, bottom. None when it has none (minimised).
 pub fn client_on_screen(hwnd: Hwnd) -> Option<[i32; 4]> {
     let (rect, c2s) = (GET_CLIENT_RECT.get(), CLIENT_TO_SCREEN.get());
@@ -248,6 +262,25 @@ pub fn client_on_screen(hwnd: Hwnd) -> Option<[i32; 4]> {
             && core::mem::transmute::<usize, extern "system" fn(Hwnd, *mut i32) -> i32>(c2s)(hwnd, p.as_mut_ptr()) != 0
     });
     (ok && r[2] > 0 && r[3] > 0).then_some([p[0], p[1], p[0] + r[2], p[1] + r[3]])
+}
+
+/// Desktop bounds used for an absolute phone contact in physical pixels.
+pub fn mouse_desktop(virtual_desktop: bool) -> Option<[i32; 4]> {
+    static METRICS: Lazy = Lazy::new("user32.dll", "GetSystemMetrics");
+    let query = METRICS.get();
+    if query == 0 || crate::native::on() {
+        return None;
+    }
+    // SAFETY: GetSystemMetrics' documented signature, only the display dimensions.
+    let metric = unsafe { core::mem::transmute::<usize, extern "system" fn(i32) -> i32>(query) };
+    let [x, y, w, h] = in_pixels(|| {
+        if virtual_desktop {
+            [metric(76), metric(77), metric(78), metric(79)]
+        } else {
+            [0, 0, metric(0), metric(1)]
+        }
+    });
+    (w > 0 && h > 0).then_some([x, y, x.checked_add(w)?, y.checked_add(h)?])
 }
 
 /// Whether `hwnd` is the foreground window, and not minimised.
@@ -417,6 +450,37 @@ pub fn cursor_unhide() {
             show(1);
         }
     }
+}
+
+/// `MapVirtualKeyExW` for the keyboard layout of the window in front (0 when user32 isn't there).
+fn map_key(code: u32, how: u32) -> u32 {
+    let (fg, tpid, layout, map) = (GET_FOREGROUND_WINDOW.get(), GET_WINDOW_THREAD_PROCESS_ID.get(), GET_KEYBOARD_LAYOUT.get(), MAP_VIRTUAL_KEY_EX_W.get());
+    if fg == 0 || tpid == 0 || layout == 0 || map == 0 {
+        return 0;
+    }
+    // SAFETY: the documented signatures; the process id isn't asked for.
+    unsafe {
+        let hwnd = core::mem::transmute::<usize, extern "system" fn() -> Hwnd>(fg)();
+        let thread = if hwnd.is_null() { 0 } else { core::mem::transmute::<usize, extern "system" fn(Hwnd, *mut u32) -> u32>(tpid)(hwnd, core::ptr::null_mut()) };
+        let layout = core::mem::transmute::<usize, extern "system" fn(u32) -> usize>(layout)(thread);
+        core::mem::transmute::<usize, extern "system" fn(u32, u32, usize) -> u32>(map)(code, how, layout)
+    }
+}
+
+/// The key (its code on the player's layout) where a US keyboard has each letter, A to Z; 0 where
+/// that isn't known.
+pub fn letter_keys() -> [u16; 26] {
+    /// The letters' scan codes, A to Z.
+    const PLACES: [u8; 26] = [
+        0x1E, 0x30, 0x2E, 0x20, 0x12, 0x21, 0x22, 0x23, 0x17, 0x24, 0x25, 0x26, 0x32, 0x31, 0x18, 0x19, 0x10, 0x13, 0x1F, 0x14, 0x16, 0x2F, 0x11, 0x2D, 0x15, 0x2C,
+    ];
+    PLACES.map(|scan| map_key(u32::from(scan), 1) as u16) // MAPVK_VSC_TO_VK
+}
+
+/// The character a key types on the player's layout without Shift (0: none). The top bit marks a
+/// dead key.
+pub fn key_sign(code: u16) -> u32 {
+    map_key(u32::from(code), 2) // MAPVK_VK_TO_CHAR
 }
 
 /// Copies `out.len()` bytes at `at` of this process through `ReadProcessMemory`: a page that isn't
@@ -653,6 +717,16 @@ pub fn api() -> Option<&'static Api> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn only_native_linux_can_fall_back_to_sysfs() {
+        let unexpected = || panic!("unexpected native HID query");
+        assert!(!super::sony_pad_detected(false, false, unexpected));
+        assert!(super::sony_pad_detected(true, false, unexpected));
+        assert!(super::sony_pad_detected(true, true, unexpected));
+        assert!(super::sony_pad_detected(false, true, || true));
+        assert!(!super::sony_pad_detected(false, true, || false));
+    }
+
     #[test]
     fn a_sony_gamepad_is_told_from_other_devices() {
         // Size, HID, vendor, product, version, usage page 1 | usage 5 (gamepad).

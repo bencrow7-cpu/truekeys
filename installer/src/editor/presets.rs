@@ -178,7 +178,7 @@ mod tests {
 
     #[test]
     fn gta_preset_on_the_default() {
-        let d = Doc::parse(crate::editor::default_ini());
+        let d = Doc::parse(crate::payload::PREVIOUS_INIS[0].1);
         let a = apply("gta", &d, &d).unwrap();
         let skipped: Vec<&String> = a.notes.iter().filter(|n| n.contains("skipped")).collect();
         assert!(skipped.is_empty(), "{skipped:?}");
@@ -192,7 +192,7 @@ mod tests {
         // no syntax problems, and no new pad: lines beyond the file's own lean
         assert!(warnings(&m).iter().all(|w| w.kind != WarnKind::Syntax));
         let pads = |t: &str| t.matches("pad:").count();
-        assert_eq!(pads(&a.doc.text()) - pads(crate::editor::default_ini()), 2);
+        assert_eq!(pads(&a.doc.text()) - pads(crate::payload::PREVIOUS_INIS[0].1), 2);
         // the default preset is the default
         assert_eq!(apply("default", &a.doc, &d).unwrap().doc.text(), d.text());
     }

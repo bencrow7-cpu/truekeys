@@ -24,9 +24,40 @@ const TRACK: u32 = 0x2C303A;
 const TEXT: u32 = 0xF0F0F0;
 const DIM: u32 = 0xA5AAB4;
 
+// The UI view can have a different pixel grid from the 1920 x 1080 artwork.
+// Fit it uniformly, anchor it to the top and keep it horizontally centered.
+// Transform the vertices as they are emitted; do not reparse the polygon string.
+struct Picture {
+    data: String,
+    scale: f32,
+    left: f32,
+}
+
+impl Picture {
+    fn new(w: f32, h: f32) -> Self {
+        let (w, h) = if w.is_finite() && h.is_finite() && w > 0.0 && h > 0.0 {
+            (w, h)
+        } else {
+            (1920.0, 1080.0)
+        };
+        let scale = (w / 1920.0).min(h / 1080.0);
+        Self { data: String::new(), scale, left: (w - 1920.0 * scale) * 0.5 }
+    }
+}
+
+#[cfg(test)]
+fn spec(level: f32, key: &str, both: bool) -> String {
+    spec_at(level, key, both, 1920.0, 1080.0)
+}
+
+#[cfg(test)]
+fn spec_split(levels: [f32; 2], key: &str) -> String {
+    spec_split_at(levels, key, 1920.0, 1080.0)
+}
+
 /// The split picture: both triggers' levels (0..1, left then right) and the pressure key.
-pub fn spec_split(levels: [f32; 2], key: &str) -> String {
-    let mut s = String::new();
+pub fn spec_split_at(levels: [f32; 2], key: &str, w: f32, h: f32) -> String {
+    let mut s = Picture::new(w, h);
     let h = H + 14.0;
     rect(&mut s, BACK, 0.86, X, Y, X + W, Y + h);
     rect(&mut s, EDGE, 1.0, X, Y, X + 6.0, Y + h);
@@ -44,24 +75,44 @@ pub fn spec_split(levels: [f32; 2], key: &str) -> String {
         bar(&mut s, level, x0, x0 + each, Y + 86.0, Y + 108.0);
         text(&mut s, DIM, 1.0, how, x0, Y + 131.0, 15.0, Align::Left);
     }
-    s
+    s.data
 }
 
 /// The split picture's columns: the trigger, and the mouse movement that sets it.
 const SIDES: [(&str, &str); 2] = [("LEFT", "MOUSE UP / DOWN"), ("RIGHT", "MOUSE SIDEWAYS")];
 const GAP: f32 = 36.0;
 
+/// A trigger at or below this level is released. Shared with the input path.
+pub const RELEASED_AT: f32 = 0.02;
+
+fn displayed_level(level: f32) -> f32 {
+    if !level.is_finite() || level >= 1.0 {
+        1.0
+    } else if level <= RELEASED_AT {
+        0.0
+    } else {
+        level
+    }
+}
+
+// Full-pressure prompts need a real 1.0. With 500 counts a single count
+// below full (0.998) must not be advertised as full by nearest rounding.
+pub fn reported_percent(level: f32) -> u32 {
+    let shown = displayed_level(level);
+    if shown == 1.0 { 100 } else { ((shown * 100.0 + 0.5) as u32).min(99) }
+}
+
 /// `level` in percent, ending at `x`.
-fn percent(s: &mut String, level: f32, x: f32, baseline: f32, size: f32) {
+fn percent(s: &mut Picture, level: f32, x: f32, baseline: f32, size: f32) {
     let mut pct = String::new();
-    let _ = write!(pct, "{}%", (level * 100.0 + 0.5) as u32);
+    let _ = write!(pct, "{}%", reported_percent(level));
     text(s, EDGE, 1.0, &pct, x, baseline, size, Align::Right);
 }
 
 /// A bar filled to `level`, with marks at a quarter, half and three quarters.
-fn bar(s: &mut String, level: f32, x0: f32, x1: f32, y0: f32, y1: f32) {
+fn bar(s: &mut Picture, level: f32, x0: f32, x1: f32, y0: f32, y1: f32) {
     rect(s, TRACK, 1.0, x0, y0, x1, y1);
-    let fx = x0 + (x1 - x0) * level;
+    let fx = x0 + (x1 - x0) * displayed_level(level);
     if fx > x0 + 0.5 {
         rect(s, EDGE, 1.0, x0, y0, fx, y1);
     }
@@ -73,21 +124,78 @@ fn bar(s: &mut String, level: f32, x0: f32, x1: f32, y0: f32, y1: f32) {
 
 /// The picture for `level` (0..1) and the pressure key `key` (as the bindings file names it).
 /// `both`: the two triggers are held together, so the hint says how to split them.
-pub fn spec(level: f32, key: &str, both: bool) -> String {
+pub fn spec_at(level: f32, key: &str, both: bool, w: f32, h: f32) -> String {
     let level = if level.is_finite() { level.clamp(0.0, 1.0) } else { 1.0 };
-    let mut s = String::new();
+    let mut s = Picture::new(w, h);
     rect(&mut s, BACK, 0.86, X, Y, X + W, Y + H);
     rect(&mut s, EDGE, 1.0, X, Y, X + 6.0, Y + H);
     text(&mut s, TEXT, 1.0, "TRIGGER PRESSURE", X + PAD, Y + 46.0, 26.0, Align::Left);
     percent(&mut s, level, X + W - PAD, Y + 48.0, 34.0);
     bar(&mut s, level, X + PAD, X + W - PAD, Y + 64.0, Y + 88.0);
+    let size = 17.0;
     let mut hint = String::from(if both { SPLIT_HINT } else { "MOUSE UP / DOWN - TAP " });
     if !both {
-        hint.push_str(&key_label(key));
+        let label = key_label(key);
+        hint.push_str(&label);
         hint.push_str(" TO OPEN / CLOSE");
+        if width(&hint, size) > W - 2.0 * PAD {
+            hint.clear();
+            let _ = write!(hint, "MOUSE UP/DOWN - TAP {label} TO TOGGLE");
+        }
     }
-    text(&mut s, DIM, 1.0, &hint, X + PAD, Y + 116.0, 17.0, Align::Left);
-    s
+    text(&mut s, DIM, 1.0, &hint, X + PAD, Y + 116.0, size, Align::Left);
+    s.data
+}
+
+const COMPACT_SIDES: [(&str, &str); 2] = [("LEFT", "UP / DOWN"), ("RIGHT", "SIDEWAYS")];
+const COMPACT_SPLIT: &str = "MOVE SIDEWAYS TO SPLIT";
+
+/// The meter view caches the complete polygon string. Keep the original pictures
+/// unchanged unless the player opts into the smaller corner panel.
+pub fn picture_at(level: f32, split: Option<[f32; 2]>, key: &str, both: bool, compact: bool, w: f32, h: f32) -> String {
+    if !compact {
+        return match split {
+            Some(levels) => spec_split_at(levels, key, w, h),
+            None => spec_at(level, key, both, w, h),
+        };
+    }
+
+    let mut s = Picture::new(w, h);
+    s.left = 0.0; // Anchor to the actual canvas, including on wide screens.
+    // Keep the top inset for performance overlays.
+    let (x, y, pad) = (48.0, Y, 16.0);
+    // Keep the width stable across the shared and split states. Long key
+    // names grow the panel instead of shrinking the glyphs.
+    let label = key_label(key);
+    let hint = alloc::format!("MOUSE UP/DOWN - TAP {label}");
+    let close = alloc::format!("{label} TO CLOSE");
+    let room = 288.0f32.max(width(&hint, 16.0))
+        .max(width("PRESSURE", 17.0) + 12.0 + width(&close, 17.0));
+    let left = x + pad;
+    let right = left + room;
+    let bottom = y + if split.is_some() { 106.0 } else { 82.0 };
+    rect(&mut s, BACK, 0.86, x, y, right + pad, bottom);
+    rect(&mut s, EDGE, 1.0, x, y, x + 4.0, bottom);
+
+    if let Some(levels) = split {
+        text(&mut s, DIM, 1.0, "PRESSURE", left, y + 24.0, 17.0, Align::Left);
+        text(&mut s, DIM, 1.0, &close, right, y + 24.0, 17.0, Align::Right);
+        let each = (room - 20.0) * 0.5;
+        for (i, (name, how)) in COMPACT_SIDES.iter().enumerate() {
+            let x0 = left + i as f32 * (each + 20.0);
+            let x1 = x0 + each;
+            text(&mut s, TEXT, 1.0, name, x0, y + 54.0, 17.0, Align::Left);
+            percent(&mut s, levels[i], x1, y + 54.0, 20.0);
+            bar(&mut s, levels[i], x0, x1, y + 62.0, y + 74.0);
+            text(&mut s, DIM, 1.0, how, x0, y + 96.0, 16.0, Align::Left);
+        }
+    } else {
+        text(&mut s, TEXT, 1.0, "PRESSURE", left, y + 30.0, 21.0, Align::Left);
+        percent(&mut s, level, right, y + 30.0, 26.0);
+        bar(&mut s, level, left, right, y + 38.0, y + 50.0);
+        text(&mut s, DIM, 1.0, if both { COMPACT_SPLIT } else { &hint }, left, y + 72.0, 16.0, Align::Left);
+    }
+    s.data
 }
 
 // --- The safe drill's rings --------------------------------------------------------------------
@@ -140,20 +248,22 @@ pub fn key_label(key: &str) -> String {
     k.to_uppercase()
 }
 
-fn start(s: &mut String, colour: u32, alpha: f32) {
-    if !s.is_empty() {
-        s.push('\n');
+fn start(s: &mut Picture, colour: u32, alpha: f32) {
+    if !s.data.is_empty() {
+        s.data.push('\n');
     }
-    let _ = write!(s, "{colour},{alpha:.2}");
+    let _ = write!(s.data, "{colour},{alpha:.2}");
 }
 
-fn point(s: &mut String, x: f32, y: f32) {
-    let _ = write!(s, ",{x:.1},{y:.1}");
+fn point(s: &mut Picture, x: f32, y: f32) {
+    let x = s.left + x * s.scale;
+    let y = y * s.scale;
+    let _ = write!(s.data, ",{x:.1},{y:.1}");
 }
 
-fn rect(s: &mut String, colour: u32, alpha: f32, x0: f32, y0: f32, x1: f32, y1: f32) {
+fn rect(s: &mut Picture, colour: u32, alpha: f32, x0: f32, y0: f32, x1: f32, y1: f32) {
     start(s, colour, alpha);
-    s.push_str(",M");
+    s.data.push_str(",M");
     for (x, y) in [(x0, y0), (x1, y0), (x1, y1), (x0, y1)] {
         point(s, x, y);
     }
@@ -179,7 +289,7 @@ fn width(t: &str, size: f32) -> f32 {
 }
 
 /// `t` (capitals, digits, % + / -; anything else is a space) on `baseline`, one polygon set.
-fn text(s: &mut String, colour: u32, alpha: f32, t: &str, x: f32, baseline: f32, size: f32, align: Align) {
+fn text(s: &mut Picture, colour: u32, alpha: f32, t: &str, x: f32, baseline: f32, size: f32, align: Align) {
     let k = size / 1000.0;
     let mut pen = match align {
         Align::Left => x,
@@ -190,7 +300,7 @@ fn text(s: &mut String, colour: u32, alpha: f32, t: &str, x: f32, baseline: f32,
         match glyph(c) {
             Some((adv, contours)) => {
                 for c in contours {
-                    s.push_str(",M");
+                    s.data.push_str(",M");
                     for &(gx, gy) in c.iter() {
                         point(s, pen + f32::from(gx) * k, baseline - f32::from(gy) * k);
                     }
@@ -220,6 +330,14 @@ pub struct Toggle {
 }
 
 impl Toggle {
+    /// A new key must not inherit the old key's tap or an unfinished press.
+    /// The safe drill opens the meter independently of the key.
+    pub fn rebind(&mut self, old: Option<u16>, new: Option<u16>, drill: bool) {
+        if old != new && !drill {
+            self.set(false);
+        }
+    }
+
     /// Opens the meter as a tap would, or closes it.
     #[cfg_attr(test, allow(dead_code))]
     pub fn set(&mut self, open: bool) {
@@ -432,6 +550,21 @@ mod tests {
     }
 
     #[test]
+    fn percent_agrees_with_full_and_released_triggers() {
+        assert_eq!(reported_percent(1.0), 100);
+        for steps in 1..500 {
+            let level = 1.0 - steps as f32 / 500.0;
+            assert!(reported_percent(level) < 100);
+        }
+        assert_eq!(reported_percent(0.998), 99);
+        assert_eq!(reported_percent(0.556), 56);
+        assert_eq!(reported_percent(RELEASED_AT), 0);
+        assert_eq!(reported_percent(RELEASED_AT + 0.002), 2);
+        assert_eq!(spec(0.018, "LAlt", false), spec(0.0, "LAlt", false));
+        assert_eq!(spec_split([0.02, 0.001], "LAlt"), spec_split([0.0, 0.0], "LAlt"));
+    }
+
+    #[test]
     fn the_picture() {
         let s = spec(0.64, "LAlt", false);
         let lines: Vec<&str> = s.lines().collect();
@@ -467,6 +600,110 @@ mod tests {
     fn span(line: &str) -> (f32, f32) {
         let p: Vec<f32> = line.split(',').skip(3).take(4).map(|v| v.parse().unwrap()).collect();
         (p[0], p[2])
+    }
+
+    #[test]
+    fn pressure_panel_can_switch_without_changing_the_default_picture() {
+        for (w, h) in [(1280.0, 720.0), (1920.0, 1080.0), (2560.0, 1440.0),
+                       (3440.0, 1440.0), (3840.0, 2160.0), (5120.0, 1440.0)] {
+            for (split, both) in [(None, false), (None, true), (Some([0.25, 0.8]), true)] {
+                let picture = |compact| picture_at(0.998, split, "RAlt", both, compact, w, h);
+                let old = match split {
+                    Some(levels) => spec_split_at(levels, "RAlt", w, h),
+                    None => spec_at(0.998, "RAlt", both, w, h),
+                };
+                assert_eq!(picture(false), old);
+                let small = picture(true);
+                assert_ne!(small, old);
+                assert_eq!(picture(true), small);
+                assert_eq!(picture(false), old);
+                let scale = f32::min(w / 1920.0, h / 1080.0);
+                let (left, right) = span(small.lines().next().unwrap());
+                assert!((left - 48.0 * scale).abs() < 0.1);
+                assert!((right - left - 320.0 * scale).abs() < 0.2);
+                let bottom = (Y + if split.is_some() { 106.0 } else { 82.0 }) * scale;
+                for line in small.lines() {
+                    let xy: Vec<f32> = line.split(',').skip(2).filter(|&v| v != "M")
+                        .map(|v| v.parse().unwrap()).collect();
+                    assert!(!xy.is_empty() && xy.len() % 2 == 0);
+                    for pt in xy.chunks_exact(2) {
+                        assert!((left - 0.1..=right + 0.1).contains(&pt[0]));
+                        assert!((Y * scale - 0.1..=bottom + 0.1).contains(&pt[1]));
+                        assert!(pt[1] > 90.0 * scale, "overlaps the top statistics strip");
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn compact_key_hints_and_split_labels_fit_for_every_key() {
+        for code in 0..=crate::config::WHEEL_DOWN {
+            let key = crate::config::key_name(code);
+            if crate::config::key_code(&key) != Some(code) { continue; }
+            assert!(key_label(&key).chars().all(|c| c == ' ' || glyph(c).is_some()), "{key}");
+            let small = |split| picture_at(1.0, split, &key, false, true, 3840.0, 2160.0);
+            let single = small(None);
+            let split = small(Some([1.0, 1.0]));
+            assert!(single.len() < 40_000 && split.len() < 40_000, "{key}");
+            let (a, b) = span(single.lines().next().unwrap());
+            assert_eq!((a, b), span(split.lines().next().unwrap()));
+            let room = (b - a) / 2.0 - 32.0;
+            let label = key_label(&key);
+            assert!(room < 400.0 && width(&alloc::format!("MOUSE UP/DOWN - TAP {label}"), 16.0) <= room + 0.1, "{key}");
+            assert!(width(COMPACT_SPLIT, 16.0) <= room);
+            let close = alloc::format!("{label} TO CLOSE");
+            assert!(width(&close, 17.0) + width("PRESSURE", 17.0) + 12.0 <= room + 0.1, "{key}");
+            for (name, how) in COMPACT_SIDES {
+                let each = (room - 20.0) * 0.5;
+                assert!(width(name, 17.0) + width("100%", 20.0) + 8.0 <= each);
+                assert!(width(how, 16.0) <= each);
+            }
+        }
+    }
+
+    #[test]
+    fn compact_uses_the_same_real_percentages_and_trigger_order() {
+        let single = |v| picture_at(v, None, "", false, true, 1920.0, 1080.0);
+        assert_eq!(single(0.02), single(0.0));
+        assert_eq!(single(f32::NAN), single(1.0));
+        for (v, label) in [(0.0, "0%"), (0.998, "99%"), (1.0, "100%")] {
+            let mut digits = Picture::new(1920.0, 1080.0);
+            text(&mut digits, EDGE, 1.0, label, 352.0, Y + 30.0, 26.0, Align::Right);
+            assert_eq!(single(v).lines().nth(3).unwrap(), digits.data);
+        }
+        let pair = picture_at(0.0, Some([0.25, 0.8]), "", false, true, 1920.0, 1080.0);
+        let lines: Vec<_> = pair.lines().collect();
+        assert!(span(lines[6]).1 < span(lines[14]).0);
+        for (i, level) in [(6, 0.25), (14, 0.8)] {
+            let (a, b) = span(lines[i]);
+            let (c, d) = span(lines[i + 1]);
+            assert_eq!(a, c);
+            assert!(((d - c) / (b - a) - level).abs() < 0.001);
+        }
+    }
+
+    #[test]
+    fn center_and_scale_on_the_actual_view() {
+        for (w, h) in [(1280.0, 720.0), (1920.0, 1080.0), (3840.0, 2160.0),
+                       (3440.0, 1440.0), (1024.0, 768.0)] {
+            let scale = f32::min(w / 1920.0, h / 1080.0);
+            for spec in [spec_at(0.75, "LAlt", false, w, h),
+                         spec_split_at([0.7, 0.3], "LAlt", w, h)] {
+                let (left, right) = span(spec.lines().next().unwrap());
+                assert!((right + left - w).abs() < 0.2);
+                assert!((right - left - W * scale).abs() < 0.2);
+                for line in spec.lines() {
+                    let coords: Vec<f32> = line.split(',').skip(2).filter(|v| *v != "M")
+                        .map(|n| n.parse().unwrap()).collect();
+                    for pair in coords.chunks_exact(2) {
+                        assert!((left - 0.1..=right + 0.1).contains(&pair[0]));
+                        assert!((0.0..=h).contains(&pair[1]));
+                    }
+                }
+            }
+        }
+        assert_eq!(spec_at(0.4, "LAlt", false, f32::NAN, 0.0), spec(0.4, "LAlt", false));
     }
 
     #[test]
@@ -664,6 +901,29 @@ mod tests {
     }
 
     #[test]
+    fn changing_the_pressure_key_releases_only_the_manual_meter() {
+        let mouse = crate::config::key_code("Mouse3");
+        let alt = crate::config::key_code("LAlt");
+        for new in [alt, None] {
+            let mut t = Toggle::default();
+            t.step(true, true, 0, 0);
+            assert!(t.step(false, true, 36, 0));
+            t.rebind(mouse, mouse, false);
+            assert!(t.step(false, true, 100, 0));
+            t.rebind(mouse, new, false);
+            assert!(!t.step(false, true, 120, 0));
+            // Changing the binding mid-press is not a tap of the new key.
+            t.step(true, true, 200, 0);
+            t.rebind(mouse, new, false);
+            assert!(!t.step(false, true, 230, 0));
+
+            t.set(true);
+            t.rebind(mouse, new, true);
+            assert!(t.step(false, true, 300, 0));
+        }
+    }
+
+    #[test]
     fn a_rep_turn_lets_go_briefly() {
         let mut r = Repress::default();
         let mut t = 0;
@@ -702,6 +962,24 @@ mod tests {
     }
 
     #[test]
+    fn pressure_key_hints_fit_their_rows() {
+        let room = W - 2.0 * PAD;
+        for code in 0..=crate::config::WHEEL_DOWN {
+            let key = crate::config::key_name(code);
+            if crate::config::key_code(&key) != Some(code) {
+                continue;
+            }
+            let picture = spec(1.0, &key, false);
+            let hint = picture.lines().last().unwrap();
+            let right = hint.split(',').skip(2).filter(|&v| v != "M").step_by(2)
+                .map(|v| v.parse::<f32>().unwrap()).fold(0.0, f32::max);
+            assert!(right <= X + W - PAD, "{key} hint ends at {right}");
+            let close = alloc::format!("TAP {} TO CLOSE", key_label(&key));
+            assert!(width("TRIGGER PRESSURE", 17.0) + 20.0 + width(&close, 17.0) <= room, "{key}");
+        }
+    }
+
+    #[test]
     fn text_stays_in_the_box() {
         assert!(width("MOUSE UP / DOWN - TAP ALT TO OPEN / CLOSE", 17.0) < W - 2.0 * PAD);
         assert!(width("TRIGGER PRESSURE", 26.0) + width("100%", 34.0) + 20.0 < W - 2.0 * PAD);
@@ -725,6 +1003,15 @@ mod dump {
             std::fs::write(std::format!("{p}.both"), super::spec(0.3, "LAlt", true)).unwrap();
             std::fs::write(std::format!("{p}.split"), super::spec_split([0.42, 0.71], "LAlt")).unwrap();
             std::fs::write(std::format!("{p}.full"), super::spec_split([1.0, 0.0], "LAlt")).unwrap();
+            for (name, split, key, both) in [
+                ("compact", None, "LAlt", false),
+                ("compact.both", None, "LAlt", true),
+                ("compact.split", Some([0.42, 0.71]), "LAlt", true),
+                ("compact.long", Some([0.998, 1.0]), "NumDecimal", false),
+            ] {
+                let spec = super::picture_at(0.64, split, key, both, true, 1920.0, 1080.0);
+                std::fs::write(std::format!("{p}.{name}"), spec).unwrap();
+            }
         }
     }
 }

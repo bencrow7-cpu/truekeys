@@ -1,0 +1,73 @@
+TRUEKEYS SWINGERS EDITION   /   CNF RC4.3   /   0.7.1 + BASELINE 1.0
+Windows x64 • cnf-ee424ca0e9 • game 1.0.2.1
+
+UPGRADE FROM RC2, RC3, RC3.1, RC4, RC4.1 OR RC4.2
+
+1. Close the game and CNF. Let the old editor finish any pending changes
+   and close it. Leave TrueKeys-CNF2-backup and the three AVRT files in place.
+2. Extract to a new writable folder outside the game and CNF. Open
+   truekeys.exe. CNFSetup.exe is its companion. Keep them together.
+3. On Install, choose the CNF folder containing launch.cmd. Check files.
+   Verify the game path. If you expect an upgrade and only see Install,
+   stop and check the CNF folder and its existing backup.
+4. Choose Update to RC4.3 and confirm. Wait for CNF RC4.3 installed.
+   Close the editor and use launch.cmd as usual.
+
+Setup backs up your current truekeys.ini and the previous starter.
+Only bin\avrt_truekeys.dll changes on upgrade. This DLL now contains
+the customized 0.7.1 runtime. Leave bin\avrt.dll (shared loader) and
+bin\avrt_owned.dll (your existing add-on) in place. Do not copy the
+stock upstream DLL over the shared loader. The game-side loader stays
+in place for rollback. CNF uses the integrated runtime instead.
+
+Your installed INI keeps all saved key and mouse changes.
+Keep the old editor folder for local presets, pending changes and backups.
+
+ON-SCREEN PROMPTS
+
+RC4.3 retains the RC4.2 NPC lock-on and interaction fixes for single and paired icons.
+The baseline uses RMB for lock-on and MMB for the NPC Y interaction.
+RC4.3 translates internal Swingers keys into your current bindings for
+supported prompts. Scripted text and generic icons may still differ.
+The examples in the test sheet assume default baseline keys. Use your
+saved keys where they differ.
+
+IN GAME
+
+Open Pause > Key Bindings. If the pause row is unavailable, look in
+Settings for the Key Bindings tab. Select a function, press the desired
+key or mouse button and confirm any proposed swap. Esc cancels. Use
+the Mouse tab for sensitivity. Close the editor before changing keys
+in game to avoid writing two versions of the same file.
+
+The baseline pressure meter uses P. A saved test change to 0 will remain
+until you change Pressure Meter under Minigames back to P. No forced swap.
+Some advanced bindings use internal function keys or several conditional
+routes. The game page may show an alias or decline an unsafe swap. Use
+the desktop Bindings tab with CNF closed for advanced edits. Restoring all
+keys in game uses Swingers defaults and saves a copy before the reset.
+Avoid a full reset if you want to keep personal edits.
+
+Mouse look defaults to Native. If you previously saved Direct or Stick,
+your saved choice stays active. To test Native, open Settings in the
+desktop app, choose Native, then Bindings > Save with the game closed.
+F11 is the CNF overlay. F4 is the separate overlay handoff.
+
+RECOVERY
+
+Roll back CNF update restores the verified starter saved at upgrade.
+It reconnects the game-side runtime you had before RC4.3 and leaves
+your INI in place. Use the RC4.3 installer for rollback or removal.
+Restore original files removes the
+entire TrueKeys installation and restores your pre-install AVRT and
+settings. Both actions require confirmation with the game closed.
+
+A fresh install requires the original supported local AVRT add-on. It
+backs up affected files, installs the shared AVRT loader, starter, icons
+and baseline INI, and disables VISE keyboard mapping. Other runners that
+share this game directory may see the game-side changes.
+
+TrueKeys runtime and starter logging are disabled. Existing third-party
+software keeps its own behavior. No user add-on or game EXE is bundled.
+Unsigned candidate. Windows gameplay and the actual UI need verification.
+CNF-Tests.html is an optional offline test sheet.

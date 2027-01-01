@@ -67,7 +67,7 @@ impl Hint {
 
 pub(crate) struct Hints(Lock<Vec<Hint>>);
 
-fn token_id(part: &str) -> Option<u32> {
+pub(crate) fn token_id(part: &str) -> Option<u32> {
     let name = part
         .trim()
         .trim_start_matches('~')

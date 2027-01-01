@@ -6,90 +6,43 @@
 //! The installer's VODKA option writes that line into the game folder's `bindings.ini` (where VODKA
 //! keeps it unless told otherwise) and puts `vodka = on` in truekeys.ini. VODKA's launcher can use
 //! another file (a path picked in its settings, or its data folder's when the game folder isn't
-//! writable); it always hands the game the file it uses in `LARP_MNK_BINDINGS`. So at start the
-//! plug-in reads that file: with `vodka = on` and the mode still on there, it writes the line and
-//! asks for one restart (VODKA reads the file before any game DLL runs). Without `vodka = on` it only
-//! says in the log that the two fight.
+//! writable); it always hands the game the file it uses in `LARP_MNK_BINDINGS`. Started another way
+//! (Americas Launcher runs vodka.exe itself), there is no such variable and VODKA looks beside its
+//! own exe first ([`own_files`]). So at start the plug-in reads the file VODKA uses: with `vodka = on`
+//! and the mode still on there, it writes the line and asks for one restart (VODKA reads the file
+//! before any game DLL runs). Without `vodka = on` it only says in the log that the two fight.
 //!
 //! The edit: the last `Enabled` line (VODKA takes the last) becomes `Enabled = 0`, with a comment
 //! holding the line that was there (`# truekeys; before: Enabled = 1`), or a new first line when
-//! there was none (`before: not set`). VODKA drops everything after a `#`. Putting back restores
+//! there was none. The comment distinguishes an existing empty file from a missing file.
+//! VODKA drops everything after a `#`. Putting back restores
 //! the old line exactly; with `vodka = off` again the plug-in does that itself. The installer
 //! (installer/src/vodka.rs) writes and undoes the same lines.
 
 use alloc::string::String;
 use alloc::vec::Vec;
 
-pub const NOTE: &str = "# truekeys; before: ";
-pub const UNSET: &str = "not set";
+#[path = "vodka_ini.rs"]
+mod bindings;
+use bindings::{flag, flat_profile, mode_on, switch_back, MAX_BINDINGS};
+#[cfg(test)]
+use bindings::switch_off;
 
-/// VODKA's on / off words (its `parse_flag`); `None`: neither.
-pub fn flag(value: &str) -> Option<bool> {
-    match value.trim().to_ascii_lowercase().as_str() {
-        "1" | "on" | "true" | "yes" => Some(true),
-        "0" | "off" | "false" | "no" => Some(false),
+// read_file can return None on error or a short buffer after a partial read.
+// Never round-trip a lossy decoding through a player's settings file.
+fn bindings_text(bytes: Option<&[u8]>, size: Option<u64>) -> Option<&str> {
+    match (bytes, size) {
+        // An absent file can only be created, never replaced.
+        (None, None) => Some(""),
+        (Some(raw), Some(n)) if raw.len() as u64 == n && raw.len() <= MAX_BINDINGS && !raw.contains(&0) => {
+            core::str::from_utf8(raw).ok()
+        }
         _ => None,
     }
 }
 
-/// The last `Enabled` line: its index and value (without a comment), if any.
-fn enabled_line(lines: &[&str]) -> Option<(usize, String)> {
-    lines.iter().enumerate().rev().find_map(|(i, l)| {
-        let code = l.split('#').next().unwrap_or("").trim();
-        let (k, v) = code.split_once('=')?;
-        k.trim().eq_ignore_ascii_case("Enabled").then(|| (i, String::from(v.trim())))
-    })
-}
-
-/// Whether VODKA's own keyboard mode is on in this file (it is unless a line says otherwise).
-pub fn mode_on(text: &str) -> bool {
-    let lines: Vec<&str> = text.trim_start_matches('\u{FEFF}').lines().collect();
-    enabled_line(&lines).is_none_or(|(_, v)| flag(&v) != Some(false))
-}
-
-/// The file with VODKA's own keyboard mode off; `None` when it is off already.
-pub fn switch_off(text: &str) -> Option<String> {
-    if !mode_on(text) {
-        return None;
-    }
-    let bom = if text.starts_with('\u{FEFF}') { "\u{FEFF}" } else { "" };
-    let eol = if text.contains("\r\n") { "\r\n" } else { "\n" };
-    let mut lines: Vec<String> = text[bom.len()..].lines().map(String::from).collect();
-    let refs: Vec<&str> = lines.iter().map(String::as_str).collect();
-    match enabled_line(&refs) {
-        Some((i, _)) => lines[i] = alloc::format!("Enabled = 0  {NOTE}{}", lines[i].trim_end()),
-        None => lines.insert(0, alloc::format!("Enabled = 0  {NOTE}{UNSET}")),
-    }
-    let mut out = String::from(bom);
-    for l in lines {
-        out.push_str(&l);
-        out.push_str(eol);
-    }
-    Some(out)
-}
-
-/// The file with truekeys' lines put back as they were (`None`: none of ours in it).
-pub fn switch_back(text: &str) -> Option<String> {
-    if !text.contains(NOTE) {
-        return None;
-    }
-    let bom = if text.starts_with('\u{FEFF}') { "\u{FEFF}" } else { "" };
-    let eol = if text.contains("\r\n") { "\r\n" } else { "\n" };
-    let mut out = String::from(bom);
-    for l in text[bom.len()..].lines() {
-        match l.split_once(NOTE) {
-            Some((_, before)) if before.trim() == UNSET => {}
-            Some((_, before)) => {
-                out.push_str(before);
-                out.push_str(eol);
-            }
-            None => {
-                out.push_str(l);
-                out.push_str(eol);
-            }
-        }
-    }
-    Some(out)
+fn fits(text: &str) -> bool {
+    text.len() <= MAX_BINDINGS
 }
 
 /// Where VODKA looks for its bindings file without `LARP_MNK_BINDINGS`, in its order (its
@@ -144,18 +97,6 @@ fn stock_bindings(text: &str) -> bool {
     aim && controls
 }
 
-/// A launcher may create an empty custom profile or use keys from another VODKA
-/// version. Reject obvious mismatches without keeping a second list of supported keys.
-fn flat_profile(text: &str) -> bool {
-    text.trim_start_matches('\u{feff}').lines().all(|line| {
-        let code = line.split('#').next().unwrap_or("").trim();
-        code.is_empty() || code.split_once('=').is_some_and(|(name, value)| {
-            let key = name.trim();
-            !key.is_empty() && !key.starts_with('[') && (!key.eq_ignore_ascii_case("Enabled") || flag(value).is_some())
-        })
-    })
-}
-
 fn disabled(mnk: Option<&str>, mousse: Option<&str>) -> bool {
     mnk.and_then(flag) == Some(false) || matches!(mousse, Some("keys" | "pad"))
 }
@@ -171,16 +112,16 @@ fn first_file(files: Vec<Vec<u16>>, mut probe: impl FnMut(&[u16]) -> Option<bool
     None
 }
 
-
 /// The in-game note after switching VODKA's mode off.
 pub const RESTART_NOTE: &str = "VODKA's own keyboard mode was on: truekeys switched it off. Restart the game once.";
 
 /// What the start-up check found (for the log and the in-game note).
 #[derive(Debug, PartialEq)]
 pub enum Found {
-    /// Not started by VODKA's launcher (no `LARP_MNK_BINDINGS`), or `LARP_MNK=0` has the mode off.
-    NoFile,
+    /// A partial read, invalid encoding or size limit prevented a safe edit.
     Unchecked,
+    /// No bindings file of VODKA's found, or `LARP_MNK=0` has the mode off.
+    NoFile,
     /// The mode is off in the file.
     Off,
     /// The mode was on; switched off in the file: it takes effect from the next start.
@@ -190,25 +131,8 @@ pub enum Found {
 }
 
 /// The start-up check: `vodka`: the `vodka = on` option. Returns what it found and a log line.
-#[cfg(all(not(test), feature = "lmb"))]
-pub fn check(_vodka: bool) -> (Found, String) {
-    (Found::NoFile, String::from("LMB: VODKA configuration integration disabled for this runtime"))
-}
-
-#[cfg(all(not(test), not(feature = "lmb")))]
+#[cfg(not(test))]
 pub fn check(vodka: bool) -> (Found, String) {
-    // R38: the verified LMB profile owns no native keyboard hooks. Never edit
-    // VODKA bindings in a process matching this profile, even if a stale
-    // VODKA environment variable is present.
-    let profile = [("LARP_CONTROLS", "pad"), ("LARP_MAP_MOUSE", "0"),
-        ("LARP_PROMPTS", "xbox"), ("LARP_VEHICLE_AUTO_CENTER", "on")];
-    let matches = |name: &str, expected: &str| host::sys::env_var(name)
-        .is_some_and(|v| String::from_utf16_lossy(&v).trim().eq_ignore_ascii_case(expected));
-    if profile.iter().all(|(name, expected)| matches(name, expected))
-        && (matches("LARP_MOUSE_CAMERA", "off") || host::sys::env_var("LARP_MOUSE_CAMERA").is_none())
-    {
-        return (Found::NoFile, String::from("R38 SHARED: LMB-compatible pad profile detected; VODKA configuration untouched; host_pad follows shared INI"));
-    }
     let env = |k| host::sys::env_var(k).and_then(|v| String::from_utf16(&v).ok());
     if disabled(env("LARP_MNK").as_deref(), env("VODKA_MOUSSE_INPUT").as_deref()) {
         return (Found::NoFile, String::from("VODKA: stock keyboard mode is disabled by the host"));
@@ -222,23 +146,38 @@ pub fn check(vodka: bool) -> (Found, String) {
         })
     };
     let Some(units) = given.or_else(own) else {
-        return (Found::NoFile, String::from("VODKA: no confirmed bindings file. Check Enabled in the active profile or set LARP_MNK_BINDINGS."));
+        let l = if vodka { "VODKA: no confirmed bindings file. Check Enabled in the active profile or set LARP_MNK_BINDINGS." } else { "" };
+        return (Found::NoFile, String::from(l));
     };
     let shown = String::from_utf16_lossy(&units);
     let name = shown.rsplit(['\\', '/']).next().unwrap_or("").trim_end_matches([' ', '.']);
+    if name.eq_ignore_ascii_case("truekeys.ini") {
+        return (Found::Unchecked, String::from("VODKA WARNING: LARP_MNK_BINDINGS points at truekeys.ini. Choose VODKA's bindings file."));
+    }
     let path = host::sys::WidePath::from_units(&units);
-    let skipped = || (Found::Unchecked, alloc::format!("VODKA: could not safely verify {shown}; no settings replaced."));
-    if name.eq_ignore_ascii_case("truekeys.ini") || host::sys::regular_file(&path) != Some(true) { return skipped(); }
-    let Some((_, size)) = host::sys::file_stamp(&path) else { return skipped(); };
-    if size > 1 << 20 { return skipped(); }
-    let Some(bytes) = host::sys::read_file(&path, 1 << 20) else { return skipped(); };
-    if bytes.len() as u64 != size { return skipped(); }
-    let Ok(text) = core::str::from_utf8(&bytes) else { return skipped(); };
-    if !flat_profile(text) || (direct && !stock_bindings(text)) { return skipped(); }
-    let save = |new: &str| host::sys::write_existing_checked(&path, &bytes, new.as_bytes());
+    let skipped = || (Found::Unchecked, alloc::format!("VODKA WARNING: couldn't safely update {shown}; check file access, UTF-8 encoding and the 1 MiB limit. No settings were replaced."));
+    if !direct && host::sys::regular_file(&path).is_none() {
+        return skipped();
+    }
+    // VODKA's launcher writes the file before the start; a missing file is VODKA's default (on).
+    let size = host::sys::file_stamp(&path).map(|(_, n)| n);
+    let bytes = host::sys::read_file(&path, MAX_BINDINGS);
+    let Some(text) = bindings_text(bytes.as_deref(), size) else {
+        return skipped();
+    };
+    if !flat_profile(text) || (direct && !stock_bindings(text)) {
+        return (Found::Unchecked, alloc::format!("VODKA: unrecognized bindings in {shown}. Check Enabled manually. No settings were replaced."));
+    }
+    let save = |new: &str| {
+        host::sys::regular_file(&path) == Some(bytes.is_some())
+            && host::sys::write_file_checked(&path, bytes.as_deref(), new.as_bytes())
+    };
     if !vodka {
         // Set up for VODKA before and not now: its file as it was.
         if let Some(old) = switch_back(text) {
+            if !fits(&old) {
+                return skipped();
+            }
             let l = if save(&old) {
                 alloc::format!("VODKA: vodka = off, so its own keyboard mode setting is back as it was ({shown}); restart the game for it to apply")
             } else {
@@ -258,17 +197,50 @@ pub fn check(vodka: bool) -> (Found, String) {
             ),
         );
     }
-    let new = switch_off(text).unwrap_or_default();
+    let Some(new) = bindings::switch_off_file(bytes.as_deref().map(|_| text)).filter(|s| fits(s)) else {
+        return skipped();
+    };
     if save(&new) {
         (Found::SwitchedOff, alloc::format!("VODKA: its own keyboard mode was on; switched off in {shown} (Enabled = 0): restart the game once for it to apply"))
     } else {
-        (Found::On, alloc::format!("VODKA WARNING: its own keyboard mode is on and {shown} couldn't be written: put Enabled = 0 in it by hand"))
+        (Found::On, alloc::format!("VODKA WARNING: couldn't save {shown}; check for a changed or locked file and review Enabled before restarting"))
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn require_a_complete_read_before_replacing_bindings() {
+        assert_eq!(bindings_text(None, None), Some(""));
+        assert_eq!(bindings_text(Some(b""), Some(0)), Some(""));
+        assert_eq!(bindings_text(None, Some(0)), None);
+        assert_eq!(bindings_text(None, Some(1)), None);
+        assert_eq!(bindings_text(Some(b"E"), None), None);
+        assert_eq!(bindings_text(Some(b"E"), Some(2)), None);
+        assert_eq!(bindings_text(Some(b"E"), Some(0)), None);
+        assert_eq!(bindings_text(Some(b"E"), Some(1)), Some("E"));
+    }
+
+    #[test]
+    fn no_lossy_rewrites_on_disable_or_restore() {
+        for bytes in [&b"Enabled = 1\n#\xff"[..], b"Enabled = 0\n#\xc3", b"E\0n\0", b"\xff\xfeE\0"] {
+            assert_eq!(bindings_text(Some(bytes), Some(bytes.len() as u64)), None);
+        }
+        let text = "\u{feff}Enabled = 1\r\n# 键位\r\nMoveUp = Z\r\n";
+        let original = bindings_text(Some(text.as_bytes()), Some(text.len() as u64)).unwrap();
+        assert_eq!(switch_back(&switch_off(original).unwrap()).as_deref(), Some(text));
+    }
+
+    #[test]
+    fn leave_space_for_the_restore_marker() {
+        let full = "x".repeat(MAX_BINDINGS);
+        assert!(fits(&full));
+        assert!(!fits(&switch_off(&full).unwrap()));
+        let too_big = alloc::format!("{full}x");
+        assert!(bindings_text(Some(too_big.as_bytes()), Some(too_big.len() as u64)).is_none());
+    }
 
     #[test]
     fn finds_vodkas_file_without_its_launcher() {
@@ -304,7 +276,7 @@ mod tests {
     #[test]
     fn only_use_recognized_files_and_stop_at_an_unreadable_parent() {
         let w = |s: &str| s.encode_utf16().collect::<Vec<u16>>();
-        for data in ["relative", r"C:relative", r"C:\Data\..\Other", r"\\server\share"] {
+        for data in ["", "relative", r"C:relative", r"C:\Data\..\Other", r"\\server\share"] {
             assert_eq!(own_files(&w(r"C:\V\vodka.exe"), Some(&w(data))).len(), 1);
         }
         let files = own_files(&w(r"C:\V\bin\vodka.exe"), None);

@@ -17,10 +17,10 @@ extern crate alloc;
 mod config;
 mod glyphs;
 mod icons;
-#[cfg(all(any(feature = "standin", feature = "pengvin"), not(test)))]
+#[cfg(all(feature = "cnf", not(test)))]
+mod cnf;
+#[cfg(all(any(feature = "standin", feature = "pengvin", feature = "asi"), not(test)))]
 mod standin;
-#[cfg(all(feature = "lmb", not(test)))]
-mod lmb;
 
 use truekeys_host::{fs, hook, hooks, lock, log, win};
 
@@ -48,8 +48,6 @@ pub extern "system" fn truekeys_start(image_base: usize) {
     // The log needs no allocator: start it first (lines wait in memory until truekeys.ini says
     // whether to write them), so a missing function shows up there.
     log::open();
-    #[cfg(all(feature = "lmb", not(test)))]
-    log::settle(lmb::directory());
     log::line(format_args!("truekeys-runtime {} started, image at {image_base:#x}", env!("CARGO_PKG_VERSION")));
     if !win::report() {
         log::line(format_args!("windows functions missing; the runtime stays off"));
@@ -71,11 +69,11 @@ pub extern "system" fn truekeys_start(image_base: usize) {
         }
         log::line(format_args!("native host (PengVIn): no Windows underneath; the mouse comes from the display server"));
     }
-    #[cfg(all(feature = "lmb", not(test)))]
-    truekeys_host::sys::set_data_dir(lmb::directory());
     fs::init();
     // SAFETY: the mapped supported image; every site's bytes are checked first.
     unsafe { glyphs::install(image_base) };
+    #[cfg(feature = "asi")]
+    start_controls();
 }
 
 /// Whether PengVIn's own keyboard mode and its key prompts are in the game's code: it puts both in
@@ -98,8 +96,8 @@ pub(crate) fn start_controls() {
 #[cfg(not(test))]
 #[panic_handler]
 fn panic(info: &core::panic::PanicInfo) -> ! {
-    log::line(format_args!("PANIC: {info}"));
     log::set_enabled(true);
+    log::line(format_args!("PANIC: {info}"));
     loop {
         core::hint::spin_loop();
     }

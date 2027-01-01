@@ -61,8 +61,8 @@ These rules cover the defaults and the code. Players can bind anything they like
 - **Don't edit `[native]` lines while the game runs.** Native binds are set up at start-up, and
   swapping them mid-game can crash it. Change them with the game closed. Other sections reload live.
 - **Run the tests** (the commands are under [Build](README.md#build)):
-  `cargo test --target x86_64-unknown-linux-gnu -p truekeys-host -p truekeys-controls -p truekeys-runtime`,
-  `cargo test --target x86_64-unknown-linux-gnu` in `installer/`, and
+  `cargo test --locked --target x86_64-unknown-linux-gnu -p truekeys-host -p truekeys-controls -p truekeys-runtime`,
+  `cargo test --locked --target x86_64-unknown-linux-gnu` in `installer/`, and
   `python3 -m unittest discover -s patcher`.
 - **If you changed the default `config/truekeys.ini`:** after committing it, run
   `tools/previous_defaults.py` and commit `config/previous/`, so that the installer's **Update**
@@ -71,7 +71,7 @@ These rules cover the defaults and the code. Players can bind anything they like
 - **Nothing from the game goes in the repository.** That means no exe, no game files, no extracted
   assets and no decompiled code. Addresses, name hashes and notes in your own words are fine.
 - **Keep to the existing layout**: `crates/host`, `crates/controls`, `crates/runtime`,
-  `installer/`, `tools/`, `config/`. Don't move the project into a subfolder or add a parallel copy of
+  `installer/`, `setup/`, `tools/`, `config/`. Don't move the project into a subfolder or add a parallel copy of
   a crate.
 - **Don't hard-code keys** in the code for something a player presses: every key comes from
   `truekeys.ini`, so other layouts (AZERTY's ZQSD) can remap it. See AGENTS.md for how.
@@ -81,8 +81,7 @@ These rules cover the defaults and the code. Players can bind anything they like
 ## Finding the right action
 
 - `data/actions.tsv`: the game's action table (index, name hash, name where known).
-- **F11** in game writes `truekeys-dump-<n>.txt`, the game's controls by input context.
-  **F8** records `truekeys-timeline-<n>.txt`, which shows which actions a key press set.
+- CNF uses F11 for its overlay. RC4.3 disables debugging hotkeys and TrueKeys logs.
 - Actions that share a binding id across contexts are one function. Name a hidden mapping by its
   binding id rather than guessing from one context.
-- `truekeys-run<N>.log` next to the game lists the bindings it read and every key press.
+- See [the CNF build notes](BUILD-NOTES.txt) for setup tests and external fixtures.

@@ -39,7 +39,7 @@ impl Editor {
     fn new(text: String, stamp: Option<SystemTime>) -> Editor {
         let doc = Doc::parse(&text);
         let model = Model::build(&doc);
-        let warnings = model::warnings(&model);
+        let warnings = model::cnf_warnings(&model);
         let default_model = Model::build(&Doc::parse(crate::editor::default_ini()));
         Editor { doc, model, warnings, base: text.clone(), text, stamp, undo: Vec::new(), redo: Vec::new(), default_model, views: BTreeMap::new() }
     }
@@ -64,7 +64,7 @@ impl Editor {
     fn rebuild(&mut self) {
         self.doc = Doc::parse(&self.text);
         self.model = Model::build(&self.doc);
-        self.warnings = model::warnings(&self.model);
+        self.warnings = model::cnf_warnings(&self.model);
         self.views.clear();
     }
 
@@ -1599,6 +1599,16 @@ impl BindingsTab {
             theme::card().show(&mut cols[0], |ui| {
                 ui.set_width(ui.available_width());
                 theme::title(ui, "Mouse and timing", Some("From truekeys.ini; Save on the Bindings tab writes them."));
+                let mode=ed.model.mouse_option("camera").unwrap_or("native").to_string();
+                ui.label("Mouse look");
+                ui.horizontal_wrapped(|ui|{
+                    for (v,label) in [("native","Native"),("direct","Direct"),("look","Stick")]{
+                        if ui.selectable_label(mode.eq_ignore_ascii_case(v),label).clicked(){
+                            ed.edit(shared,|d|ops::set_option(d,"mouse","camera",v));
+                        }
+                    }
+                });
+                ui.label(theme::muted("Native is the baseline. Try Direct if the camera stays still. Save in Bindings before launching CNF."));
                 for (section, key, label, note, lo, hi, whole) in OPTION_ROWS {
                     let current = if *section == "mouse" { ed.model.mouse_option(key) } else { ed.model.option(key) }.unwrap_or("").to_string();
                     let mut set = None;
@@ -1609,13 +1619,7 @@ impl BindingsTab {
                     }
                 }
                 theme::divider(ui);
-                let mut log = ed.model.option("log").is_some_and(|v| v.eq_ignore_ascii_case("on"));
-                theme::row(ui, "Write a log while playing", Some("For reporting a problem. Off saves frame time and disk space."), |ui| {
-                    if theme::toggle(ui, &mut log).changed() {
-                        let val = if log { "on" } else { "off" };
-                        ed.edit(shared, |d| ops::set_option(d, "options", "log", val));
-                    }
-                });
+                ui.label(theme::muted("TrueKeys logging is disabled in CNF RC4.3."));
             });
             theme::card().show(&mut cols[1], |ui| {
                 ui.set_width(ui.available_width());

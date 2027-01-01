@@ -654,11 +654,12 @@ pub struct Slots {
     pub active: u8,
     pub cursor: [usize; 8],
     pub synced_ms: u64,
+    last_right: Option<Guid>,
 }
 
 impl Slots {
     pub const fn new() -> Self {
-        Slots { buckets: [const { Vec::new() }; 8], active: 1, cursor: [0; 8], synced_ms: 0 }
+        Slots { buckets: [const { Vec::new() }; 8], active: 1, cursor: [0; 8], synced_ms: 0, last_right: None }
     }
 }
 

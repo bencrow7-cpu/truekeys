@@ -1,71 +1,182 @@
-//! External-menu input handoff, adapted from FiveNine/truekeys PR #240 (GPL-3.0).
-//! RC4: use the VISE menu extension's read-only visibility signal when available.
-use core::sync::atomic::{AtomicBool, Ordering::Relaxed};
-static ON: AtomicBool = AtomicBool::new(false);
-pub fn on() -> bool { ON.load(Relaxed) }
+//! Overlay mode (`[options] overlay_key`): for another mod's window drawn over the game. The game
+//! still counts as in play then, so the cursor stays pinned to the centre (confine.rs) and clicks
+//! and keys act behind the overlay. While the mode is on the cursor is out and free in the window,
+//! and the game reads every action as let go. The overlay's own keyboard and mouse reads aren't
+//! touched: only what the game reads from its actions is.
 
+use core::sync::atomic::{AtomicBool, Ordering::Relaxed};
+
+static ON: AtomicBool = AtomicBool::new(false);
+
+#[inline]
+pub fn on() -> bool {
+    external() || capturing()
+}
+
+/// The mod overlay alone. It takes priority over the pause page.
+pub fn external() -> bool {
+    ON.load(Relaxed)
+}
+
+/// During key capture the camera is deliberately unfocused. Only the original game
+/// window in front can supply a notch then. Leave ordinary camera input alone.
+pub fn accepts_wheel(external: bool, capture: bool, raw_focus: bool, in_front: impl FnOnce() -> bool) -> bool {
+    !external && if capture { in_front() } else { raw_focus }
+}
+
+/// The key page waits for a key (keymenu.rs): the game gets none, as in the mode.
+#[cfg(not(test))]
+fn capturing() -> bool {
+    crate::keymenu::capturing()
+}
+#[cfg(test)]
+fn capturing() -> bool {
+    false
+}
+
+/// Own the complete toggle press, including a hold that crosses a settings reload.
 #[derive(Default)]
 pub struct Switch {
-    key: Option<u16>,
-    down: bool,
+    pressed: Option<u16>,
+    grace_until:u64,
+    release_gate:bool,
     on: bool,
-    resume_wait: bool,
-    opening_until: Option<u64>,
 }
+
 impl Switch {
-    /// VISE's menu thread updates its visibility asynchronously. Gate the configured
-    /// opening key immediately, then follow the reported state instead of toggling blindly.
-    /// If no compatible query is available, retain the RC2 manual shared-key behavior.
-    pub fn step(&mut self, key: Option<u16>, focused: bool, down: bool,
-                inputs_down: bool, observed: Option<bool>, now: u64) -> Option<bool> {
-        const OPEN_GRACE_MS: u64 = 250;
-        let was = self.on || self.resume_wait;
-        let changed = key != self.key;
-        let pressed = !changed && focused && down && !self.down;
-        if changed {
-            self.key = key;
-            self.on = false;
-            self.resume_wait = false;
-            self.opening_until = None;
-        }
+    // On the closing edge the same button could otherwise reach both its
+    // gameplay alias and the game's own native action on every held frame.
+    fn active(&self) -> bool {
+        self.on || self.pressed.is_some() || self.release_gate
+    }
+
+    /// Losing focus is not a release. Wait for a sample of the original key.
+    pub fn step(&mut self, key: Option<u16>, focused: bool, down: impl Fn(u16) -> bool) -> Option<bool> {
+        let was = self.active();
         if key.is_none() {
             self.on = false;
-            self.resume_wait = false;
-            self.opening_until = None;
-        } else if let Some(open) = observed {
-            if open {
-                self.on = true;
-                self.resume_wait = false;
-                self.opening_until = None;
-            } else {
-                if pressed && !self.on && !self.resume_wait {
-                    self.opening_until = Some(now.saturating_add(OPEN_GRACE_MS));
+        }
+        if focused {
+            if let Some(code) = self.pressed {
+                if !down(code) {
+                    self.pressed = None;
                 }
-                let pending = self.opening_until.is_some_and(|until| now < until);
-                if !pending { self.opening_until = None; }
-                if self.on && !pending { self.resume_wait = true; }
-                self.on = pending;
-            }
-        } else {
-            // Never carry a provisional opening into the manual fallback.
-            if self.opening_until.take().is_some() {
-                self.on = false;
-                self.resume_wait = true;
-            }
-            if pressed {
+            } else if let Some(code) = key.filter(|&code| down(code)) {
                 self.on = !self.on;
-                self.resume_wait = !self.on;
+                self.pressed = Some(code);
             }
         }
-        if self.resume_wait && focused && !down && !inputs_down {
-            self.resume_wait = false;
-        }
-        self.down = down;
-        let gate = self.on || self.resume_wait;
-        (was != gate).then_some(gate)
+        let active = self.active();
+        (active != was).then_some(active)
     }
-    pub fn publish(&self) { ON.store(self.on || self.resume_wait, Relaxed); }
+
+    /// When available the baseline F4 menu supplies its own open/closed state.
+    /// The pause key page still owns all input while capturing a binding.
+    pub fn observed(&mut self,key:Option<u16>,focused:bool,down:impl Fn(u16)->bool,menu:Option<bool>,now:u64,held:bool)->Option<bool>{
+        let was=self.active();
+        let opening=focused && self.pressed.is_none() && !self.on && key.is_some_and(&down);
+        self.step(key,focused,down);
+        if let Some(open)=menu {
+            if opening {self.grace_until=now.saturating_add(350)}
+            if open {self.grace_until=0;self.release_gate=false}
+            self.on=open || now<self.grace_until;
+            if was && !self.on {self.release_gate=true}
+        }
+        if self.release_gate && focused && !held && self.pressed.is_none(){self.release_gate=false}
+        let active=self.active();
+        (was!=active).then_some(active)
+    }
+    /// Only accept a buffered exit press after the opening press has been released.
+    pub fn exit_key(&self, key: Option<u16>) -> Option<u16> {
+        key.filter(|&code| self.on && self.pressed.is_none() && code < crate::config::WHEEL_UP)
+    }
+
+    /// Makes the state what the hooks see.
+    pub fn publish(&self) {
+        ON.store(self.active(), Relaxed);
+    }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::config::key_code;
+
+    #[test]
+    fn only_the_foreground_key_page_can_hear_a_wheel_while_the_camera_sleeps() {
+        assert!(accepts_wheel(false, true, false, || true));
+        assert!(!accepts_wheel(false, true, true, || false));
+        assert!(!accepts_wheel(true, true, false, || panic!()));
+        assert!(!accepts_wheel(true, false, true, || panic!()));
+        for focused in [true, false] {
+            assert_eq!(accepts_wheel(false, false, focused, || panic!()), focused);
+        }
+    }
+
+    #[test]
+    fn one_change_per_press() {
+        for name in ["Mouse1", "Mouse5", "F6", "PageDown"] {
+            let mut s = Switch::default();
+            let key = key_code(name);
+            for _ in 0..3 {
+                assert_eq!(s.step(key, true, |_| false), None);
+                assert_eq!(s.step(key, true, |_| true), Some(true));
+                assert_eq!(s.step(key, true, |_| true), None);
+                assert_eq!(s.step(key, true, |_| false), None);
+                for _ in 0..10 {
+                    assert_eq!(s.step(key, true, |_| true), None);
+                    assert!(s.active());
+                }
+                assert_eq!(s.step(key, true, |_| false), Some(false));
+                assert!(!s.active());
+            }
+        }
+    }
+
+    #[test]
+    fn the_exit_listener_never_reuses_the_open_or_close_press() {
+        let key = key_code("Mouse1");
+        let mut s = Switch::default();
+        for _ in 0..8 {
+            assert_eq!(s.exit_key(key), None);
+            assert_eq!(s.step(key, true, |_| true), Some(true));
+            assert_eq!(s.exit_key(key), None);
+            assert_eq!(s.step(key, true, |_| false), None);
+            assert_eq!(s.exit_key(key), key);
+            assert_eq!(s.step(key, true, |_| true), None);
+            assert_eq!(s.exit_key(key), None);
+            assert_eq!(s.step(key, true, |_| false), Some(false));
+        }
+    }
+
+    #[test]
+    fn taking_the_key_away_turns_it_off() {
+        let mut s = Switch::default();
+        s.step(key_code("F6"), true, |_| true);
+        assert_eq!(s.step(None, true, |_| false), Some(false));
+        assert_eq!(s.step(None, true, |_| panic!("no key to poll")), None);
+    }
+
+    #[test]
+    fn closing_press_survives_focus_loss_and_live_remapping() {
+        let click = key_code("Mouse1").unwrap();
+        for next in [None, key_code("F6"), Some(click)] {
+            let mut s = Switch::default();
+            for down in [true, false, true] {
+                s.step(Some(click), true, |_| down);
+            }
+            assert_eq!(s.step(next, false, |_| panic!("unfocused")), None);
+            assert_eq!(s.step(next, true, |code| code == click), None);
+            assert!(s.active());
+            assert_eq!(s.step(next, true, |_| false), Some(false));
+            if next != Some(click) {
+                assert_eq!(s.step(next, true, |code| code == click), None);
+                assert!(!s.active());
+            }
+        }
+    }
+}
+
 // Public VISE extension table prefix, ABI 1.1 (append-only):
 // https://github.com/letilav0/VISE/blob/v0.9.10/sdk/examples/custom_menu_plugin.cpp
 // Only the read-only is_menu_open slot is called. Earlier registration slots
@@ -125,110 +236,13 @@ pub fn vise_open() -> Option<bool> {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn one_change_per_press_and_no_alt_tab_repeat() {
-        let mut s = Switch::default();
-        let key = Some(0x73);
-        assert_eq!(s.step(key, true, false, false, None, 0), None);
-        assert_eq!(s.step(key, true, true, false, None, 0), Some(true));
-        assert_eq!(s.step(key, true, true, false, None, 0), None);
-        assert_eq!(s.step(key, false, true, false, None, 0), None);
-        assert_eq!(s.step(key, true, true, false, None, 0), None);
-        assert_eq!(s.step(key, true, false, false, None, 0), None);
-        assert_eq!(s.step(key, true, true, false, None, 0), None); // close: wait for the key and click to release
-        assert_eq!(s.step(key, true, false, true, None, 0), None);
-        assert_eq!(s.step(key, true, false, false, None, 0), Some(false));
-    }
-    #[test]
-    fn unsetting_or_remapping_releases_handoff() {
-        let mut s = Switch::default();
-        s.step(Some(0x73), true, false, false, None, 0);
-        assert_eq!(s.step(Some(0x73), true, true, false, None, 0), Some(true));
-        assert_eq!(s.step(None, true, false, false, None, 0), Some(false));
-        assert_eq!(s.step(Some(0x75), true, true, false, None, 0), None);
-        assert_eq!(s.step(Some(0x75), true, false, false, None, 0), None);
-        assert_eq!(s.step(Some(0x75), true, true, false, None, 0), Some(true));
-        assert_eq!(s.step(Some(0x73), true, false, false, None, 0), Some(false));
-    }
 
-    #[test]
-    fn rc4_backspace_submenus_remain_gated_until_actual_close_and_release() {
-        let mut s = Switch::default();
-        let key = Some(0x73);
-        assert_eq!(s.step(key, true, false, false, Some(false), 0), None);
-        assert_eq!(s.step(key, true, true, false, Some(false), 10), Some(true));
-        assert_eq!(s.step(key, true, false, false, Some(true), 20), None);
-        // Backspace held and released within two submenus; visibility stays true.
-        for t in [30, 50] {
-            assert_eq!(s.step(key, true, false, true, Some(true), t), None);
-            assert_eq!(s.step(key, true, false, false, Some(true), t + 10), None);
-        }
-        // At top level visibility becomes false while Backspace is still held.
-        assert_eq!(s.step(key, true, false, true, Some(false), 70), None);
-        assert_eq!(s.step(key, true, false, false, Some(false), 80), Some(false));
-        // Next F4 press works normally; no persistent toggle desynchronization.
-        assert_eq!(s.step(key, true, true, false, Some(false), 90), Some(true));
-        assert_eq!(s.step(key, true, false, false, Some(true), 100), None);
-        assert_eq!(s.step(key, true, true, false, Some(false), 110), None);
-        assert_eq!(s.step(key, true, false, false, Some(false), 120), Some(false));
-    }
-
-    #[test]
-    fn rc4_open_state_is_authoritative_and_release_wait_survives_focus_loss() {
-        let mut s = Switch::default();
-        let key = Some(0x73);
-        assert_eq!(s.step(key, true, false, false, Some(true), 0), Some(true));
-        assert_eq!(s.step(key, false, false, true, Some(false), 10), None);
-        assert_eq!(s.step(key, false, false, false, Some(false), 20), None);
-        assert_eq!(s.step(key, true, false, true, Some(false), 30), None);
-        assert_eq!(s.step(key, true, false, false, Some(false), 40), Some(false));
-        assert_eq!(s.step(key, true, false, false, Some(true), 50), Some(true));
-        assert_eq!(s.step(None, true, false, false, Some(true), 60), Some(false));
-    }
-
-    #[test]
-    fn rc4_unacknowledged_open_does_not_leave_controls_stuck() {
-        let mut s = Switch::default();
-        let key = Some(0x75); // also tests remapped configured key
-        assert_eq!(s.step(key, true, false, false, Some(false), 0), None);
-        assert_eq!(s.step(key, true, true, false, Some(false), 10), Some(true));
-        assert_eq!(s.step(key, true, false, false, Some(false), 20), None);
-        assert_eq!(s.step(key, true, false, false, Some(false), 260), Some(false));
-        // Query missing after a new provisional opening: release safely.
-        assert_eq!(s.step(key, true, true, false, Some(false), 270), Some(true));
-        assert_eq!(s.step(key, true, false, false, None, 280), Some(false));
-        // Missing ABI keeps RC2 shared-key fallback.
-        assert_eq!(s.step(key, true, true, false, None, 290), Some(true));
-    }
-
-    #[test]
-    fn rc4_abi_query_checks_version_size_pointer_and_return_value() {
-        unsafe extern "C" fn opened() -> i32 { 1 }
-        unsafe extern "C" fn closed() -> i32 { 0 }
-        unsafe extern "C" fn invalid() -> i32 { -1 }
-        let short = MenuHeader { size: 8, major: 1, minor: 0 };
-        assert_eq!(unsafe { read_open_state(&short) }, None);
-        assert_eq!(unsafe { read_open_state(core::ptr::null()) }, None);
-        let mut table = MenuPrefix {
-            header: MenuHeader { size: core::mem::size_of::<MenuPrefix>() as u32, major: 1, minor: 1 },
-            registration_slots: [0; 6], is_menu_open: Some(opened),
-        };
-        assert_eq!(core::mem::size_of::<MenuPrefix>(), 64);
-        assert_eq!(unsafe { read_open_state((&table as *const MenuPrefix).cast()) }, Some(true));
-        table.is_menu_open = Some(closed);
-        assert_eq!(unsafe { read_open_state((&table as *const MenuPrefix).cast()) }, Some(false));
-        table.is_menu_open = Some(invalid);
-        assert_eq!(unsafe { read_open_state((&table as *const MenuPrefix).cast()) }, None);
-        table.is_menu_open = None;
-        assert_eq!(unsafe { read_open_state((&table as *const MenuPrefix).cast()) }, None);
-        table.is_menu_open = Some(opened);
-        table.header.major = 2;
-        assert_eq!(unsafe { read_open_state((&table as *const MenuPrefix).cast()) }, None);
-        table.header.major = 1;
-        table.header.size = 56;
-        assert_eq!(unsafe { read_open_state((&table as *const MenuPrefix).cast()) }, None);
-    }
+#[test]
+fn cnf_vise_closes_without_stealing_click(){
+ let mut s=Switch::default();
+ let k=Some(0x73);
+ assert_eq!(s.observed(k,true,|_|true,Some(false),1,false),Some(true));
+ assert_eq!(s.observed(k,true,|_|false,Some(true),50,false),None);
+ assert_eq!(s.observed(k,true,|_|false,Some(false),200,true),None);
+ assert_eq!(s.observed(k,true,|_|false,Some(false),210,false),Some(false));
 }
