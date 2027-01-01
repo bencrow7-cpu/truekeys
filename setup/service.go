@@ -24,7 +24,13 @@ func (q Plan) state() string {
 		return "ready"
 	}
 	for _, n := range names {
-		if n != ini && n != loader && n != starterName && digest(q.current[n]) != q.After[n] {
+		if n == ini || n == loader || (n == starterName && q.AVRTMode != "alone") {
+			continue
+		}
+		if _, ok := q.current[n]; !ok && q.After[n] == "" {
+			continue
+		}
+		if digest(q.current[n]) != q.After[n] {
 			return "incomplete"
 		}
 	}
@@ -34,6 +40,9 @@ func (q Plan) state() string {
 	h := digest(q.current[loader])
 	if h != digest(embeddedLoader()) && h != stableHash && h != rc3Hash && h != rc4Hash && h != rc41Hash {
 		return "incomplete"
+	}
+	if q.AVRTMode == "alone" {
+		return "installed"
 	}
 	switch digest(q.current[starterName]) {
 	case starterHash:

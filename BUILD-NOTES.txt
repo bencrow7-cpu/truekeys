@@ -18,7 +18,7 @@ Use the specified feature flags. Optional alternative host backends are outside 
 Run go test ./... in setup with the following external fixtures beside the repository directory. Tests require rc4/setup/payload (RC4.2), upload/AVRT.dll, cnf2/payload/amd_fidelityfx_loader_xbox.dll and rc3/setup/payload/amd_fidelityfx_loader_xbox.dll , rc41fixture/payload/amd_fidelityfx_loader_xbox.dll and rc4fixture/payload/amd_fidelityfx_loader_xbox.dll. These fixtures are excluded. Never commit a user AVRT add-on.
 From the repository root run CARGO_PROFILE_TEST_OPT_LEVEL=2 cargo test --locked --target x86_64-unknown-linux-gnu --features production
 
-The release archive's rc43/ directory maps to the root of this branch.
+The source ZIP contains the repository root.
 The integrated CNF runtime links crates/runtime/src/cnf_menu.c and runs
 as setup/payload/avrt_truekeys.dll. cnf-bridge/ preserves the older
 starter for reference. Do not install it over the shared loader.
@@ -26,3 +26,5 @@ starter for reference. Do not install it over the shared loader.
 The scripts and workflows for previous runners are historical. Build
 CNF with the commands above. SHA256SUMS.txt describes the original
 Windows package, including its two executables, rather than this checkout.
+
+Installer update 1 includes LinkLinLink/cnf-owned-addon v0.0.3 under vendor/cnf-owned-addon. Its unmodified release AVRT.dll is setup/payload/avrt_owned.dll. Use the tagged version for the verified hash. The original RC4.3 Windows editor was reused with its setup digest, install text and PE checksum refreshed. See BUILD.txt.

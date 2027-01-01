@@ -1,3 +1,12 @@
+TrueKeys CNF RC4.3 • Stable installer update 1
+37 setup tests passed. The opt-in dialog and gameplay still require
+Windows validation. The runtime, controls and icons match RC4.3.
+Go 1.27.5 setup rebuilt. The RC4.3 editor retains its compiled code
+with the setup digest, install description and PE checksum updated.
+The previous runtime test counts below are from the original release.
+Standalone installs use the CNF runtime directly as bin/avrt.dll.
+The shared loader is used when the add-on is selected or already present.
+
 TrueKeys Swingers Edition   /   CNF RC4.3   /   Windows x64
 0.7.1 upstream base
 https://github.com/FiveNine/truekeys/commit/1e63b7aaea2daaa38a8ff7ddd46f3de1ba6a3ef3
@@ -29,7 +38,7 @@ https://github.com/nevardasilva/cnf-truekeys-dlcs/releases/tag/v1.0
 Published archive SHA-256 verified before extracting the shared loader.
 No live Windows tests were performed.
 
-Required local AVRT.dll SHA-256
+Optional bundled AVRT.dll SHA-256
 ead5a195386c632174239b5aa4c0d55b811b4cb611f870ad614b7e8e60a2d7bc
 
 Embedded SHA-256 values
@@ -38,3 +47,4 @@ Embedded SHA-256 values
 4a2541d4880502fe7158203e13926575beeff100d716e13351c2877c17715096  avrt_truekeys.dll
 8fd8e6cad027601cecc071fe74316ec555707fa398a717ae36fc4516f5391f88  input_icons_truekeys.gfx
 3596801599454d4f16ae8f4f06a9e0550a2e67aa1b5e8edb5e6429ed419b182a  truekeys.ini
+ead5a195386c632174239b5aa4c0d55b811b4cb611f870ad614b7e8e60a2d7bc  avrt_owned.dll

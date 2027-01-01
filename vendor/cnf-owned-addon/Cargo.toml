@@ -1,0 +1,16 @@
+[package]
+name = "cnf_owned_addon"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-or-later"
+description = "Owned add-on licence proxy plugin for the CNF C++ runtime"
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+
+[profile.release]
+opt-level = 2
+lto = false
+debug = false

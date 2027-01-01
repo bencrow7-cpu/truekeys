@@ -40,6 +40,7 @@ var gameHash = "e95020b2fa4a721db3df59fdecf75621730ac559d8835252f6c3b658d5a08993
 type Record struct {
 	Game, Root    string
 	MadePlugins   bool
+	AVRTMode      string `json:",omitempty"`
 	Format        int
 	Before, After map[string]string
 }
@@ -162,7 +163,7 @@ func resolve(root, game string) (Plan, error) {
 		if e != nil {
 			return q, e
 		}
-		if json.Unmarshal(raw, &q.Record) != nil || !strings.EqualFold(q.Root, root) || !filepath.IsAbs(q.Game) || q.After[original] != stockHash || q.Format != 2 || q.After[bridge] != wrapperHash || q.After[prior] != priorHash || (q.After[starterName] != starterHash && q.After[starterName] != oldStarterHash) || q.Before[bridge] != priorHash {
+		if json.Unmarshal(raw, &q.Record) != nil || !strings.EqualFold(q.Root, root) || !filepath.IsAbs(q.Game) || q.After[original] != stockHash || q.Format != 2 || !q.validAVRT() {
 			return q, fail("Backup does not match CNF folder.")
 		}
 	} else {
@@ -264,8 +265,15 @@ func (q *Plan) installPlan() error {
 	if exists(join(q.Root, "TrueKeys-CNF-backup")) {
 		issues = append(issues, fail("Previous RC1 installation detected. Restore it with its original setup before using RC4."))
 	}
-	if digest(q.current[bridge]) != priorHash {
-		issues = append(issues, fmt.Errorf("The current bin/avrt.dll does not match the supplied DLL. No changes made. Expected SHA-256 %s.", priorHash))
+	addon, present := q.current[bridge]
+	if !present {
+		var err error
+		addon, err = files.ReadFile("payload/" + prior)
+		if err != nil || digest(addon) != priorHash {
+			return fail("Bundled AVRT add-on failed verification.")
+		}
+	} else if digest(addon) != priorHash {
+		issues = append(issues, fmt.Errorf("Unrecognized bin/avrt.dll. File left untouched. SHA-256 %s", digest(addon)))
 	}
 	wrapper, e := files.ReadFile("payload/" + bridge)
 	if e != nil || digest(wrapper) != wrapperHash {
@@ -275,10 +283,29 @@ func (q *Plan) installPlan() error {
 	if e != nil || digest(starter) != starterHash {
 		return fail("TrueKeys starter verification failed.")
 	}
-	for _, n := range []string{prior, starterName} {
-		if b, ok := q.current[n]; ok && ((n == prior && digest(b) != priorHash) || (n == starterName && digest(b) != starterHash)) {
-			issues = append(issues, fmt.Errorf("Existing file differs. Leaving %s untouched.", q.path(n)))
+	if existing, ok := q.current[prior]; ok && digest(existing) != priorHash {
+		issues = append(issues, fmt.Errorf("Unrecognized AVRT add-on. Left %s untouched. SHA-256 %s", q.path(prior), digest(existing)))
+	}
+	// A restored runner may retain a verified starter without a setup record.
+	// Keep it in Before so Restore returns exactly the original directory.
+	existing, hasStarter := q.current[starterName]
+	if hasStarter {
+		switch h := digest(existing); h {
+		case starterHash, oldStarterHash, priorHash:
+			// A duplicate add-on in the starter slot is redundant only when the
+			// verified original is also available for the normal AVRT location.
+			if h == priorHash && !bytes.Equal(existing, addon) {
+				issues = append(issues, fail("AVRT add-on in starter slot has no matching original. Files left untouched."))
+			}
+		default:
+			issues = append(issues, fmt.Errorf("Unknown TrueKeys starter. Left %s untouched. SHA-256 %s", q.path(starterName), h))
 		}
+	}
+	if hasStarter || !present {
+		if v, ok := q.current[ini]; ok && (len(v) == 0 || len(v) > 1<<20 || !utf8.Valid(v) || bytes.IndexByte(v, 0) >= 0) {
+			issues = append(issues, fail("Existing truekeys.ini cannot be safely reused. Files left untouched."))
+		}
+
 	}
 	for _, dir := range []string{q.Game, join(q.Root, "bin"), join(q.Root, "bin", "plugins")} {
 		for _, n := range []string{"truekeys.asi", "truekeys.dll", "native_input.dll", "jf_pc_native_controls.dll"} {
@@ -293,13 +320,16 @@ func (q *Plan) installPlan() error {
 	if backup == nil {
 		backup = active
 	}
-	q.target = map[string][]byte{original: backup, bridge: wrapper, prior: q.current[bridge], starterName: starter, vise: v}
+	q.target = map[string][]byte{original: backup, bridge: wrapper, prior: addon, starterName: starter, vise: v}
 	for _, n := range names[1:4] {
 		b, e := files.ReadFile("payload/" + n)
 		if e != nil {
 			return e
 		}
 		q.target[n] = b
+	}
+	if (hasStarter || !present) && q.current[ini] != nil {
+		q.target[ini] = q.current[ini]
 	}
 	q.Before = sums(q.current)
 	q.After = sums(q.target)
@@ -377,11 +407,34 @@ func update(p string, old, next []byte) error {
 }
 func (q Plan) apply() (err error) {
 	if !q.restoring {
-		if digest(q.current[bridge]) != priorHash {
-			return fail("Original DLL mismatch.")
-		}
-		if e := verify(q.path(bridge), q.current[bridge]); e != nil {
+		if q.current[bridge] == nil {
+			if exists(q.path(bridge)) {
+				return fail("AVRT changed. Check files again.")
+			}
+			switch chooseAddon() {
+			case 6:
+				q.AVRTMode = "optional"
+			case 7:
+				q.AVRTMode = "alone"
+				q.target[bridge] = q.target[starterName]
+				for _, n := range []string{prior, starterName} {
+					delete(q.target, n)
+					if b, ok := q.current[n]; ok {
+						q.target[n] = b
+					}
+				}
+			default:
+				return fail("Installation cancelled. Files unchanged.")
+			}
+			if e := checkRunning(); e != nil {
+				return e
+			}
+			q.After = sums(q.target)
+		} else if e := verify(q.path(bridge), q.current[bridge]); e != nil {
 			return e
+		}
+		if !q.validAVRT() {
+			return fail("Invalid AVRT plan.")
 		}
 	}
 	if !q.restoring {
@@ -429,14 +482,16 @@ func (q Plan) apply() (err error) {
 		if bytes.Equal(q.current[n], q.target[n]) && (q.current[n] == nil) == (q.target[n] == nil) {
 			continue
 		}
-		if n == bridge && !q.restoring {
+		if n == bridge && !q.restoring && q.AVRTMode != "alone" {
 			for _, key := range []string{prior, starterName} {
 				if err = verify(q.path(key), q.target[key]); err != nil {
 					return err
 				}
 			}
-			if err = verify(join(q.backup(), bridge), q.current[n]); err != nil {
-				return err
+			if q.current[n] != nil {
+				if err = verify(join(q.backup(), bridge), q.current[n]); err != nil {
+					return err
+				}
 			}
 		}
 		if err = update(q.path(n), q.current[n], q.target[n]); err != nil {
@@ -462,4 +517,20 @@ func main() {
 		fmt.Println(e)
 		os.Exit(1)
 	}
+}
+
+var chooseAddon = promptAddon
+
+func (q Plan) validAVRT() bool {
+	_, had := q.Before[bridge]
+	shared := q.After[bridge] == wrapperHash && q.After[prior] == priorHash
+	switch q.AVRTMode {
+	case "":
+		return q.Before[bridge] == priorHash && shared && (q.After[starterName] == starterHash || q.After[starterName] == oldStarterHash)
+	case "optional":
+		return !had && shared && q.After[starterName] == starterHash
+	case "alone":
+		return !had && q.After[bridge] == starterHash && q.After[prior] == q.Before[prior] && q.After[starterName] == q.Before[starterName]
+	}
+	return false
 }

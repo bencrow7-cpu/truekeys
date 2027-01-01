@@ -4,7 +4,7 @@ use std::sync::mpsc::{self,Receiver,TryRecvError};
 type Reply=Result<String,String>;
 fn worker(op:&str,root:&str,game:&str,token:&str)->Reply{
  let path=std::env::current_exe().map_err(|e|e.to_string())?.with_file_name("CNFSetup.exe");
- if crate::hash::file(&path).map_err(|e|format!("Check CNFSetup.exe ({e})"))?!="e155af09de1d086d39d8fea4fe59d7778de1433962f3c8847a2a961ecc6b3d65"{return Err("Extract both programs from the same RC4.3 archive.".into())}
+ if crate::hash::file(&path).map_err(|e|format!("Check CNFSetup.exe ({e})"))?!="8c24407942929b41a930a0b0a01f4d915ba30a3b4da200e751041c379a17e645"{return Err("Extract both programs from the same RC4.3 archive.".into())}
  let mut cmd=std::process::Command::new(path);
  #[cfg(windows)] std::os::windows::process::CommandExt::creation_flags(&mut cmd,0x08000000);
  let out=cmd.args([op,root.trim(),if game.trim().is_empty(){"-"}else{game.trim()},token]).output().map_err(|e|e.to_string())?;
@@ -80,7 +80,7 @@ impl InstallTab{
  if self.busy(){ui.horizontal(|ui|{ui.spinner();ui.label("Working… Keep this window open.");});return}
  if !self.msg.is_empty(){ui.colored_label(theme::BAD,&self.msg);return}
  let (label,note,op)=match self.state.as_str(){
- "ready"=>("Ready to install","Back up game files and AVRT, install the shared loader and Baseline 1.0 bindings, and disable VISE keyboard input.","install"),
+ "ready"=>("Ready to install","Back up files and disable VISE keyboard input. If AVRT is absent, choose the optional add-on next.","install"),
  "recoverable"=>("CNF RC4.3 installed","Open Pause → Key Bindings in game. A verified rollback is available if needed.","recover"),
  "update"=>("Earlier CNF runtime detected","Back up the starter and INI, then install the customized 0.7.1 CNF runtime. Keep your bindings, shared loader and AVRT add-on.","update"),
  "installed"=>("CNF RC4.3 installed","Open Pause → Key Bindings in game. Use the Bindings tab here for advanced edits.",""),

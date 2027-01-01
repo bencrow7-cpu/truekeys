@@ -43,3 +43,10 @@ The editor's original ClearW0lf attribution remains above.
 
 ## Manual overlay handoff
 Adapted from Vausito, FiveNine/truekeys PR #240 (GPL-3.0), head 47f49ba9a7f35fe10d3343a6f515a174b53e9adb: https://github.com/FiveNine/truekeys/pull/240 . RC2 adds configurable physical-key polling, release gating and candidate-specific alias migration.
+
+## CNF Owned Add-on v0.0.3
+
+LinkLinLink, GNU GPL v3. See LICENSE and the [upstream release](https://github.com/LinkLinLink/cnf-owned-addon/releases/tag/v0.0.3).
+The unchanged AVRT.dll is embedded as avrt_owned.dll. Corresponding
+source is included under vendor/cnf-owned-addon in the release source tree.
+Only enable it for content you own. It has independent logging.

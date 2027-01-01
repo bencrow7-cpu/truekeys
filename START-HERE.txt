@@ -1,27 +1,28 @@
-TRUEKEYS SWINGERS EDITION   /   CNF RC4.3   /   0.7.1 + BASELINE 1.0
-Windows x64 • cnf-ee424ca0e9 • game 1.0.2.1
+CNF RC4.3 • Stable installer update 1 • Windows x64
+CNF ee424ca0e9 • game 1.0.2.1
 
-UPGRADE FROM RC2, RC3, RC3.1, RC4, RC4.1 OR RC4.2
+If RC4.3 is working, no reinstall is needed. The runtime and mappings are unchanged.
 
-1. Close the game and CNF. Let the old editor finish any pending changes
-   and close it. Leave TrueKeys-CNF2-backup and the three AVRT files in place.
-2. Extract to a new writable folder outside the game and CNF. Open
-   truekeys.exe. CNFSetup.exe is its companion. Keep them together.
-3. On Install, choose the CNF folder containing launch.cmd. Check files.
-   Verify the game path. If you expect an upgrade and only see Install,
-   stop and check the CNF folder and its existing backup.
-4. Choose Update to RC4.3 and confirm. Wait for CNF RC4.3 installed.
-   Close the editor and use launch.cmd as usual.
+Close CNF, TrueKeys and the game. Extract the entire Windows ZIP into a
+new folder and run truekeys.exe. Open Install, select the CNF folder
+containing launch.cmd, then Check files. Confirm the game path. Choose
+Install for a new installation or Update to RC4.3 for an earlier version.
+Keep the backup folder. Launch through launch.cmd after installation.
 
-Setup backs up your current truekeys.ini and the previous starter.
-Only bin\avrt_truekeys.dll changes on upgrade. This DLL now contains
-the customized 0.7.1 runtime. Leave bin\avrt.dll (shared loader) and
-bin\avrt_owned.dll (your existing add-on) in place. Do not copy the
-stock upstream DLL over the shared loader. The game-side loader stays
-in place for rollback. CNF uses the integrated runtime instead.
+OPTIONAL THIRD-PARTY ADD-ON
 
-Your installed INI keeps all saved key and mouse changes.
-Keep the old editor folder for local presets, pending changes and backups.
+On a fresh install without bin\avrt.dll, setup asks before adding
+LinkLinLink's CNF Owned Add-on v0.0.3. It changes local license checks
+for the Ultimate Edition Upgrade and Vice City Pack. Use only with
+content you own. It may write logs\cnf-owned-addon.log independently
+of TrueKeys. TrueKeys logging and diagnostics remain disabled.
+
+No (default) installs TrueKeys alone. Yes installs the optional add-on
+alongside TrueKeys. Cancel leaves files unchanged. A supported add-on
+already present is retained. An unknown DLL stops installation.
+Restore original files removes installer-added copies and restores
+pre-existing files. Use this version of setup for removal. Files such
+as user-created backups and third-party logs may remain.
 
 ON-SCREEN PROMPTS
 
@@ -62,12 +63,4 @@ Restore original files removes the
 entire TrueKeys installation and restores your pre-install AVRT and
 settings. Both actions require confirmation with the game closed.
 
-A fresh install requires the original supported local AVRT add-on. It
-backs up affected files, installs the shared AVRT loader, starter, icons
-and baseline INI, and disables VISE keyboard mapping. Other runners that
-share this game directory may see the game-side changes.
-
-TrueKeys runtime and starter logging are disabled. Existing third-party
-software keeps its own behavior. No user add-on or game EXE is bundled.
-Unsigned candidate. Windows gameplay and the actual UI need verification.
-CNF-Tests.html is an optional offline test sheet.
+This package is unsigned. Use CNF-Tests.html to check gameplay.
